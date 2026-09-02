@@ -431,15 +431,15 @@ function checkFastSync() {
     if (segIndex !== activeSegmentIndex) {
       const offset = Math.max(0, currentTime - timeline[segIndex].start);
       playSegment(segIndex, offset);
-    } else if (currentAudio && currentAudio.paused && !videoElement.paused) {
+    } else if (currentAudio && currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && !videoElement.paused) {
+      // Faqat video pauzadan chiqarilganda va audio hali tugamagan bo'lsa davom ettirish
       currentAudio.play().catch(() => {});
     }
   } else {
     // Gaplar oralig'ida (qo'shiqlardagi instrumental qismlar)
     if (activeSegmentIndex !== -1) {
       const seg = timeline[activeSegmentIndex];
-      // Agar avvalgi gap to'liq o'tgan bo'lsa
-      if (currentTime >= (seg.end + 0.5)) {
+      if (currentTime >= (seg.end + 0.3)) {
         activeSegmentIndex = -1;
         hideSubtitleDisplay();
       }
@@ -465,6 +465,12 @@ function playSegment(index, seekOffset = 0) {
   const audio = getOrCreateAudio(index);
   if (!audio) return;
 
+  // Har bir audio tugaganini belgilash (qayta-qayta aytmasligi uchun!)
+  audio._hasEnded = false;
+  audio.onended = () => {
+    audio._hasEnded = true;
+  };
+
   currentAudio = audio;
   currentAudio.volume = dubVolume / 100.0;
   currentAudio.playbackRate = videoElement ? videoElement.playbackRate : 1.0;
@@ -475,14 +481,7 @@ function playSegment(index, seekOffset = 0) {
     } else {
       try { audio.currentTime = 0; } catch (e) {}
     }
-    audio.play().catch(e => {
-      // Agar kesh kechikkan bo'lsa, 250ms dan so'ng yana bir bor urinib ko'rish
-      setTimeout(() => {
-        if (isDubEnabled && !videoElement.paused && activeSegmentIndex === index) {
-          audio.play().catch(() => {});
-        }
-      }, 250);
-    });
+    audio.play().catch(() => {});
   };
 
   if (audio.readyState >= 2) {
@@ -500,6 +499,7 @@ function stopAudio() {
     try {
       currentAudio.pause();
       currentAudio.currentTime = 0;
+      currentAudio._hasEnded = false;
     } catch (e) {}
     currentAudio = null;
   }
@@ -509,7 +509,7 @@ function stopAudio() {
 
 function onPlay() {
   if (isDubEnabled) {
-    if (currentAudio && currentAudio.paused) {
+    if (currentAudio && currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded) {
       currentAudio.play().catch(() => {});
     } else {
       checkFastSync();
