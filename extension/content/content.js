@@ -36,6 +36,7 @@ const audioPool = new Map();
 let activeFetchController = null;
 let isAiUpgradePending = false;
 let pendingHandoffIndex = -1;
+let activeAudioId = 0;
 
 let videoElement = null;
 let playerButton = null;
@@ -328,6 +329,58 @@ function startAiUpgradeWatcher(videoId, voice) {
   }, 2500);
 }
 
+function deduplicateTimeline(list) {
+  if (!list || list.length <= 1) return list;
+  list.sort((a, b) => a.start - b.start);
+  const result = [];
+  for (const seg of list) {
+    if (result.length === 0) {
+      result.push(seg);
+      continue;
+    }
+    const last = result[result.length - 1];
+    if (Math.abs(seg.start - last.start) < 0.55) {
+      // Bir xil vaqtdagi dublikat topildi!
+      // Agar yangi segment AI bo'lsa, uni saqlaymiz
+      if (seg.source !== "google" && last.source === "google") {
+        result[result.length - 1] = seg;
+      }
+      // Aks holda ikkinchi nusxani tashlab yuboramiz (dublikat yaratilmaydi)
+    } else {
+      result.push(seg);
+    }
+  }
+  return result;
+}
+
+// Barcha chalayotgan va yuklanayotgan audiolarni zudlik bilan to'xtatish (Concurrency Lock)
+function stopAllAudios() {
+  activeAudioId++; // Yangi id eski barcha oncanplay va kechikkan startPlay larni bekor qiladi
+  pendingHandoffIndex = -1;
+
+  if (currentAudio) {
+    try {
+      currentAudio.onended = null;
+      currentAudio.oncanplay = null;
+      currentAudio.pause();
+      currentAudio.currentTime = 0;
+      currentAudio._hasEnded = true;
+    } catch (e) {}
+    currentAudio = null;
+  }
+
+  for (const [idx, audio] of audioPool.entries()) {
+    try {
+      audio.onended = null;
+      audio.oncanplay = null;
+      if (!audio.paused) {
+        audio.pause();
+        audio.currentTime = 0;
+      }
+    } catch (e) {}
+  }
+}
+
 function applyAiUpgrade(upData) {
   if (!upData.timeline || upData.timeline.length === 0) return;
 
@@ -335,7 +388,7 @@ function applyAiUpgrade(upData) {
   const currentPlayIndex = activeSegmentIndex;
 
   for (const upSeg of upData.timeline) {
-    const matchIdx = timeline.findIndex(s => Math.abs(s.start - upSeg.start) < 0.35);
+    const matchIdx = timeline.findIndex(s => Math.abs(s.start - upSeg.start) < 0.55);
     if (matchIdx !== -1) {
       // Agar mavjud gap Google bo'lsa, uni yuqori sifatli AI ga o'tkazamiz
       if (timeline[matchIdx].source === "google") {
@@ -353,19 +406,20 @@ function applyAiUpgrade(upData) {
 
           if (audioPool.has(matchIdx)) {
             const oldAudio = audioPool.get(matchIdx);
-            try { oldAudio.pause(); } catch(e) {}
+            try {
+              oldAudio.pause();
+              oldAudio.currentTime = 0;
+            } catch (e) {}
             audioPool.delete(matchIdx);
           }
           upgradedCount++;
         }
       }
-    } else if (upSeg.start > (windowEnd - 30)) {
-      // Kelgusi oynadagi yangi AI segmentlarni oldindan timeline ga kiritib qo'yamiz!
-      timeline.push(upSeg);
-      timeline.sort((a, b) => a.start - b.start);
-      upgradedCount++;
     }
   }
+
+  // Qat'iy deduplikatsiya
+  timeline = deduplicateTimeline(timeline);
 
   // Agar timelinedagi barcha gaplar AI bo'lsa, kutish holatini o'chiramiz
   const remainingGoogle = timeline.filter(s => s.source === "google").length;
@@ -387,24 +441,11 @@ function applyAiUpgrade(upData) {
   }
 }
 
-// Xavfsiz audio to'xtatish (audio.src = "" QILMAYMIZ, chunki bu WinError 10054 chiqaradi!)
+// Xavfsiz audio to'xtatish
 function resetAudioState() {
   stopAiUpgradeWatcher();
   isAiUpgradePending = false;
-  pendingHandoffIndex = -1;
-  if (currentAudio) {
-    try {
-      currentAudio.pause();
-      currentAudio.currentTime = 0;
-    } catch (e) {}
-    currentAudio = null;
-  }
-  for (const [idx, audio] of audioPool.entries()) {
-    try {
-      audio.pause();
-      audio.currentTime = 0;
-    } catch (e) {}
-  }
+  stopAllAudios();
   audioPool.clear();
   activeSegmentIndex = -1;
   hideSubtitleDisplay();
@@ -464,7 +505,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
 
       if (isAppend) {
         for (const seg of data.timeline) {
-          const matchIdx = timeline.findIndex(s => Math.abs(s.start - seg.start) < 0.2);
+          const matchIdx = timeline.findIndex(s => Math.abs(s.start - seg.start) < 0.55);
           if (matchIdx === -1) {
             timeline.push(seg);
           } else if (timeline[matchIdx].source === "google" && (seg.source === "openrouter" || seg.source === "huggingface")) {
@@ -472,13 +513,13 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
             timeline[matchIdx] = seg;
           }
         }
-        timeline.sort((a, b) => a.start - b.start);
+        timeline = deduplicateTimeline(timeline);
 
         if (currentEngine === "huggingface" || currentEngine === "openrouter") {
           startAiUpgradeWatcher(videoId, currentVoice);
         }
       } else {
-        timeline = data.timeline;
+        timeline = deduplicateTimeline(data.timeline);
 
         if (data.ai_upgrade_pending) {
           isAiUpgradePending = true;
@@ -563,9 +604,10 @@ function checkFastSync() {
   }
 
   // 1. DASTLABKI HIMOYASI: Dinamik Tezlashuv (Dynamic Catch-Up Rate)
-  // Agar hozir aytilayotgan gap keyingi gap boshlanishiga yetib bormayotgan bo'lsa,
-  // audioni odam tushunadigan darajada (1.05x - 1.45x) tabiiy tezlashtiramiz.
+  // Ohang yo'g'onlashmasligi / buzilmasligi uchun:
+  // Har doim preservesPitch = true va tezlik faqat 1.0x - 1.22x oralig'ida
   if (currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && currentAudio.duration > 0) {
+    currentAudio.preservesPitch = true;
     const remainAudio = currentAudio.duration - currentAudio.currentTime;
     const nextSeg = (activeSegmentIndex >= 0 && activeSegmentIndex + 1 < timeline.length) ? timeline[activeSegmentIndex + 1] : null;
 
@@ -574,11 +616,10 @@ function checkFastSync() {
       const baseVideoRate = videoElement ? videoElement.playbackRate : 1.0;
 
       if (timeUntilNextSeg > 0.05 && remainAudio > timeUntilNextSeg) {
-        // Audio orqada qolmoqda: odam tushunadigan tabiiy tezlikka (maksimal 1.45x) chiqaramiz
         const neededMultiplier = remainAudio / Math.max(0.1, timeUntilNextSeg);
-        const targetRate = Math.min(1.45, Math.max(1.0, neededMultiplier)) * baseVideoRate;
+        const targetRate = Math.min(1.22, Math.max(1.0, neededMultiplier)) * baseVideoRate;
         currentAudio.playbackRate = targetRate;
-      } else if (timeUntilNextSeg > remainAudio + 0.3) {
+      } else if (timeUntilNextSeg > remainAudio + 0.2) {
         currentAudio.playbackRate = baseVideoRate;
       }
     }
@@ -594,35 +635,24 @@ function checkFastSync() {
   if (segIndex !== -1) {
     if (segIndex !== activeSegmentIndex) {
       // 2. ASOSIY HIMOYASI: Gap Daxlsizligi Kafolati (Sentence Integrity)
-      // Avvalgi gap hali aytilayotgan bo'lsa, uni HECH QACHON yarimta so'zda kesib tashlamaymiz!
       const isCurrentAudioStillSpeaking = currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && (currentAudio.duration - currentAudio.currentTime) > 0.12;
 
       if (isCurrentAudioStillSpeaking && segIndex > activeSegmentIndex) {
         const remainAudio = currentAudio.duration - currentAudio.currentTime;
 
-        // Agar avvalgi gapning oxirgi bir necha so'zi (1.2 soniyadan kam) qolgan bo'lsa:
-        // Audioni 1.45x ga tezlashtirib, tugashi bilanoq keyingi gapni uzluksiz boshlaymiz!
-        if (remainAudio <= 1.2) {
+        // Agar avvalgi gapning oxirgi 0.85 soniyasigina qolgan bo'lsa, tugashini kutamiz
+        if (remainAudio <= 0.85) {
           const baseVideoRate = videoElement ? videoElement.playbackRate : 1.0;
-          currentAudio.playbackRate = Math.min(1.45, Math.max(1.25, currentAudio.playbackRate || 1.0)) * baseVideoRate;
+          currentAudio.playbackRate = Math.min(1.25, Math.max(1.10, currentAudio.playbackRate || 1.0)) * baseVideoRate;
           pendingHandoffIndex = segIndex;
-
-          currentAudio.onended = () => {
-            currentAudio._hasEnded = true;
-            if (pendingHandoffIndex === segIndex && isDubEnabled && !videoElement.paused) {
-              pendingHandoffIndex = -1;
-              playSegment(segIndex, 0, false);
-            }
-          };
-          return; // Avvalgi gap to'liq aytilishini kutamiz, gap aslo kesilmaydi!
+          return; // Gap aslo kesilmaydi, onended da keyingi gap boshlanadi!
         }
       }
 
       pendingHandoffIndex = -1;
       const offset = Math.max(0, currentTime - timeline[segIndex].start);
-      playSegment(segIndex, offset, false);
+      playSegment(segIndex, offset);
     } else if (currentAudio && currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && !videoElement.paused) {
-      // Faqat video pauzadan chiqarilganda va audio hali tugamagan bo'lsa davom ettirish
       currentAudio.play().catch(() => {});
     }
   } else {
@@ -638,42 +668,44 @@ function checkFastSync() {
   }
 }
 
-function playSegment(index, seekOffset = 0, isSeek = false) {
+function playSegment(index, seekOffset = 0) {
   const seg = timeline[index];
   if (!seg) return;
 
   activeSegmentIndex = index;
   pendingHandoffIndex = -1;
 
-  if (currentAudio) {
-    try {
-      currentAudio.onended = null;
-      currentAudio.pause();
-      currentAudio.currentTime = 0;
-    } catch (e) {}
-  }
+  // Avvalgi barcha audio va yuklanishlarni MUTLAQO to'xtatamiz (ustma-ust tushishning oldini oladi)
+  stopAllAudios();
+  const thisAudioId = activeAudioId;
 
   updateSubtitleDisplay(seg.uzbek_text, seg.source || "google", seg.model || "");
 
   const audio = getOrCreateAudio(index);
   if (!audio) return;
 
-  // Har bir audio tugaganini belgilash
   audio._hasEnded = false;
+  audio.preservesPitch = true;
+  audio.volume = dubVolume / 100.0;
+  audio.playbackRate = videoElement ? videoElement.playbackRate : 1.0;
+
   audio.onended = () => {
     audio._hasEnded = true;
+    if (activeAudioId !== thisAudioId) return;
     if (pendingHandoffIndex !== -1 && pendingHandoffIndex > index) {
       const nextIdx = pendingHandoffIndex;
       pendingHandoffIndex = -1;
-      playSegment(nextIdx, 0, false);
+      playSegment(nextIdx, 0);
     }
   };
 
   currentAudio = audio;
-  currentAudio.volume = dubVolume / 100.0;
-  currentAudio.playbackRate = videoElement ? videoElement.playbackRate : 1.0;
 
-  const startPlay = () => {
+  const doPlay = () => {
+    // Agar shu orada boshqa segment boshlangan bo'lsa yoki audio o'chirilgan bo'lsa, ASLO chalmaymiz!
+    if (activeAudioId !== thisAudioId || !isDubEnabled || (videoElement && videoElement.paused)) {
+      return;
+    }
     if (seekOffset > 0.15) {
       try { audio.currentTime = seekOffset; } catch (e) {}
     } else {
@@ -683,9 +715,12 @@ function playSegment(index, seekOffset = 0, isSeek = false) {
   };
 
   if (audio.readyState >= 2) {
-    startPlay();
+    doPlay();
   } else {
-    audio.addEventListener("canplay", startPlay, { once: true });
+    audio.oncanplay = () => {
+      audio.oncanplay = null;
+      doPlay();
+    };
     audio.load();
   }
 
@@ -693,16 +728,7 @@ function playSegment(index, seekOffset = 0, isSeek = false) {
 }
 
 function stopAudio() {
-  pendingHandoffIndex = -1;
-  if (currentAudio) {
-    try {
-      currentAudio.onended = null;
-      currentAudio.pause();
-      currentAudio.currentTime = 0;
-      currentAudio._hasEnded = true;
-    } catch (e) {}
-    currentAudio = null;
-  }
+  stopAllAudios();
   activeSegmentIndex = -1;
   hideSubtitleDisplay();
 }
