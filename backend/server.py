@@ -1,10 +1,12 @@
 """
-FastAPI backend serveri v7.0:
-- Standart (Default): Google Translate (Semantik) - 0.2 soniyada ultra-tezkor.
-- Qo'lda tanlanganda: OpenRouter AI. Agar ishlamasa, aniq ogohlantirish qaytariladi.
+FastAPI backend serveri v7.1:
+- Windows asyncio Proactor ConnectionResetError [WinError 10054] to'liq bartaraf etilgan.
+- Google Translate (Semantik) standart va 0.2s tezkor.
+- Dublikat TTS generatsiya qulfi va xavfsiz audio oqimi.
 - Faqat http://127.0.0.1:8000 da ishlaydi.
 """
 
+import sys
 import os
 import json
 import asyncio
@@ -16,6 +18,30 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+# Windows asyncio Proactor [WinError 10054] patch (Mijoz ulanishni uzganda xatolik chiqmasligi uchun)
+if sys.platform == "win32":
+    try:
+        from asyncio.proactor_events import _ProactorBasePipeTransport
+        _orig_call_connection_lost = _ProactorBasePipeTransport._call_connection_lost
+
+        def _safe_call_connection_lost(self, exc):
+            try:
+                if getattr(self, "_sock", None) is not None:
+                    try:
+                        self._sock.shutdown(1)
+                    except (OSError, ConnectionResetError, BrokenPipeError):
+                        pass
+            except Exception:
+                pass
+            try:
+                _orig_call_connection_lost(self, exc)
+            except (OSError, ConnectionResetError, BrokenPipeError):
+                pass
+
+        _ProactorBasePipeTransport._call_connection_lost = _safe_call_connection_lost
+    except Exception:
+        pass
+
 from .transcriber import get_video_subtitles
 from .translator import translator
 from .tts_engine import tts_engine, AUDIO_CACHE_DIR, VOICES
@@ -26,7 +52,7 @@ load_dotenv(ENV_PATH, override=True)
 app = FastAPI(
     title="YouTube Uzbek Speaker API",
     description="YouTube videolarini o'zbekcha dublyaj qilish API si",
-    version="7.0.0"
+    version="7.1.0"
 )
 
 app.add_middleware(
@@ -56,6 +82,23 @@ class DubRequest(BaseModel):
     openrouter_key: Optional[str] = None
 
 
+@app.on_event("startup")
+async def on_startup():
+    loop = asyncio.get_running_loop()
+    orig_handler = loop.get_exception_handler()
+
+    def custom_handler(l, context):
+        exc = context.get("exception")
+        if isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
+            return  # Mijoz (Chrome) ulanishni uzganda sokin qoldirish
+        if orig_handler:
+            orig_handler(l, context)
+        else:
+            l.default_exception_handler(context)
+
+    loop.set_exception_handler(custom_handler)
+
+
 @app.get("/api/status")
 def get_status():
     load_dotenv(ENV_PATH, override=True)
@@ -63,7 +106,7 @@ def get_status():
 
     return {
         "status": "online",
-        "service": "YouTube Uzbek Speaker Backend v7.0",
+        "service": "YouTube Uzbek Speaker Backend v7.1",
         "default_engine": "google",
         "has_openrouter": has_openrouter,
         "voices": VOICES,
@@ -87,7 +130,7 @@ async def get_audio(filename: str):
     file_path = os.path.join(AUDIO_CACHE_DIR, filename)
 
     if os.path.exists(file_path) and os.path.getsize(file_path) > 500:
-        return FileResponse(file_path, media_type="audio/mpeg")
+        return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
 
     if filename in AUDIO_TEXT_MAP:
         meta = AUDIO_TEXT_MAP[filename]
@@ -96,19 +139,19 @@ async def get_audio(filename: str):
             voice=meta["voice"],
             target_duration=meta.get("duration")
         )
-        if res and os.path.exists(res["path"]):
-            return FileResponse(res["path"], media_type="audio/mpeg")
+        if res and os.path.exists(res["path"]) and os.path.getsize(res["path"]) > 500:
+            return FileResponse(res["path"], media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
 
-    for _ in range(30):
+    for _ in range(25):
         if os.path.exists(file_path) and os.path.getsize(file_path) > 500:
-            return FileResponse(file_path, media_type="audio/mpeg")
-        await asyncio.sleep(0.15)
+            return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
+        await asyncio.sleep(0.1)
 
     raise HTTPException(status_code=404, detail="Audio hali tayyor emas")
 
 
 async def background_synthesize_remaining(video_id: str, timeline_segments: List[Dict], voice: str, start_index: int):
-    """Qolgan barcha gaplarning audiosini orqa fonda tezkor sintezlash."""
+    """Qolgan barcha gaplarning audiosini fonda xavfsiz sintezlash."""
     job_key = f"{video_id}_{voice}_{start_index}"
     if job_key in ACTIVE_JOBS:
         return
@@ -128,8 +171,8 @@ async def background_synthesize_remaining(video_id: str, timeline_segments: List
                 if seg.get("uzbek_text")
             ]
             if tasks:
-                await asyncio.gather(*tasks)
-            await asyncio.sleep(0.1)
+                await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.sleep(0.05)
     except Exception as e:
         print(f"[Background TTS] Xatolik: {e}")
     finally:
@@ -142,7 +185,7 @@ async def process_video_dub(req: DubRequest):
 
     openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip() or req.openrouter_key
     model_name = req.openrouter_model or "openrouter/free"
-    engine_choice = req.engine or "google"  # Standart: "google"
+    engine_choice = req.engine or "google"
 
     video_id = req.video_id.strip()
     voice = req.voice or "uz-UZ-SardorNeural"
@@ -172,7 +215,7 @@ async def process_video_dub(req: DubRequest):
     if not window_segments and all_subtitles:
         window_segments = all_subtitles[:10]
 
-    # 3. Tarjima qilish (Google standart yoki foydalanuvchi tanlagan OpenRouter)
+    # 3. Tarjima qilish
     trans_res = translator.translate_segments(
         window_segments,
         source_lang=req.source_lang or "auto",
@@ -215,8 +258,8 @@ async def process_video_dub(req: DubRequest):
             "audio_url": audio_url
         })
 
-    # Dastlabki 2 ta audio bo'lakni tezkor sintezlash (0.3 soniya)
-    tts_sync_count = min(2, len(timeline))
+    # Dastlabki 3 ta audio bo'lakni tezkor sintezlash (0.35s)
+    tts_sync_count = min(3, len(timeline))
     sync_tasks = [
         tts_engine.generate_speech_async(
             text=timeline[j]["uzbek_text"],
@@ -225,9 +268,9 @@ async def process_video_dub(req: DubRequest):
         )
         for j in range(tts_sync_count)
     ]
-    await asyncio.gather(*sync_tasks)
+    await asyncio.gather(*sync_tasks, return_exceptions=True)
 
-    # Qolgan gaplarning audiosini fonda tezkor tayyorlab qo'yish
+    # Qolgan gaplarning audiosini fonda tayyorlab qo'yish
     if len(timeline) > tts_sync_count:
         asyncio.create_task(
             background_synthesize_remaining(

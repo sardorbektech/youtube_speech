@@ -1,8 +1,9 @@
 """
-O'zbek tili uchun yuqori sifatli Edge Neural TTS moduli v6.0:
-- uz-UZ-SardorNeural (Sardor - Erkak) ⭐ Standart
+O'zbek tili uchun yuqori sifatli Edge Neural TTS moduli v7.1:
+- uz-UZ-SardorNeural (Sardor - Erkak) Standart
 - uz-UZ-MadinaNeural (Madina - Ayol)
-- FFmpeg atempo orqali millisekund darajasida video bilan tenglashuvchi vaqt-kompressiyasi.
+- Dublikat generatsiyani oldini oluvchi in-flight task qulfi.
+- FFmpeg atempo time-stretching async thread da bajariladi (event loop bloklanmaydi).
 """
 
 import asyncio
@@ -23,6 +24,8 @@ VOICES = [
     {"id": "uz-UZ-MadinaNeural", "name": "Madina (Ayol)", "gender": "Female", "default": False}
 ]
 
+IN_FLIGHT_TASKS: Dict[str, asyncio.Future] = {}
+
 
 def get_audio_duration(file_path: str) -> float:
     """FFprobe yordamida audio davomiyligini aniqlash."""
@@ -41,9 +44,9 @@ def get_audio_duration(file_path: str) -> float:
         return 0.0
 
 
-def safe_speed_up_audio(input_file: str, output_file: str, speed_ratio: float):
-    """FFmpeg atempo filtri orqali audio tezligini ohangni buzmagan holda oshirish."""
-    ratio = min(max(speed_ratio, 0.8), 1.4)
+def _run_ffmpeg_atempo(input_file: str, output_file: str, speed_ratio: float):
+    """FFmpeg ni alohida oqimda ishga tushirish (sinxrondir, ammo asyncio.to_thread orqali chaqiriladi)."""
+    ratio = min(max(speed_ratio, 0.8), 1.45)
     temp_stretched = output_file + f".tmp_{int(time.time()*1000)}.mp3"
     cmd = [
         "ffmpeg",
@@ -53,16 +56,23 @@ def safe_speed_up_audio(input_file: str, output_file: str, speed_ratio: float):
         "-vn",
         temp_stretched
     ]
-    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-
-    for _ in range(5):
+    try:
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        for _ in range(5):
+            try:
+                if os.path.exists(output_file):
+                    os.remove(output_file)
+                shutil.move(temp_stretched, output_file)
+                break
+            except Exception:
+                time.sleep(0.05)
+    except Exception as e:
+        print(f"[TTS FFmpeg] Xatolik: {e}")
         try:
-            if os.path.exists(output_file):
-                os.remove(output_file)
-            shutil.move(temp_stretched, output_file)
-            break
+            if os.path.exists(temp_stretched):
+                os.remove(temp_stretched)
         except Exception:
-            time.sleep(0.1)
+            pass
 
 
 class UzbekTTSEngine:
@@ -79,7 +89,6 @@ class UzbekTTSEngine:
         if not clean_text:
             return None
 
-        # Ovozni tekshirish
         active_voice = voice if voice in ["uz-UZ-SardorNeural", "uz-UZ-MadinaNeural"] else self.default_voice
 
         # Kesh nomi
@@ -87,6 +96,7 @@ class UzbekTTSEngine:
         final_filename = f"{content_hash}.mp3"
         final_path = os.path.join(AUDIO_CACHE_DIR, final_filename)
 
+        # 1. Agar keshda allaqachon mavjud bo'lsa
         if os.path.exists(final_path) and os.path.getsize(final_path) > 1000:
             duration = get_audio_duration(final_path)
             return {
@@ -96,19 +106,30 @@ class UzbekTTSEngine:
                 "cached": True
             }
 
+        # 2. Agar ayni paytda boshqa so'rov ushbu faylni generatsiya qilayotgan bo'lsa, o'shani kutamiz!
+        if content_hash in IN_FLIGHT_TASKS:
+            try:
+                return await IN_FLIGHT_TASKS[content_hash]
+            except Exception:
+                pass
+
+        # 3. Yangi generatsiya vazifasi yaratish
+        loop = asyncio.get_running_loop()
+        future = loop.create_future()
+        IN_FLIGHT_TASKS[content_hash] = future
+
         temp_path = os.path.join(AUDIO_CACHE_DIR, f"temp_{content_hash}_{int(time.time()*1000)}.mp3")
 
         try:
-            # rate="+7%" jonli ingliz tili so'zlashuv tezligi bilan sinxronlash uchun
             communicate = edge_tts.Communicate(clean_text, active_voice, rate="+7%")
             await communicate.save(temp_path)
 
             raw_duration = get_audio_duration(temp_path)
 
-            # Vaqtga qarab sinxronlash
+            # Vaqt bo'yicha video bilan sinxronlash
             if target_duration and target_duration > 0.5 and raw_duration > (target_duration * 1.15):
                 speed_ratio = raw_duration / target_duration
-                safe_speed_up_audio(temp_path, final_path, speed_ratio)
+                await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
                 try:
                     if os.path.exists(temp_path):
                         os.remove(temp_path)
@@ -123,15 +144,18 @@ class UzbekTTSEngine:
                         shutil.move(temp_path, final_path)
                         break
                     except Exception:
-                        await asyncio.sleep(0.1)
+                        await asyncio.sleep(0.05)
                 final_dur = raw_duration
 
-            return {
+            result = {
                 "filename": final_filename,
                 "path": final_path,
                 "duration": final_dur,
                 "cached": False
             }
+            if not future.done():
+                future.set_result(result)
+            return result
         except Exception as e:
             print(f"[TTS Engine] Xatolik ({active_voice}): {e}")
             try:
@@ -139,7 +163,11 @@ class UzbekTTSEngine:
                     os.remove(temp_path)
             except Exception:
                 pass
+            if not future.done():
+                future.set_result(None)
             return None
+        finally:
+            IN_FLIGHT_TASKS.pop(content_hash, None)
 
 
 tts_engine = UzbekTTSEngine()

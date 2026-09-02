@@ -1,9 +1,9 @@
 /**
- * YouTube Uzbek Speaker - Content Script v7.0
+ * YouTube Uzbek Speaker - Content Script v7.1
  * 1. Faqat http://127.0.0.1:8000 da ishlaydi.
  * 2. Standart: Google Translate (Semantik) - 0.2s ultra-tezkor.
- * 3. OpenRouter qo'lda tanlanganda ishlaydi, ishlamasa aniq xabar ko'rsatiladi.
- * 4. Boshqa YouTube videoga o'tkazilganda 100% muammosiz va avtomatik ulanadi.
+ * 3. Qo'shiqlar va instrumental oraliqlarni uzluksiz qo'llab-quvvatlaydi.
+ * 4. Windows soket uzilishi (WinError 10054) xatosini oldini oladi (xavfsiz audio to'xtatish).
  */
 
 const BACKEND_URL = "http://127.0.0.1:8000";
@@ -72,13 +72,12 @@ function init() {
   window.addEventListener("yt-navigate-finish", onNavigateFinish);
   window.addEventListener("popstate", onNavigateFinish);
 
-  // Tezkor sinxronizatsiya sikli (har 40 ms)
+  // Sinxronizatsiya sikli (har 40 ms)
   if (syncInterval) clearInterval(syncInterval);
   syncInterval = setInterval(checkFastSync, 40);
 
-  // Uzluksiz element va video tekshiruvi (har 500 ms)
+  // Uzluksiz video va tugma tekshiruvi (har 500 ms)
   setInterval(() => {
-    // Agar video o'zgargan bo'lsa (URL orqali tezkor tutish)
     const activeId = getVideoIdFromUrl();
     if (activeId && activeId !== currentVideoId) {
       handleVideoChange(activeId);
@@ -98,7 +97,7 @@ function init() {
   }
 }
 
-// Yangi videoga o'tish boshlanganda (Darhol eski audioni o'chirish)
+// Yangi videoga o'tish boshlanganda
 function onNavigateStart() {
   resetAudioState();
   windowRequestId++;
@@ -273,18 +272,19 @@ function hideSubtitleDisplay() {
   if (floatingBox) floatingBox.classList.remove("visible");
 }
 
+// Xavfsiz audio to'xtatish (audio.src = "" QILMAYMIZ, chunki bu WinError 10054 chiqaradi!)
 function resetAudioState() {
   if (currentAudio) {
     try {
       currentAudio.pause();
-      currentAudio.src = "";
+      currentAudio.currentTime = 0;
     } catch (e) {}
     currentAudio = null;
   }
   for (const [idx, audio] of audioPool.entries()) {
     try {
       audio.pause();
-      audio.src = "";
+      audio.currentTime = 0;
     } catch (e) {}
   }
   audioPool.clear();
@@ -347,7 +347,6 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       } else {
         timeline = data.timeline;
 
-        // Agar OpenRouter ishlamagan bo'lsa, foydalanuvchiga aniq ogohlantirish ko'rsatish
         if (lastWarnings.length > 0) {
           showTemporaryNotice(`⚠️ ${lastWarnings[0]}`, 4500);
         } else {
@@ -388,7 +387,9 @@ function getOrCreateAudio(index) {
   if (index < 0 || index >= timeline.length) return null;
 
   if (audioPool.has(index)) {
-    return audioPool.get(index);
+    const cached = audioPool.get(index);
+    if (!cached.error) return cached;
+    audioPool.delete(index);
   }
 
   const seg = timeline[index];
@@ -396,6 +397,11 @@ function getOrCreateAudio(index) {
   const audio = new Audio(audioUrl);
   audio.preload = "auto";
   audio.volume = dubVolume / 100.0;
+
+  audio.addEventListener("error", () => {
+    audioPool.delete(index);
+  }, { once: true });
+
   audioPool.set(index, audio);
   return audio;
 }
@@ -416,6 +422,7 @@ function checkFastSync() {
 
   const syncTime = currentTime + 0.08;
 
+  // Segmentni topish
   const segIndex = timeline.findIndex(seg => {
     return syncTime >= seg.start && syncTime < seg.end;
   });
@@ -424,11 +431,15 @@ function checkFastSync() {
     if (segIndex !== activeSegmentIndex) {
       const offset = Math.max(0, currentTime - timeline[segIndex].start);
       playSegment(segIndex, offset);
+    } else if (currentAudio && currentAudio.paused && !videoElement.paused) {
+      currentAudio.play().catch(() => {});
     }
   } else {
+    // Gaplar oralig'ida (qo'shiqlardagi instrumental qismlar)
     if (activeSegmentIndex !== -1) {
       const seg = timeline[activeSegmentIndex];
-      if (currentTime >= seg.end) {
+      // Agar avvalgi gap to'liq o'tgan bo'lsa
+      if (currentTime >= (seg.end + 0.5)) {
         activeSegmentIndex = -1;
         hideSubtitleDisplay();
       }
@@ -445,6 +456,7 @@ function playSegment(index, seekOffset = 0) {
   if (currentAudio) {
     try {
       currentAudio.pause();
+      currentAudio.currentTime = 0;
     } catch (e) {}
   }
 
@@ -457,20 +469,27 @@ function playSegment(index, seekOffset = 0) {
   currentAudio.volume = dubVolume / 100.0;
   currentAudio.playbackRate = videoElement ? videoElement.playbackRate : 1.0;
 
-  if (seekOffset > 0.15) {
-    if (audio.readyState >= 1) {
+  const startPlay = () => {
+    if (seekOffset > 0.15) {
       try { audio.currentTime = seekOffset; } catch (e) {}
-      audio.play().catch(e => console.warn("[Uzbek Dub] play:", e));
     } else {
-      audio.addEventListener("canplay", () => {
-        try { audio.currentTime = seekOffset; } catch (e) {}
-        audio.play().catch(e => console.warn("[Uzbek Dub] play:", e));
-      }, { once: true });
-      audio.load();
+      try { audio.currentTime = 0; } catch (e) {}
     }
+    audio.play().catch(e => {
+      // Agar kesh kechikkan bo'lsa, 250ms dan so'ng yana bir bor urinib ko'rish
+      setTimeout(() => {
+        if (isDubEnabled && !videoElement.paused && activeSegmentIndex === index) {
+          audio.play().catch(() => {});
+        }
+      }, 250);
+    });
+  };
+
+  if (audio.readyState >= 2) {
+    startPlay();
   } else {
-    try { audio.currentTime = 0; } catch (e) {}
-    audio.play().catch(e => console.warn("[Uzbek Dub] play:", e));
+    audio.addEventListener("canplay", startPlay, { once: true });
+    audio.load();
   }
 
   preloadUpcoming(index);
@@ -480,7 +499,7 @@ function stopAudio() {
   if (currentAudio) {
     try {
       currentAudio.pause();
-      currentAudio.src = "";
+      currentAudio.currentTime = 0;
     } catch (e) {}
     currentAudio = null;
   }
