@@ -56,14 +56,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   // Model tanlash holati (Standart: "google")
-  const savedModel = settings.openrouterModel || "google";
+  let savedModel = settings.openrouterModel || "google";
+  if (savedModel.includes("nllb") || savedModel.includes("ovozify")) {
+    savedModel = "hf:OvozifyLabs/nllb-200-uz-en-v1";
+  }
+
   const knownModels = [
     "google",
     "hf:OvozifyLabs/nllb-200-uz-en-v1",
     "openrouter/free",
-    "google/gemini-2.0-flash:free",
-    "meta-llama/llama-3.3-70b-instruct:free",
-    "deepseek/deepseek-chat:free"
+    "minimax/minimax-m3:free"
   ];
 
   if (knownModels.includes(savedModel)) {
@@ -90,8 +92,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   function getEffectiveEngine() {
-    if (modelSelect.value.startsWith("hf:")) return "huggingface";
-    if (modelSelect.value === "google") return "google";
+    const val = modelSelect.value;
+    if (val.startsWith("hf:") || val === "huggingface") return "huggingface";
+    if (val === "google") return "google";
+    if (val === "custom") {
+      const cVal = customModelInput.value.trim().toLowerCase();
+      if (cVal.startsWith("hf:") || cVal.includes("nllb") || cVal.includes("ovozify")) {
+        return "huggingface";
+      }
+    }
     return "openrouter";
   }
 
@@ -100,7 +109,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       return modelSelect.value.substring(3);
     }
     if (modelSelect.value === "custom") {
-      return customModelInput.value.trim() || "openrouter/free";
+      const cVal = customModelInput.value.trim();
+      return cVal.startsWith("hf:") ? cVal.substring(3) : (cVal || "openrouter/free");
     }
     return modelSelect.value;
   }
@@ -224,6 +234,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const showSubs = subtitlesToggle.checked;
     const eng = getEffectiveEngine();
     const orModel = getEffectiveModel();
+    const rawSavedModel = modelSelect.value === "custom" ? customModelInput.value.trim() : modelSelect.value;
 
     await chrome.storage.local.set({
       dubEnabled: isEnabled,
@@ -231,7 +242,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       dubVolume: volume,
       showSubtitles: showSubs,
       translationEngine: eng,
-      openrouterModel: orModel,
+      openrouterModel: rawSavedModel,
       customModelName: customModelInput.value.trim()
     });
 

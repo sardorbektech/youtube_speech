@@ -201,9 +201,7 @@ def get_status():
             {"id": "google", "name": "Google Translate (Semantik) Standart & Tezkor", "is_default": True},
             {"id": "hf:OvozifyLabs/nllb-200-uz-en-v1", "name": "Hugging Face: OvozifyLabs/nllb-200-uz-en-v1 (Maxsus)", "is_default": False},
             {"id": "openrouter/free", "name": "OpenRouter Free Router (Avtomatik Bepul AI)", "is_default": False},
-            {"id": "google/gemini-2.0-flash:free", "name": "Gemini 2.0 Flash (AI Free)", "is_default": False},
-            {"id": "meta-llama/llama-3.3-70b-instruct:free", "name": "Llama 3.3 70B (AI Free)", "is_default": False},
-            {"id": "deepseek/deepseek-chat:free", "name": "DeepSeek V3 (AI Free)", "is_default": False}
+            {"id": "minimax/minimax-m3:free", "name": "MiniMax M3 (AI Free)", "is_default": False}
         ]
     }
 
@@ -275,11 +273,19 @@ async def process_video_dub(req: DubRequest):
     engine_choice = req.engine or "google"
     model_name = req.openrouter_model or "openrouter/free"
 
-    if engine_choice.startswith("hf:"):
-        model_name = engine_choice.split("hf:")[1]
+    # Smart-detection: Hugging Face modelini OpenRouter ga aslo yubormaslik
+    if (
+        "ovozify" in model_name.lower()
+        or "nllb" in model_name.lower()
+        or engine_choice.startswith("hf:")
+        or engine_choice in ["huggingface", "hf"]
+        or model_name.startswith("hf:")
+    ):
         engine_choice = "huggingface"
-    elif engine_choice == "huggingface":
-        model_name = req.openrouter_model or "OvozifyLabs/nllb-200-uz-en-v1"
+        if model_name.startswith("hf:"):
+            model_name = model_name[3:]
+        if not model_name or "openrouter" in model_name.lower():
+            model_name = "OvozifyLabs/nllb-200-uz-en-v1"
 
     video_id = req.video_id.strip()
     voice = req.voice or "uz-UZ-SardorNeural"

@@ -274,13 +274,25 @@ class UzbekTranslator:
         if not segments:
             return {"segments": [], "engine": "google_semantic", "model": "Google Translate", "warning": None}
 
-        use_hf = engine in ["huggingface", "hf"] or engine.startswith("hf:")
-        use_openrouter = (engine == "openrouter") and not use_hf
+        chosen_model = model_name or "openrouter/free"
 
-        if use_hf:
-            chosen_model = model_name or (engine.split("hf:")[1] if "hf:" in engine else "OvozifyLabs/nllb-200-uz-en-v1")
+        # Smart-detection: Hugging Face modelini OpenRouter ga adashib yuborilishidan himoya
+        if (
+            "ovozify" in chosen_model.lower()
+            or "nllb" in chosen_model.lower()
+            or engine in ["huggingface", "hf"]
+            or engine.startswith("hf:")
+            or chosen_model.startswith("hf:")
+        ):
+            use_hf = True
+            use_openrouter = False
+            if chosen_model.startswith("hf:"):
+                chosen_model = chosen_model[3:]
+            if not chosen_model or "openrouter" in chosen_model.lower():
+                chosen_model = "OvozifyLabs/nllb-200-uz-en-v1"
         else:
-            chosen_model = model_name or "openrouter/free"
+            use_hf = False
+            use_openrouter = (engine == "openrouter")
 
         results = []
         needed_texts = []
@@ -297,28 +309,39 @@ class UzbekTranslator:
                 cache_key = f"sem_v4_{orig}"
 
             cached = self.cache.get(cache_key)
-            if cached and cached.get("uzbek_text"):
-                results.append({
-                    "start": seg["start"],
-                    "end": seg["end"],
-                    "duration": seg["duration"],
-                    "original_text": orig,
-                    "uzbek_text": cached["uzbek_text"],
-                    "source": cached.get("source", "google"),
-                    "model": cached.get("model", "Google Translate")
-                })
-            else:
-                needed_texts.append(orig)
-                needed_indices.append(i)
-                results.append({
-                    "start": seg["start"],
-                    "end": seg["end"],
-                    "duration": seg["duration"],
-                    "original_text": orig,
-                    "uzbek_text": "",
-                    "source": "",
-                    "model": ""
-                })
+            if cached:
+                if isinstance(cached, dict):
+                    uz_text = cached.get("uzbek_text", "")
+                    src = cached.get("source", "google")
+                    mod = cached.get("model", "Google Translate")
+                else:
+                    uz_text = str(cached).strip()
+                    src = "google"
+                    mod = "Google Translate"
+
+                if uz_text:
+                    results.append({
+                        "start": seg["start"],
+                        "end": seg["end"],
+                        "duration": seg["duration"],
+                        "original_text": orig,
+                        "uzbek_text": uz_text,
+                        "source": src,
+                        "model": mod
+                    })
+                    continue
+
+            needed_texts.append(orig)
+            needed_indices.append(i)
+            results.append({
+                "start": seg["start"],
+                "end": seg["end"],
+                "duration": seg["duration"],
+                "original_text": orig,
+                "uzbek_text": "",
+                "source": "",
+                "model": ""
+            })
 
         if not needed_texts:
             hf_count = sum(1 for r in results if r.get("source") == "huggingface")
