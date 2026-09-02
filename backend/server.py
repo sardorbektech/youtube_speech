@@ -268,86 +268,132 @@ async def background_synthesize_remaining(video_id: str, timeline_segments: List
         ACTIVE_JOBS.discard(job_key)
 
 
-async def background_ai_upgrade(
+ACTIVE_AI_WORKERS: Set[str] = set()
+
+
+async def background_continuous_ai_worker(
     video_id: str,
-    window_segments: List[Dict],
+    all_segments: List[Dict],
+    start_time: float,
     voice: str,
     target_engine: str,
     target_model: str,
     openrouter_key: str,
     source_lang: str = "auto"
 ):
-    """Fonda tanlangan AI (OpenRouter yoki Hugging Face) orqali yuqori sifatli tarjima va audio tayyorlash."""
+    """
+    Fonda tanlangan AI (Lokal Hugging Face yoki OpenRouter) orqali butun videoni
+    uzluksiz partiyalarda (15 tadan) tarjima qilib boradi.
+    Natijada video davomida hech qachon Google Translate ga qaytib ketilmaydi!
+    """
+    worker_key = f"{video_id}_{voice}_{target_engine}_{target_model}"
+    if worker_key in ACTIVE_AI_WORKERS:
+        return
+    ACTIVE_AI_WORKERS.add(worker_key)
+
     upgrade_key = f"{video_id}_{voice}"
-    try:
-        print(f"[AI Upgrade] {video_id} uchun {target_engine} ({target_model}) fonda tarjima qilinmoqda...")
-        trans_res = await asyncio.to_thread(
-            translator.translate_segments,
-            window_segments,
-            source_lang=source_lang,
-            engine=target_engine,
-            openrouter_key=openrouter_key,
-            model_name=target_model
-        )
-        upgraded_segs = trans_res.get("segments", [])
-        upgraded_timeline = []
-
-        for i, seg in enumerate(upgraded_segs):
-            uz_text = seg.get("uzbek_text", "")
-            if not uz_text:
-                continue
-            src = seg.get("source", target_engine)
-            mod = seg.get("model", target_model)
-
-            content_hash = hashlib.md5(f"{uz_text}_{voice}".encode("utf-8")).hexdigest()
-            filename = f"{content_hash}.mp3"
-            audio_url = f"/api/audio/{filename}"
-
-            AUDIO_TEXT_MAP[filename] = {
-                "text": uz_text,
-                "voice": voice,
-                "duration": seg["duration"]
-            }
-
-            upgraded_timeline.append({
-                "index": i,
-                "start": seg["start"],
-                "end": seg["end"],
-                "duration": seg["duration"],
-                "original_text": seg.get("original_text", ""),
-                "uzbek_text": uz_text,
-                "source": src,
-                "model": mod,
-                "audio_url": audio_url
-            })
-
-        # Dastlabki 3 ta audio faylni tezkor sintezlash
-        tts_count = min(3, len(upgraded_timeline))
-        sync_tasks = [
-            tts_engine.generate_speech_async(
-                text=upgraded_timeline[j]["uzbek_text"],
-                voice=voice,
-                target_duration=upgraded_timeline[j]["duration"]
-            )
-            for j in range(tts_count)
-        ]
-        await asyncio.gather(*sync_tasks, return_exceptions=True)
-
+    if upgrade_key not in AI_UPGRADES:
         AI_UPGRADES[upgrade_key] = {
-            "timeline": upgraded_timeline,
+            "timeline": [],
             "engine": target_engine,
             "model": target_model,
             "timestamp": time.time()
         }
-        print(f"[AI Upgrade] {video_id} uchun {len(upgraded_timeline)} ta segment AI ga tayyor bo'ldi!")
 
-        # Qolganlarini ham fonda sintezlab qo'yish
-        if len(upgraded_timeline) > tts_count:
-            asyncio.create_task(
-                background_synthesize_remaining(video_id, upgraded_timeline, voice, tts_count)
+    try:
+        # Hozirgi ijro vaqtidan boshlab kelgusi barcha segmentlarni olamiz
+        future_segments = [s for s in all_segments if s["end"] >= start_time]
+        if not future_segments:
+            future_segments = all_segments
+
+        BATCH_SIZE = 15
+        total_batches = (len(future_segments) + BATCH_SIZE - 1) // BATCH_SIZE
+        print(f"[Continuous AI] {video_id} uchun uzluksiz tarjima boshlandi ({len(future_segments)} ta gap, {total_batches} ta partiya)...")
+
+        for b_idx in range(0, len(future_segments), BATCH_SIZE):
+            batch = future_segments[b_idx:b_idx + BATCH_SIZE]
+            batch_num = b_idx // BATCH_SIZE + 1
+
+            trans_res = await asyncio.to_thread(
+                translator.translate_segments,
+                batch,
+                source_lang=source_lang,
+                engine=target_engine,
+                openrouter_key=openrouter_key,
+                model_name=target_model
             )
+
+            upgraded_batch = []
+            for seg in trans_res.get("segments", []):
+                uz_text = seg.get("uzbek_text", "")
+                if not uz_text:
+                    continue
+                src = seg.get("source", target_engine)
+                mod = seg.get("model", target_model)
+
+                content_hash = hashlib.md5(f"{uz_text}_{voice}".encode("utf-8")).hexdigest()
+                filename = f"{content_hash}.mp3"
+                audio_url = f"/api/audio/{filename}"
+
+                AUDIO_TEXT_MAP[filename] = {
+                    "text": uz_text,
+                    "voice": voice,
+                    "duration": seg["duration"]
+                }
+
+                upgraded_batch.append({
+                    "start": seg["start"],
+                    "end": seg["end"],
+                    "duration": seg["duration"],
+                    "original_text": seg.get("original_text", ""),
+                    "uzbek_text": uz_text,
+                    "source": src,
+                    "model": mod,
+                    "audio_url": audio_url
+                })
+
+            # Dastlabki 3 ta audio faylni tezkor sintezlash
+            tts_count = min(3, len(upgraded_batch))
+            tts_tasks = [
+                tts_engine.generate_speech_async(
+                    text=upgraded_batch[j]["uzbek_text"],
+                    voice=voice,
+                    target_duration=upgraded_batch[j]["duration"]
+                )
+                for j in range(tts_count)
+            ]
+            if tts_tasks:
+                await asyncio.gather(*tts_tasks, return_exceptions=True)
+
+            # AI_UPGRADES ga birlashtiramiz (mavjud gaplarni takrorlamasdan)
+            cur_timeline = AI_UPGRADES[upgrade_key]["timeline"]
+            existing_starts = {round(s["start"], 2) for s in cur_timeline}
+            for ub in upgraded_batch:
+                if round(ub["start"], 2) not in existing_starts:
+                    cur_timeline.append(ub)
+            cur_timeline.sort(key=lambda s: s["start"])
+            for idx, s in enumerate(cur_timeline):
+                s["index"] = idx
+
+            AI_UPGRADES[upgrade_key]["timeline"] = cur_timeline
+            AI_UPGRADES[upgrade_key]["engine"] = target_engine
+            AI_UPGRADES[upgrade_key]["model"] = target_model
+            AI_UPGRADES[upgrade_key]["timestamp"] = time.time()
+            print(f"[Continuous AI] {video_id} {batch_num}/{total_batches}-partiya tayyor! Jami {len(cur_timeline)} ta AI gap keshda.")
+
+            # Qolgan audio fayllarni ham fonda sintezlab boramiz
+            if len(upgraded_batch) > tts_count:
+                asyncio.create_task(
+                    background_synthesize_remaining(video_id, upgraded_batch, voice, tts_count)
+                )
+
+            await asyncio.sleep(0.08)
+
+        print(f"[Continuous AI] {video_id} uchun barcha {len(future_segments)} ta gap AI orqali to'liq tayyor bo'ldi!")
     except Exception as e:
-        print(f"[AI Upgrade] Xatolik: {e}")
+        print(f"[Continuous AI] Xatolik: {e}")
+    finally:
+        ACTIVE_AI_WORKERS.discard(worker_key)
 
 
 @app.get("/api/dub/upgrades")
@@ -355,7 +401,7 @@ def get_dub_upgrades(video_id: str, voice: Optional[str] = "uz-UZ-SardorNeural")
     """Kengaytma uchun tayyor bo'lgan AI tarjimalarni qaytarish."""
     upgrade_key = f"{video_id.strip()}_{voice.strip()}"
     data = AI_UPGRADES.get(upgrade_key)
-    if data:
+    if data and data.get("timeline"):
         return {
             "has_upgrade": True,
             "timeline": data["timeline"],
@@ -430,13 +476,52 @@ async def process_video_dub(req: DubRequest):
             if s["end"] >= c_time and s["start"] <= window_end
         ]
 
-        if not window_segments and all_subtitles:
-            window_segments = all_subtitles[:10]
-
-        # 3. 1-BOSQICH (INSTANT FAST-PATH):
-        # Doimo birinchi segmentlarni darhol Google Translate (0.2s) orqali boshlaymiz!
+        # 3. TEKSHIRUV: Ushbu oyna uchun AI segmentlari allaqachon tayyormi?
         needs_ai_upgrade = engine_choice in ["openrouter", "huggingface"]
+        upgrade_key = f"{video_id}_{voice}"
+        existing_ai_data = AI_UPGRADES.get(upgrade_key)
 
+        ready_ai_segments = []
+        if needs_ai_upgrade and existing_ai_data:
+            ready_ai_timeline = existing_ai_data.get("timeline", [])
+            ready_ai_segments = [
+                s for s in ready_ai_timeline
+                if s["end"] >= c_time and s["start"] <= window_end and s.get("source") in ["openrouter", "huggingface"]
+            ]
+
+        # Agar bu oynadagi gaplarning kamida 50% allaqachon AI da tayyor bo'lsa:
+        # TO'G'RIDAN-TO'G'RI AI TIMELINE QAYTARAMIZ! Google ga qaytishga HOJAT YO'Q!
+        if needs_ai_upgrade and len(ready_ai_segments) >= max(1, int(len(window_segments) * 0.5)):
+            timeline = ready_ai_segments
+            ai_count = sum(1 for t in timeline if t.get("source") in ["openrouter", "huggingface"])
+            hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
+            google_count = sum(1 for t in timeline if t.get("source") == "google")
+
+            result = {
+                "success": True,
+                "video_id": video_id,
+                "window_start": c_time,
+                "window_end": window_end,
+                "total_video_segments": len(all_subtitles),
+                "count": len(timeline),
+                "ai_count": ai_count,
+                "hf_count": hf_count,
+                "google_count": google_count,
+                "translation_engine": engine_choice,
+                "translation_model": model_name,
+                "tts_model": voice,
+                "ai_upgrade_pending": False,
+                "target_engine": engine_choice,
+                "target_model": model_name,
+                "warnings": [],
+                "timeline": timeline
+            }
+            if not future.done():
+                future.set_result(result)
+            return result
+
+        # 4. 1-BOSQICH (INSTANT FAST-PATH):
+        # AI hali tayyor bo'lmagan yangi qismlar uchun Google Translate (0.2s) orqali darhol boshlaymiz!
         trans_res = translator.translate_segments(
             window_segments,
             source_lang=req.source_lang or "auto",
@@ -502,12 +587,13 @@ async def process_video_dub(req: DubRequest):
                 )
             )
 
-        # 4. 2-BOSQICH: Agar AI tanlangan bo'lsa, fonda darhol AI tarjimani boshlaymiz!
+        # 5. 2-BOSQICH: Agar AI tanlangan bo'lsa, butun videoni uzluksiz fonda AI ga tarjima qilamiz!
         if needs_ai_upgrade:
             asyncio.create_task(
-                background_ai_upgrade(
+                background_continuous_ai_worker(
                     video_id=video_id,
-                    window_segments=window_segments,
+                    all_segments=all_subtitles,
+                    start_time=c_time,
                     voice=voice,
                     target_engine=engine_choice,
                     target_model=model_name,
@@ -516,7 +602,7 @@ async def process_video_dub(req: DubRequest):
                 )
             )
 
-        ai_count = sum(1 for t in timeline if t.get("source") == "openrouter")
+        ai_count = sum(1 for t in timeline if t.get("source") in ["openrouter", "huggingface"])
         hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
         google_count = sum(1 for t in timeline if t.get("source") == "google")
 

@@ -307,7 +307,7 @@ function startAiUpgradeWatcher(videoId, voice) {
   let attempts = 0;
   aiWatcherInterval = setInterval(async () => {
     attempts++;
-    if (attempts > 60 || currentVideoId !== videoId || !isDubEnabled) {
+    if (attempts > 120 || currentVideoId !== videoId || !isDubEnabled) {
       stopAiUpgradeWatcher();
       return;
     }
@@ -316,44 +316,61 @@ function startAiUpgradeWatcher(videoId, voice) {
       if (!res.ok) return;
       const upData = await res.json();
       if (upData.has_upgrade && upData.timeline && upData.timeline.length > 0) {
-        stopAiUpgradeWatcher();
         applyAiUpgrade(upData);
+
+        // Agar timelinedagi barcha gaplar AI ga o'tib bo'lgan bo'lsa va 5 ta so'rov o'tgan bo'lsa
+        const hasGoogle = timeline.some(s => s.source === "google");
+        if (!hasGoogle && attempts > 5) {
+          isAiUpgradePending = false;
+        }
       }
     } catch (e) {}
-  }, 2000);
+  }, 2500);
 }
 
 function applyAiUpgrade(upData) {
   if (!upData.timeline || upData.timeline.length === 0) return;
 
-  isAiUpgradePending = false;
   let upgradedCount = 0;
   const currentPlayIndex = activeSegmentIndex;
 
   for (const upSeg of upData.timeline) {
     const matchIdx = timeline.findIndex(s => Math.abs(s.start - upSeg.start) < 0.35);
     if (matchIdx !== -1) {
-      // Hozirgi aytilayotgan gapning ham subtitrini darhol AI ga o'tkazamiz
-      if (matchIdx === currentPlayIndex) {
-        timeline[matchIdx].uzbek_text = upSeg.uzbek_text;
-        timeline[matchIdx].source = upSeg.source;
-        timeline[matchIdx].model = upSeg.model;
-        updateSubtitleDisplay(upSeg.uzbek_text, upSeg.source, upSeg.model);
-        upgradedCount++;
-      } else if (matchIdx > currentPlayIndex) {
-        timeline[matchIdx].uzbek_text = upSeg.uzbek_text;
-        timeline[matchIdx].audio_url = upSeg.audio_url;
-        timeline[matchIdx].source = upSeg.source;
-        timeline[matchIdx].model = upSeg.model;
+      // Agar mavjud gap Google bo'lsa, uni yuqori sifatli AI ga o'tkazamiz
+      if (timeline[matchIdx].source === "google") {
+        if (matchIdx === currentPlayIndex) {
+          timeline[matchIdx].uzbek_text = upSeg.uzbek_text;
+          timeline[matchIdx].source = upSeg.source;
+          timeline[matchIdx].model = upSeg.model;
+          updateSubtitleDisplay(upSeg.uzbek_text, upSeg.source, upSeg.model);
+          upgradedCount++;
+        } else if (matchIdx > currentPlayIndex) {
+          timeline[matchIdx].uzbek_text = upSeg.uzbek_text;
+          timeline[matchIdx].audio_url = upSeg.audio_url;
+          timeline[matchIdx].source = upSeg.source;
+          timeline[matchIdx].model = upSeg.model;
 
-        if (audioPool.has(matchIdx)) {
-          const oldAudio = audioPool.get(matchIdx);
-          try { oldAudio.pause(); } catch(e) {}
-          audioPool.delete(matchIdx);
+          if (audioPool.has(matchIdx)) {
+            const oldAudio = audioPool.get(matchIdx);
+            try { oldAudio.pause(); } catch(e) {}
+            audioPool.delete(matchIdx);
+          }
+          upgradedCount++;
         }
-        upgradedCount++;
       }
+    } else if (upSeg.start > (windowEnd - 30)) {
+      // Kelgusi oynadagi yangi AI segmentlarni oldindan timeline ga kiritib qo'yamiz!
+      timeline.push(upSeg);
+      timeline.sort((a, b) => a.start - b.start);
+      upgradedCount++;
     }
+  }
+
+  // Agar timelinedagi barcha gaplar AI bo'lsa, kutish holatini o'chiramiz
+  const remainingGoogle = timeline.filter(s => s.source === "google").length;
+  if (remainingGoogle === 0 && timeline.length > 0) {
+    isAiUpgradePending = false;
   }
 
   lastTranslationEngine = upData.engine;
@@ -363,7 +380,7 @@ function applyAiUpgrade(upData) {
   const shortTarget = upData.model.includes('/') ? upData.model.split('/')[1] : upData.model;
   statusMessage = `Faol (${timeline.length} ta gap • 🤖 AI: ${lastAiCount} ta)`;
 
-  if (upgradedCount > 0) {
+  if (upgradedCount > 0 && lastAiCount >= 3) {
     const badgeName = upData.engine === "huggingface" ? `🤗 HF: ${shortTarget}` : `🤖 AI: ${shortTarget}`;
     showTemporaryNotice(`✨ Dublyaj yuqori sifatli AI ga o'tdi! [${badgeName}]`, 3500);
     logDiagnostic("INFO", `Timeline AI ga muvaffaqiyatli almashtirildi: ${upgradedCount} ta gap`);
@@ -446,22 +463,31 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       lastWarnings = data.warnings || [];
 
       if (isAppend) {
-        const existingStarts = new Set(timeline.map(s => s.start));
         for (const seg of data.timeline) {
-          if (!existingStarts.has(seg.start)) {
+          const matchIdx = timeline.findIndex(s => Math.abs(s.start - seg.start) < 0.2);
+          if (matchIdx === -1) {
             timeline.push(seg);
+          } else if (timeline[matchIdx].source === "google" && (seg.source === "openrouter" || seg.source === "huggingface")) {
+            // Faqat Google bo'lsa AI ga ko'taramiz, AI bo'lsa Google ga aslo qaytarmaymiz!
+            timeline[matchIdx] = seg;
           }
         }
         timeline.sort((a, b) => a.start - b.start);
+
+        if (currentEngine === "huggingface" || currentEngine === "openrouter") {
+          startAiUpgradeWatcher(videoId, currentVoice);
+        }
       } else {
         timeline = data.timeline;
 
         if (data.ai_upgrade_pending) {
+          isAiUpgradePending = true;
           startAiUpgradeWatcher(videoId, currentVoice);
           showTemporaryNotice("⚡ Ovoz 0.8s da boshlandi (Fonda AI yuklanmoqda...)", 2500);
         } else if (lastWarnings.length > 0) {
           showTemporaryNotice(`⚠️ ${lastWarnings[0]}`, 4500);
         } else {
+          isAiUpgradePending = false;
           stopAiUpgradeWatcher();
           const badge = lastAiCount > 0 ? `[🤖 AI: ${lastTranslationModel}]` : "[🌐 Google Translate]";
           showTemporaryNotice(`✅ O'zbekcha ovoz tayyor! ${badge}`, 2000);
