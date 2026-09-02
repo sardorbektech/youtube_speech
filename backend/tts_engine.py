@@ -127,9 +127,9 @@ class UzbekTTSEngine:
 
             raw_duration = get_audio_duration(temp_path)
 
-            # Vaqt bo'yicha video bilan nozik sinxronlash (ohang buzilmasligi uchun maksimal 1.30x)
-            if target_duration and target_duration > 0.5 and raw_duration > (target_duration * 1.12):
-                speed_ratio = min(1.30, raw_duration / target_duration)
+            # Vaqt bo'yicha video bilan sinxronlash (inson qulog'i tushunadigan tabiiy maksimal 1.38x)
+            if target_duration and target_duration > 0.5 and raw_duration > (target_duration * 1.06):
+                speed_ratio = min(1.38, raw_duration / target_duration)
                 await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
                 try:
                     if os.path.exists(temp_path):

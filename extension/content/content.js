@@ -35,6 +35,7 @@ let statusMessage = "Tayyor";
 const audioPool = new Map();
 let activeFetchController = null;
 let isAiUpgradePending = false;
+let pendingHandoffIndex = -1;
 
 let videoElement = null;
 let playerButton = null;
@@ -373,6 +374,7 @@ function applyAiUpgrade(upData) {
 function resetAudioState() {
   stopAiUpgradeWatcher();
   isAiUpgradePending = false;
+  pendingHandoffIndex = -1;
   if (currentAudio) {
     try {
       currentAudio.pause();
@@ -534,6 +536,28 @@ function checkFastSync() {
     loadDubbingWindow(currentVideoId, windowEnd, true);
   }
 
+  // 1. DASTLABKI HIMOYASI: Dinamik Tezlashuv (Dynamic Catch-Up Rate)
+  // Agar hozir aytilayotgan gap keyingi gap boshlanishiga yetib bormayotgan bo'lsa,
+  // audioni odam tushunadigan darajada (1.05x - 1.45x) tabiiy tezlashtiramiz.
+  if (currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && currentAudio.duration > 0) {
+    const remainAudio = currentAudio.duration - currentAudio.currentTime;
+    const nextSeg = (activeSegmentIndex >= 0 && activeSegmentIndex + 1 < timeline.length) ? timeline[activeSegmentIndex + 1] : null;
+
+    if (nextSeg && remainAudio > 0.15) {
+      const timeUntilNextSeg = nextSeg.start - currentTime;
+      const baseVideoRate = videoElement ? videoElement.playbackRate : 1.0;
+
+      if (timeUntilNextSeg > 0.05 && remainAudio > timeUntilNextSeg) {
+        // Audio orqada qolmoqda: odam tushunadigan tabiiy tezlikka (maksimal 1.45x) chiqaramiz
+        const neededMultiplier = remainAudio / Math.max(0.1, timeUntilNextSeg);
+        const targetRate = Math.min(1.45, Math.max(1.0, neededMultiplier)) * baseVideoRate;
+        currentAudio.playbackRate = targetRate;
+      } else if (timeUntilNextSeg > remainAudio + 0.3) {
+        currentAudio.playbackRate = baseVideoRate;
+      }
+    }
+  }
+
   const syncTime = currentTime + 0.08;
 
   // Segmentni topish
@@ -543,8 +567,34 @@ function checkFastSync() {
 
   if (segIndex !== -1) {
     if (segIndex !== activeSegmentIndex) {
+      // 2. ASOSIY HIMOYASI: Gap Daxlsizligi Kafolati (Sentence Integrity)
+      // Avvalgi gap hali aytilayotgan bo'lsa, uni HECH QACHON yarimta so'zda kesib tashlamaymiz!
+      const isCurrentAudioStillSpeaking = currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && (currentAudio.duration - currentAudio.currentTime) > 0.12;
+
+      if (isCurrentAudioStillSpeaking && segIndex > activeSegmentIndex) {
+        const remainAudio = currentAudio.duration - currentAudio.currentTime;
+
+        // Agar avvalgi gapning oxirgi bir necha so'zi (1.2 soniyadan kam) qolgan bo'lsa:
+        // Audioni 1.45x ga tezlashtirib, tugashi bilanoq keyingi gapni uzluksiz boshlaymiz!
+        if (remainAudio <= 1.2) {
+          const baseVideoRate = videoElement ? videoElement.playbackRate : 1.0;
+          currentAudio.playbackRate = Math.min(1.45, Math.max(1.25, currentAudio.playbackRate || 1.0)) * baseVideoRate;
+          pendingHandoffIndex = segIndex;
+
+          currentAudio.onended = () => {
+            currentAudio._hasEnded = true;
+            if (pendingHandoffIndex === segIndex && isDubEnabled && !videoElement.paused) {
+              pendingHandoffIndex = -1;
+              playSegment(segIndex, 0, false);
+            }
+          };
+          return; // Avvalgi gap to'liq aytilishini kutamiz, gap aslo kesilmaydi!
+        }
+      }
+
+      pendingHandoffIndex = -1;
       const offset = Math.max(0, currentTime - timeline[segIndex].start);
-      playSegment(segIndex, offset);
+      playSegment(segIndex, offset, false);
     } else if (currentAudio && currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && !videoElement.paused) {
       // Faqat video pauzadan chiqarilganda va audio hali tugamagan bo'lsa davom ettirish
       currentAudio.play().catch(() => {});
@@ -553,7 +603,8 @@ function checkFastSync() {
     // Gaplar oralig'ida (qo'shiqlardagi instrumental qismlar)
     if (activeSegmentIndex !== -1) {
       const seg = timeline[activeSegmentIndex];
-      if (currentTime >= (seg.end + 0.3)) {
+      const isStillSpeaking = currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded;
+      if (!isStillSpeaking && currentTime >= (seg.end + 0.3)) {
         activeSegmentIndex = -1;
         hideSubtitleDisplay();
       }
@@ -561,14 +612,16 @@ function checkFastSync() {
   }
 }
 
-function playSegment(index, seekOffset = 0) {
+function playSegment(index, seekOffset = 0, isSeek = false) {
   const seg = timeline[index];
   if (!seg) return;
 
   activeSegmentIndex = index;
+  pendingHandoffIndex = -1;
 
   if (currentAudio) {
     try {
+      currentAudio.onended = null;
       currentAudio.pause();
       currentAudio.currentTime = 0;
     } catch (e) {}
@@ -579,10 +632,15 @@ function playSegment(index, seekOffset = 0) {
   const audio = getOrCreateAudio(index);
   if (!audio) return;
 
-  // Har bir audio tugaganini belgilash (qayta-qayta aytmasligi uchun!)
+  // Har bir audio tugaganini belgilash
   audio._hasEnded = false;
   audio.onended = () => {
     audio._hasEnded = true;
+    if (pendingHandoffIndex !== -1 && pendingHandoffIndex > index) {
+      const nextIdx = pendingHandoffIndex;
+      pendingHandoffIndex = -1;
+      playSegment(nextIdx, 0, false);
+    }
   };
 
   currentAudio = audio;
@@ -609,11 +667,13 @@ function playSegment(index, seekOffset = 0) {
 }
 
 function stopAudio() {
+  pendingHandoffIndex = -1;
   if (currentAudio) {
     try {
+      currentAudio.onended = null;
       currentAudio.pause();
       currentAudio.currentTime = 0;
-      currentAudio._hasEnded = false;
+      currentAudio._hasEnded = true;
     } catch (e) {}
     currentAudio = null;
   }
