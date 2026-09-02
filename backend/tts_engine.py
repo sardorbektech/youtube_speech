@@ -121,14 +121,15 @@ class UzbekTTSEngine:
         temp_path = os.path.join(AUDIO_CACHE_DIR, f"temp_{content_hash}_{int(time.time()*1000)}.mp3")
 
         try:
-            communicate = edge_tts.Communicate(clean_text, active_voice, rate="+7%")
+            # Tabiiy nutq ohangi (+0%) - so'zlar shoshilmasdan, chiroyli va ifodali aytiladi
+            communicate = edge_tts.Communicate(clean_text, active_voice, rate="+0%")
             await communicate.save(temp_path)
 
             raw_duration = get_audio_duration(temp_path)
 
-            # Vaqt bo'yicha video bilan sinxronlash
-            if target_duration and target_duration > 0.5 and raw_duration > (target_duration * 1.15):
-                speed_ratio = raw_duration / target_duration
+            # Vaqt bo'yicha video bilan nozik sinxronlash (ohang buzilmasligi uchun maksimal 1.30x)
+            if target_duration and target_duration > 0.5 and raw_duration > (target_duration * 1.12):
+                speed_ratio = min(1.30, raw_duration / target_duration)
                 await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
                 try:
                     if os.path.exists(temp_path):

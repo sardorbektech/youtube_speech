@@ -72,6 +72,9 @@ def parse_llm_json_response(content: str, expected_count: int) -> Optional[List[
     return None
 
 
+LOCAL_MODELS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models"))
+
+
 class UzbekTranslator:
     def __init__(self):
         self.cache = self._load_cache()
@@ -161,7 +164,7 @@ class UzbekTranslator:
             return clean
 
     def translate_with_huggingface(self, text_list: List[str], model_name: str = "OvozifyLabs/nllb-200-uz-en-v1") -> Tuple[Optional[List[str]], Optional[str]]:
-        """Hugging Face NLLB modeli orqali o'zbek tiliga tarjima qilish."""
+        """Hugging Face NLLB modeli orqali o'zbek tiliga tarjima qilish (Mahalliy models/ papkadan)."""
         global HF_TOKENIZER, HF_MODEL, HF_LOADED_MODEL_NAME
 
         if not text_list:
@@ -169,17 +172,25 @@ class UzbekTranslator:
 
         try:
             actual_model = model_name
-            if "nllb" in model_name.lower():
+            if "nllb" in model_name.lower() or "ovozify" in model_name.lower():
                 actual_model = "OvozifyLabs/nllb-200-uz-en-v1"
 
+            # 1. Mahalliy models/ papkasidan qidirish
+            local_target_dir = os.path.join(LOCAL_MODELS_DIR, actual_model.replace("/", os.sep))
+            load_source = actual_model
+            if os.path.exists(local_target_dir) and (os.path.exists(os.path.join(local_target_dir, "model.safetensors")) or os.path.exists(os.path.join(local_target_dir, "pytorch_model.bin"))):
+                load_source = local_target_dir
+                print(f"[Translator] Hugging Face modeli mahalliy papkadan yuklanmoqda: {load_source}...")
+            else:
+                print(f"[Translator] Hugging Face modeli yuklanmoqda: {load_source}...")
+
             if HF_TOKENIZER is None or HF_MODEL is None or HF_LOADED_MODEL_NAME != actual_model:
-                print(f"[Translator] Hugging Face modeli yuklanmoqda: {actual_model}...")
                 from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
                 import torch
 
                 device = "cuda" if torch.cuda.is_available() else "cpu"
-                HF_TOKENIZER = AutoTokenizer.from_pretrained(actual_model, src_lang="eng_Latn")
-                HF_MODEL = AutoModelForSeq2SeqLM.from_pretrained(actual_model).to(device)
+                HF_TOKENIZER = AutoTokenizer.from_pretrained(load_source, src_lang="eng_Latn")
+                HF_MODEL = AutoModelForSeq2SeqLM.from_pretrained(load_source).to(device)
                 HF_LOADED_MODEL_NAME = actual_model
                 print(f"[Translator] Hugging Face modeli muvaffaqiyatli yuklandi ({actual_model}).")
 

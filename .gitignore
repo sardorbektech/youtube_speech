@@ -10,6 +10,7 @@ env/
 
 # Cache and downloaded media
 cache/
+models/
 *.mp3
 *.mp4
 *.webm

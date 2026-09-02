@@ -61,9 +61,11 @@ def clean_and_normalize_text(text: str) -> str:
     return text
 
 
-def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 12.0, min_dur: float = 3.5) -> List[Dict]:
+def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min_dur: float = 1.8) -> List[Dict]:
     """
     Subtitrlarni ustma-ustlikdan tozalab, mazmunli to'liq fikrlarga birlashtiradi.
+    MUHIM: Nutq oraliqlaridagi pauzalarni (gap >= 0.65s) qat'iy saqlaydi, shunda
+    tarjima asl odamdan oldinga o'tib ketmaydi va sukunat joylari buzilmaydi.
     """
     if not raw_snippets:
         return []
@@ -91,7 +93,7 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 12.0, mi
     if not deoverlapped:
         return []
 
-    # 2. Mazmuniy guruhlash
+    # 2. Mazmuniy va pauzaga sezgir guruhlash
     sentences = []
     c_start = None
     c_end = None
@@ -111,12 +113,14 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 12.0, mi
         current_dur = c_end - c_start
 
         should_split = False
-        if current_dur >= min_dur:
-            if ends_with_punct:
-                should_split = True
-            elif starts_new_clause:
-                should_split = True
-            elif gap >= 0.5:
+
+        # Agar asl nutqda 0.65 soniyadan ortiq pauza/sukunat bo'lsa, tarjima oldinga o'tib ketmasligi uchun majburiy ajratamiz!
+        if gap >= 0.65:
+            should_split = True
+        elif ends_with_punct and current_dur >= 1.2:
+            should_split = True
+        elif current_dur >= min_dur:
+            if starts_new_clause:
                 should_split = True
             elif current_dur >= max_dur:
                 should_split = True
@@ -125,7 +129,7 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 12.0, mi
             sentences.append({
                 'start': round(c_start, 2),
                 'end': round(c_end, 2),
-                'duration': round(max(0.8, c_end - c_start), 2),
+                'duration': round(max(0.6, c_end - c_start), 2),
                 'text': ' '.join(c_words)
             })
             c_start = item['start']
@@ -139,7 +143,7 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 12.0, mi
         sentences.append({
             'start': round(c_start, 2),
             'end': round(c_end, 2),
-            'duration': round(max(0.8, c_end - c_start), 2),
+            'duration': round(max(0.6, c_end - c_start), 2),
             'text': ' '.join(c_words)
         })
 

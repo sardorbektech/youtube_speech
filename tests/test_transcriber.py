@@ -28,3 +28,14 @@ def test_semantic_grouping_basic():
 
 def test_empty_snippets():
     assert clean_and_semantic_group([]) == []
+
+
+def test_semantic_grouping_respects_pauses():
+    snippets = [
+        {"start": 0.0, "duration": 1.0, "text": "Hello world"},
+        {"start": 2.5, "duration": 1.5, "text": "Next sentence after silence"}
+    ]
+    grouped = clean_and_semantic_group(snippets)
+    assert len(grouped) == 2, "Segments across 1.5s gap should NEVER be merged into a single segment!"
+    assert grouped[0]["start"] == 0.0
+    assert grouped[1]["start"] == 2.5

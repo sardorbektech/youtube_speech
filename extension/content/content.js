@@ -33,6 +33,7 @@ let currentAudio = null;
 let statusMessage = "Tayyor";
 
 const audioPool = new Map();
+let activeFetchController = null;
 
 let videoElement = null;
 let playerButton = null;
@@ -97,11 +98,16 @@ function init() {
   }
 }
 
-// Yangi videoga o'tish boshlanganda
+// Yangi videoga o'tish boshlanganda (eski jarayonlarni bir zumda to'xtatish)
 function onNavigateStart() {
+  if (activeFetchController) {
+    activeFetchController.abort();
+    activeFetchController = null;
+  }
   resetAudioState();
   windowRequestId++;
   timeline = [];
+  isLoadingWindow = false;
   hideSubtitleDisplay();
 }
 
@@ -113,6 +119,10 @@ function onNavigateFinish() {
 }
 
 function handleVideoChange(newVideoId) {
+  if (activeFetchController) {
+    activeFetchController.abort();
+    activeFetchController = null;
+  }
   currentVideoId = newVideoId;
   resetAudioState();
   timeline = [];
@@ -124,6 +134,7 @@ function handleVideoChange(newVideoId) {
   updateButtonState();
 
   if (isDubEnabled && currentVideoId) {
+    showTemporaryNotice("🔄 Yangi videoga ulandi...", 1200);
     const curTime = videoElement ? (videoElement.currentTime || 0) : 0;
     loadDubbingWindow(currentVideoId, curTime, false);
   }
@@ -303,16 +314,24 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
   isLoadingWindow = true;
 
   if (!isAppend) {
+    if (activeFetchController) {
+      activeFetchController.abort();
+    }
+    activeFetchController = new AbortController();
+
     resetAudioState();
     timeline = [];
     statusMessage = "Tayyorlanmoqda...";
     showTemporaryNotice("⏳ O'zbekcha dublyaj yuklanmoqda...", 2000);
   }
 
+  const fetchSignal = activeFetchController ? activeFetchController.signal : undefined;
+
   try {
     const res = await fetch(`${BACKEND_URL}/api/dub`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: fetchSignal,
       body: JSON.stringify({
         video_id: videoId,
         voice: currentVoice,
@@ -370,6 +389,9 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       }
     }
   } catch (err) {
+    if (err.name === "AbortError") {
+      return; // Yangi videoga o'tishda bekor qilingan so'rov
+    }
     if (reqId === windowRequestId && !isAppend) {
       statusMessage = "Serverga ulanmadi";
       showTemporaryNotice("⚠️ Serverga ulanmadi! run_backend.bat ni yoqing.", 3500);
