@@ -555,9 +555,30 @@ function onRateChange() {
   }
 }
 
-// Popup bilan aloqa
+function logDiagnostic(level, message) {
+  try {
+    chrome.runtime.sendMessage({ action: "LOG_DIAGNOSTIC", level, message }).catch(() => {});
+  } catch (e) {}
+}
+
+// Popup va Background bilan aloqa
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === "GET_STATUS") {
+  if (request.action === "TOGGLE_DUBBING") {
+    isDubEnabled = !isDubEnabled;
+    chrome.storage.local.set({ dubEnabled: isDubEnabled });
+    updateButtonState();
+
+    if (isDubEnabled) {
+      showTemporaryNotice("🇺🇿 O'zbekcha dublyaj yoqilmoqda (Alt+U)...", 2000);
+      const curTime = videoElement ? videoElement.currentTime : 0;
+      loadDubbingWindow(currentVideoId || getVideoIdFromUrl(), curTime, false);
+    } else {
+      showTemporaryNotice("O'zbekcha dublyaj o'chirildi", 1500);
+      disableDubbing();
+    }
+    sendResponse({ enabled: isDubEnabled });
+    return true;
+  } else if (request.action === "GET_STATUS") {
     sendResponse({
       dubEnabled: isDubEnabled,
       statusText: statusMessage,

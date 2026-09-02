@@ -25,14 +25,21 @@ document.addEventListener("DOMContentLoaded", async () => {
   const videoInfo = document.getElementById("video-info");
   const refreshBtn = document.getElementById("refresh-btn");
 
+  const diagnosticsToggle = document.getElementById("diagnostics-toggle");
+  const diagnosticsContent = document.getElementById("diagnostics-content");
+  const diagnosticsArrow = document.getElementById("diagnostics-arrow");
+  const diagnosticsLogBox = document.getElementById("diagnostics-log-box");
+  const copyLogsBtn = document.getElementById("copy-logs-btn");
+  const clearLogsBtn = document.getElementById("clear-logs-btn");
+
   // 1. Saqlangan sozlamalarni yuklash
   const settings = await chrome.storage.local.get({
     dubEnabled: false,
     voice: "uz-UZ-SardorNeural",
     dubVolume: 100,
     showSubtitles: false,
-    translationEngine: "google", // Standart: "google"
-    openrouterModel: "google",   // Standart: "google"
+    translationEngine: "google",
+    openrouterModel: "google",
     customModelName: ""
   });
 
@@ -114,7 +121,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  // 2. Server holatini tekshirish (faqat http://127.0.0.1:8000)
+  // 2. Server holatini tekshirish
   async function checkServer() {
     try {
       const controller = new AbortController();
@@ -235,6 +242,45 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
+  // 4. Diagnostika jurnalini yuklash
+  async function loadDiagnostics() {
+    const { diagnosticLogs = [] } = await chrome.storage.local.get("diagnosticLogs");
+    if (diagnosticLogs.length === 0) {
+      diagnosticsLogBox.textContent = "Hozircha xatoliklar yoki hodisalar yo'q";
+      return;
+    }
+    diagnosticsLogBox.innerHTML = diagnosticLogs.map(l => {
+      const cls = l.level === "error" ? "log-err" : (l.level === "user" ? "log-user" : "log-sys");
+      return `<div class="log-entry ${cls}">[${l.timestamp}] ${l.message}</div>`;
+    }).join("");
+  }
+
+  diagnosticsToggle.addEventListener("click", () => {
+    const isHidden = diagnosticsContent.classList.contains("hidden");
+    if (isHidden) {
+      diagnosticsContent.classList.remove("hidden");
+      diagnosticsArrow.textContent = "▲";
+      loadDiagnostics();
+    } else {
+      diagnosticsContent.classList.add("hidden");
+      diagnosticsArrow.textContent = "▼";
+    }
+  });
+
+  copyLogsBtn.addEventListener("click", async () => {
+    const { diagnosticLogs = [] } = await chrome.storage.local.get("diagnosticLogs");
+    const text = diagnosticLogs.map(l => `[${l.timestamp}] [${l.level.toUpperCase()}] ${l.message}`).join("\n");
+    await navigator.clipboard.writeText(text || "Jurnal bo'sh");
+    const origText = copyLogsBtn.textContent;
+    copyLogsBtn.textContent = "Nusxalandi! ✅";
+    setTimeout(() => { copyLogsBtn.textContent = origText; }, 1800);
+  });
+
+  clearLogsBtn.addEventListener("click", async () => {
+    await chrome.storage.local.set({ diagnosticLogs: [] });
+    diagnosticsLogBox.textContent = "Jurnal tozalandi";
+  });
+
   dubToggle.addEventListener("change", () => {
     toggleDesc.textContent = dubToggle.checked ? "Faol (Yoqilgan)" : "O'chirilgan";
     sendSettingsToTab();
@@ -262,8 +308,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     modelWarningBox.classList.add("hidden");
     await checkServer();
     await checkActiveTab();
+    loadDiagnostics();
   });
 
   await checkServer();
   await checkActiveTab();
+  loadDiagnostics();
 });

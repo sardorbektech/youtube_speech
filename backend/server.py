@@ -1,8 +1,9 @@
 """
-FastAPI backend serveri v7.1:
+FastAPI backend serveri v7.3 (Ishonchli Mahsulot):
 - Windows asyncio Proactor ConnectionResetError [WinError 10054] to'liq bartaraf etilgan.
-- Google Translate (Semantik) standart va 0.2s tezkor.
-- Dublikat TTS generatsiya qulfi va xavfsiz audio oqimi.
+- LRU avtomatik kesh tozalash siyosati (disk to'lib ketishini oldini oladi, max 1.5 GB).
+- Xavfsizlik: Origin va CSRF tekshiruvi (faqat Chrome Extension, YouTube va lokal manbalar).
+- So'rovlar deduplikatsiyasi va fon vazifalarining xavfsiz boshqaruvi.
 - Faqat http://127.0.0.1:8000 da ishlaydi.
 """
 
@@ -11,14 +12,15 @@ import os
 import json
 import asyncio
 import hashlib
+import time
 from typing import Optional, List, Dict, Set
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-# Windows asyncio Proactor [WinError 10054] patch (Mijoz ulanishni uzganda xatolik chiqmasligi uchun)
+# Windows asyncio Proactor [WinError 10054] patch
 if sys.platform == "win32":
     try:
         from asyncio.proactor_events import _ProactorBasePipeTransport
@@ -51,9 +53,39 @@ load_dotenv(ENV_PATH, override=True)
 
 app = FastAPI(
     title="YouTube Uzbek Speaker API",
-    description="YouTube videolarini o'zbekcha dublyaj qilish API si",
-    version="7.1.0"
+    description="YouTube videolarini o'zbekcha dublyaj qilish uchun barqaror va xavfsiz API",
+    version="7.3.0"
 )
+
+# Ruxsat etilgan xavfsiz manbalar (Origin tekshiruvi)
+ALLOWED_ORIGIN_PREFIXES = (
+    "chrome-extension://",
+    "https://www.youtube.com",
+    "http://127.0.0.1",
+    "http://localhost"
+)
+
+
+@app.middleware("http")
+async def security_origin_middleware(request: Request, call_next):
+    """Zararli saytlar orqali localhost CSRF / DNS rebinding hujumlaridan himoya."""
+    origin = request.headers.get("origin")
+    if origin:
+        is_allowed = any(origin.startswith(prefix) for prefix in ALLOWED_ORIGIN_PREFIXES)
+        if not is_allowed:
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Ruxsat berilmagan manba (Untrusted Origin)."}
+            )
+
+    response = await call_next(request)
+    if origin:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "*"
+    return response
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -68,18 +100,59 @@ os.makedirs(VIDEO_CACHE_DIR, exist_ok=True)
 os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
 
 ACTIVE_JOBS: Set[str] = set()
+IN_FLIGHT_DUB_REQUESTS: Dict[str, asyncio.Future] = {}
 AUDIO_TEXT_MAP: Dict[str, Dict] = {}
 
 
-class DubRequest(BaseModel):
-    video_id: str
-    voice: Optional[str] = "uz-UZ-SardorNeural"
-    source_lang: Optional[str] = "auto"
-    current_time: Optional[float] = 0.0
-    window_seconds: Optional[float] = 360.0
-    engine: Optional[str] = "google"  # Standart: "google"
-    openrouter_model: Optional[str] = "openrouter/free"
-    openrouter_key: Optional[str] = None
+def cleanup_cache_lru(max_size_gb: float = 1.5, max_age_days: int = 14):
+    """
+    Diskni to'lib ketishini oldini oluvchi avtomatik LRU (Least Recently Used) kesh tozalovchisi.
+    """
+    try:
+        if not os.path.exists(AUDIO_CACHE_DIR):
+            return
+
+        max_bytes = max_size_gb * 1024 * 1024 * 1024
+        now = time.time()
+        max_age_seconds = max_age_days * 86400
+
+        files = []
+        total_size = 0
+
+        for fname in os.listdir(AUDIO_CACHE_DIR):
+            fpath = os.path.join(AUDIO_CACHE_DIR, fname)
+            if not os.path.isfile(fpath):
+                continue
+            try:
+                st = os.stat(fpath)
+                # Buzilgan 0 baytli yoki temp fayllarni darhol tozalash
+                if fname.startswith("temp_") or st.st_size < 500:
+                    os.remove(fpath)
+                    continue
+                # 14 kundan oshgan eski fayllarni tozalash
+                if (now - st.st_atime) > max_age_seconds:
+                    os.remove(fpath)
+                    continue
+
+                total_size += st.st_size
+                files.append((st.st_atime, st.st_size, fpath))
+            except Exception:
+                pass
+
+        # Agar hajm belgilangan limitdan (1.5 GB) oshib ketsa, eng eski fayllarni tozalash
+        if total_size > max_bytes:
+            files.sort(key=lambda x: x[0])  # Eng eski atime bo'yicha saralash
+            target_size = max_bytes * 0.7  # 70% gacha bo'shatish
+            for atime, fsize, fpath in files:
+                try:
+                    os.remove(fpath)
+                    total_size -= fsize
+                    if total_size <= target_size:
+                        break
+                except Exception:
+                    pass
+    except Exception as e:
+        print(f"[LRU Cache Cleaner] Ogohlantirish: {e}")
 
 
 @app.on_event("startup")
@@ -90,13 +163,27 @@ async def on_startup():
     def custom_handler(l, context):
         exc = context.get("exception")
         if isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
-            return  # Mijoz (Chrome) ulanishni uzganda sokin qoldirish
+            return
         if orig_handler:
             orig_handler(l, context)
         else:
             l.default_exception_handler(context)
 
     loop.set_exception_handler(custom_handler)
+
+    # Server ishga tushganda keshni tekshirish va tozalash
+    asyncio.create_task(asyncio.to_thread(cleanup_cache_lru))
+
+
+class DubRequest(BaseModel):
+    video_id: str
+    voice: Optional[str] = "uz-UZ-SardorNeural"
+    source_lang: Optional[str] = "auto"
+    current_time: Optional[float] = 0.0
+    window_seconds: Optional[float] = 360.0
+    engine: Optional[str] = "google"
+    openrouter_model: Optional[str] = "openrouter/free"
+    openrouter_key: Optional[str] = None
 
 
 @app.get("/api/status")
@@ -106,7 +193,7 @@ def get_status():
 
     return {
         "status": "online",
-        "service": "YouTube Uzbek Speaker Backend v7.1",
+        "service": "YouTube Uzbek Speaker Backend v7.3 (Mahsulot)",
         "default_engine": "google",
         "has_openrouter": has_openrouter,
         "voices": VOICES,
@@ -195,107 +282,128 @@ async def process_video_dub(req: DubRequest):
     if not video_id:
         raise HTTPException(status_code=400, detail="video_id kiritilmadi")
 
-    # 1. Subtitrlarni olish
-    all_subtitles = get_video_subtitles(video_id)
-    if not all_subtitles:
-        return {
-            "success": False,
-            "error": "Ushbu videoda subtitrlar topilmadi. Videoda subtitr mavjudligini tekshiring.",
-            "video_id": video_id,
-            "timeline": []
-        }
+    # So'rovlar deduplikatsiyasi (bir xil so'rov bir vaqtda qayta ishlanmasligi uchun)
+    req_key = f"{video_id}_{voice}_{round(c_time, 1)}_{engine_choice}_{model_name}"
+    if req_key in IN_FLIGHT_DUB_REQUESTS:
+        try:
+            return await IN_FLIGHT_DUB_REQUESTS[req_key]
+        except Exception:
+            pass
 
-    # 2. Oynadagi qismlarni ajratish
-    window_end = c_time + w_secs
-    window_segments = [
-        s for s in all_subtitles
-        if s["end"] >= c_time and s["start"] <= window_end
-    ]
+    loop = asyncio.get_running_loop()
+    future = loop.create_future()
+    IN_FLIGHT_DUB_REQUESTS[req_key] = future
 
-    if not window_segments and all_subtitles:
-        window_segments = all_subtitles[:10]
+    try:
+        # 1. Subtitrlarni olish
+        all_subtitles = get_video_subtitles(video_id)
+        if not all_subtitles:
+            res_fail = {
+                "success": False,
+                "error": "Ushbu videoda subtitrlar topilmadi. Videoda subtitr mavjudligini tekshiring.",
+                "video_id": video_id,
+                "timeline": []
+            }
+            if not future.done():
+                future.set_result(res_fail)
+            return res_fail
 
-    # 3. Tarjima qilish
-    trans_res = translator.translate_segments(
-        window_segments,
-        source_lang=req.source_lang or "auto",
-        engine=engine_choice,
-        openrouter_key=openrouter_key,
-        model_name=model_name
-    )
+        # 2. Oynadagi qismlarni ajratish
+        window_end = c_time + w_secs
+        window_segments = [
+            s for s in all_subtitles
+            if s["end"] >= c_time and s["start"] <= window_end
+        ]
 
-    warnings = []
-    if trans_res.get("warning"):
-        warnings.append(trans_res["warning"])
+        if not window_segments and all_subtitles:
+            window_segments = all_subtitles[:10]
 
-    timeline = []
-    translated_segs = trans_res["segments"]
-
-    for i, seg in enumerate(translated_segs):
-        uz_text = seg.get("uzbek_text", "")
-        source_engine = seg.get("source", "google")
-        used_model = seg.get("model", "Google Translate")
-
-        content_hash = hashlib.md5(f"{uz_text}_{voice}".encode("utf-8")).hexdigest()
-        filename = f"{content_hash}.mp3"
-        audio_url = f"/api/audio/{filename}"
-
-        AUDIO_TEXT_MAP[filename] = {
-            "text": uz_text,
-            "voice": voice,
-            "duration": seg["duration"]
-        }
-
-        timeline.append({
-            "index": i,
-            "start": seg["start"],
-            "end": seg["end"],
-            "duration": seg["duration"],
-            "original_text": seg["original_text"],
-            "uzbek_text": uz_text,
-            "source": source_engine,
-            "model": used_model,
-            "audio_url": audio_url
-        })
-
-    # Dastlabki 3 ta audio bo'lakni tezkor sintezlash (0.35s)
-    tts_sync_count = min(3, len(timeline))
-    sync_tasks = [
-        tts_engine.generate_speech_async(
-            text=timeline[j]["uzbek_text"],
-            voice=voice,
-            target_duration=timeline[j]["duration"]
+        # 3. Tarjima qilish
+        trans_res = translator.translate_segments(
+            window_segments,
+            source_lang=req.source_lang or "auto",
+            engine=engine_choice,
+            openrouter_key=openrouter_key,
+            model_name=model_name
         )
-        for j in range(tts_sync_count)
-    ]
-    await asyncio.gather(*sync_tasks, return_exceptions=True)
 
-    # Qolgan gaplarning audiosini fonda tayyorlab qo'yish
-    if len(timeline) > tts_sync_count:
-        asyncio.create_task(
-            background_synthesize_remaining(
-                video_id=video_id,
-                timeline_segments=timeline,
+        warnings = []
+        if trans_res.get("warning"):
+            warnings.append(trans_res["warning"])
+
+        timeline = []
+        translated_segs = trans_res["segments"]
+
+        for i, seg in enumerate(translated_segs):
+            uz_text = seg.get("uzbek_text", "")
+            source_engine = seg.get("source", "google")
+            used_model = seg.get("model", "Google Translate")
+
+            content_hash = hashlib.md5(f"{uz_text}_{voice}".encode("utf-8")).hexdigest()
+            filename = f"{content_hash}.mp3"
+            audio_url = f"/api/audio/{filename}"
+
+            AUDIO_TEXT_MAP[filename] = {
+                "text": uz_text,
+                "voice": voice,
+                "duration": seg["duration"]
+            }
+
+            timeline.append({
+                "index": i,
+                "start": seg["start"],
+                "end": seg["end"],
+                "duration": seg["duration"],
+                "original_text": seg["original_text"],
+                "uzbek_text": uz_text,
+                "source": source_engine,
+                "model": used_model,
+                "audio_url": audio_url
+            })
+
+        # Dastlabki 3 ta audio bo'lakni tezkor sintezlash (0.35s)
+        tts_sync_count = min(3, len(timeline))
+        sync_tasks = [
+            tts_engine.generate_speech_async(
+                text=timeline[j]["uzbek_text"],
                 voice=voice,
-                start_index=tts_sync_count
+                target_duration=timeline[j]["duration"]
             )
-        )
+            for j in range(tts_sync_count)
+        ]
+        await asyncio.gather(*sync_tasks, return_exceptions=True)
 
-    ai_count = sum(1 for t in timeline if t.get("source") == "openrouter")
-    google_count = sum(1 for t in timeline if t.get("source") == "google")
+        # Qolgan gaplarning audiosini fonda tayyorlab qo'yish
+        if len(timeline) > tts_sync_count:
+            asyncio.create_task(
+                background_synthesize_remaining(
+                    video_id=video_id,
+                    timeline_segments=timeline,
+                    voice=voice,
+                    start_index=tts_sync_count
+                )
+            )
 
-    return {
-        "success": True,
-        "video_id": video_id,
-        "window_start": c_time,
-        "window_end": window_end,
-        "total_video_segments": len(all_subtitles),
-        "count": len(timeline),
-        "ai_count": ai_count,
-        "google_count": google_count,
-        "translation_engine": trans_res["engine"],
-        "translation_model": trans_res["model"],
-        "tts_model": voice,
-        "warnings": warnings,
-        "timeline": timeline
-    }
+        ai_count = sum(1 for t in timeline if t.get("source") == "openrouter")
+        google_count = sum(1 for t in timeline if t.get("source") == "google")
+
+        result = {
+            "success": True,
+            "video_id": video_id,
+            "window_start": c_time,
+            "window_end": window_end,
+            "total_video_segments": len(all_subtitles),
+            "count": len(timeline),
+            "ai_count": ai_count,
+            "google_count": google_count,
+            "translation_engine": trans_res["engine"],
+            "translation_model": trans_res["model"],
+            "tts_model": voice,
+            "warnings": warnings,
+            "timeline": timeline
+        }
+        if not future.done():
+            future.set_result(result)
+        return result
+    finally:
+        IN_FLIGHT_DUB_REQUESTS.pop(req_key, None)

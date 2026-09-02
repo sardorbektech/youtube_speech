@@ -14,10 +14,13 @@
         <span class="flag-icon">🇺🇿</span>
         <div>
           <h1 class="title">Uzbek Speaker</h1>
-          <p class="subtitle">YouTube Dublyaj v7.0 (Tezkor)</p>
+          <p class="subtitle">YouTube Dublyaj v7.3 (Mahsulot)</p>
         </div>
       </div>
-      <div id="server-status-dot" class="status-dot offline" title="Server holati"></div>
+      <div class="header-right">
+        <span class="shortcut-badge" title="Tezkor klaviatura buyrug'i">Alt+U</span>
+        <div id="server-status-dot" class="status-dot offline" title="Server holati"></div>
+      </div>
     </header>
 
     <!-- Asosiy yoqish/o'chirish kartasi -->
@@ -68,7 +71,7 @@
         <label class="section-label" for="model-select">Tarjima Usuli / Modeli:</label>
       </div>
       <select id="model-select" class="custom-select">
-        <option value="google" selected>Google Translate (Semantik) ⭐ Standart & Tezkor</option>
+        <option value="google" selected>Google Translate (Semantik) Standart & Tezkor</option>
         <option value="openrouter/free">OpenRouter Free Router (Avtomatik Bepul AI)</option>
         <option value="google/gemini-2.0-flash:free">Gemini 2.0 Flash (AI Free)</option>
         <option value="meta-llama/llama-3.3-70b-instruct:free">Llama 3.3 70B (AI Free)</option>
@@ -94,7 +97,7 @@
         <label class="section-label" for="voice-select">Suxandon Ovozi:</label>
       </div>
       <select id="voice-select" class="custom-select">
-        <option value="uz-UZ-SardorNeural" selected>Sardor (Erkak) ⭐ Standart</option>
+        <option value="uz-UZ-SardorNeural" selected>Sardor (Erkak) Standart</option>
         <option value="uz-UZ-MadinaNeural">Madina (Ayol)</option>
       </select>
     </div>
@@ -146,6 +149,29 @@
       <div id="video-info" class="video-info">YouTube sahifasi ochilmagan</div>
     </div>
 
+    <!-- Diagnostika va Xatolar Jurnali -->
+    <div class="card diagnostics-card">
+      <div class="diagnostics-header" id="diagnostics-toggle">
+        <div class="card-icon-row">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+          <span class="section-label">Diagnostika Jurnali</span>
+        </div>
+        <span id="diagnostics-arrow" class="arrow-icon">▼</span>
+      </div>
+      <div id="diagnostics-content" class="diagnostics-content hidden">
+        <div id="diagnostics-log-box" class="diagnostics-log-box">Hozircha xatoliklar yo'q</div>
+        <div class="diagnostics-actions">
+          <button id="copy-logs-btn" class="btn-sm" type="button">Nusxalash 📋</button>
+          <button id="clear-logs-btn" class="btn-sm btn-secondary" type="button">Tozalash 🗑️</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Server ogohlantirish -->
     <div id="server-warning" class="warning-box hidden">
       ⚠️ <b>Serverga ulanmadi!</b><br>
@@ -154,7 +180,7 @@
 
     <!-- Footer -->
     <footer class="footer">
-      <span>http://127.0.0.1:8000 • Edge Neural TTS</span>
+      <span>http://127.0.0.1:8000 • v2.3.0</span>
       <button id="refresh-btn" class="refresh-btn" title="Yangilash">🔄</button>
     </footer>
   </div>

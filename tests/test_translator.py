@@ -1,0 +1,37 @@
+import pytest
+from backend.translator import parse_llm_json_response, UzbekTranslator
+
+
+def test_parse_llm_json_clean_array():
+    raw = '["Salom dunyo", "Bu sun\'iy intellekt"]'
+    parsed = parse_llm_json_response(raw, 2)
+    assert parsed == ["Salom dunyo", "Bu sun'iy intellekt"]
+
+
+def test_parse_llm_json_with_think_and_safety_tags():
+    raw = """<think>
+I need to translate the two sentences to Uzbek carefully.
+Sentence 1: Hello world -> Salom dunyo
+Sentence 2: How are you -> Qandaysiz
+</think>
+User Safety: safe
+[
+  "Salom dunyo",
+  "Qandaysiz"
+]"""
+    parsed = parse_llm_json_response(raw, 2)
+    assert parsed == ["Salom dunyo", "Qandaysiz"]
+
+
+def test_parse_llm_json_markdown_blocks():
+    raw = "```json\n[\"Birinchi\", \"Ikkinchi\"]\n```"
+    parsed = parse_llm_json_response(raw, 2)
+    assert parsed == ["Birinchi", "Ikkinchi"]
+
+
+def test_google_translate_batch():
+    translator = UzbekTranslator()
+    texts = ["Hello world", "Artificial intelligence"]
+    res = translator.translate_batch_google(texts)
+    assert len(res) == 2
+    assert any("salom" in t.lower() or "dunyo" in t.lower() for t in res)
