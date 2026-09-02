@@ -1,0 +1,269 @@
+const BACKEND_URL = "http://127.0.0.1:8000";
+
+document.addEventListener("DOMContentLoaded", async () => {
+  const dubToggle = document.getElementById("dub-toggle");
+  const toggleDesc = document.getElementById("toggle-desc");
+  const voiceSelect = document.getElementById("voice-select");
+
+  const dubVolumeSlider = document.getElementById("dub-volume-slider");
+  const dubVolumeVal = document.getElementById("dub-volume-val");
+  const subtitlesToggle = document.getElementById("subtitles-toggle");
+
+  const modelSelect = document.getElementById("model-select");
+  const customModelBox = document.getElementById("custom-model-box");
+  const customModelInput = document.getElementById("custom-model-input");
+
+  const sourceBadge = document.getElementById("source-badge");
+  const sourceName = document.getElementById("source-name");
+  const statAiCount = document.getElementById("stat-ai-count");
+  const statGoogleCount = document.getElementById("stat-google-count");
+  const modelWarningBox = document.getElementById("model-warning-box");
+
+  const statusDot = document.getElementById("server-status-dot");
+  const serverWarning = document.getElementById("server-warning");
+  const processStatus = document.getElementById("process-status");
+  const videoInfo = document.getElementById("video-info");
+  const refreshBtn = document.getElementById("refresh-btn");
+
+  // 1. Saqlangan sozlamalarni yuklash
+  const settings = await chrome.storage.local.get({
+    dubEnabled: false,
+    voice: "uz-UZ-SardorNeural",
+    dubVolume: 100,
+    showSubtitles: false,
+    translationEngine: "google", // Standart: "google"
+    openrouterModel: "google",   // Standart: "google"
+    customModelName: ""
+  });
+
+  dubToggle.checked = settings.dubEnabled;
+  toggleDesc.textContent = settings.dubEnabled ? "Faol (Yoqilgan)" : "O'chirilgan";
+  voiceSelect.value = settings.voice || "uz-UZ-SardorNeural";
+  dubVolumeSlider.value = settings.dubVolume !== undefined ? settings.dubVolume : 100;
+  dubVolumeVal.textContent = `${dubVolumeSlider.value}%`;
+  subtitlesToggle.checked = settings.showSubtitles || false;
+  customModelInput.value = settings.customModelName || "";
+
+  voiceSelect.addEventListener("change", () => {
+    sendSettingsToTab();
+  });
+
+  // Model tanlash holati (Standart: "google")
+  const savedModel = settings.openrouterModel || "google";
+  const knownModels = [
+    "google",
+    "openrouter/free",
+    "google/gemini-2.0-flash:free",
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "deepseek/deepseek-chat:free"
+  ];
+
+  if (knownModels.includes(savedModel)) {
+    modelSelect.value = savedModel;
+    customModelBox.classList.add("hidden");
+  } else if (savedModel && savedModel !== "google") {
+    modelSelect.value = "custom";
+    customModelInput.value = savedModel;
+    customModelBox.classList.remove("hidden");
+  } else {
+    modelSelect.value = "google";
+  }
+
+  modelSelect.addEventListener("change", () => {
+    if (modelSelect.value === "custom") {
+      customModelBox.classList.remove("hidden");
+      customModelInput.focus();
+    } else {
+      customModelBox.classList.add("hidden");
+    }
+    modelWarningBox.classList.add("hidden");
+    updateSourceDisplay();
+    sendSettingsToTab();
+  });
+
+  function getEffectiveEngine() {
+    return modelSelect.value === "google" ? "google" : "openrouter";
+  }
+
+  function getEffectiveModel() {
+    if (modelSelect.value === "custom") {
+      return customModelInput.value.trim() || "openrouter/free";
+    }
+    return modelSelect.value;
+  }
+
+  function updateSourceDisplay(engine = null, model = null, aiCount = null, googleCount = null) {
+    const effEngine = engine || getEffectiveEngine();
+    const effModel = model || getEffectiveModel();
+
+    if (effEngine === "openrouter") {
+      sourceBadge.className = "source-badge ai";
+      sourceName.textContent = `🤖 AI (${effModel})`;
+      sourceBadge.title = "Matn OpenRouter AI orqali mazmuniy tarjima qilinadi";
+    } else {
+      sourceBadge.className = "source-badge google";
+      sourceName.textContent = "🌐 Google Translate";
+      sourceBadge.title = "Google Translate (Semantik) 0.2s tezlikda ishlaydi";
+    }
+
+    if (aiCount !== null && statAiCount) {
+      statAiCount.textContent = aiCount;
+    }
+    if (googleCount !== null && statGoogleCount) {
+      statGoogleCount.textContent = googleCount;
+    }
+  }
+
+  // 2. Server holatini tekshirish (faqat http://127.0.0.1:8000)
+  async function checkServer() {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(`${BACKEND_URL}/api/status`, {
+        cache: "no-store",
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+
+      if (res.ok) {
+        statusDot.className = "status-dot online";
+        statusDot.title = "Server faol (127.0.0.1:8000)";
+        serverWarning.classList.add("hidden");
+        return true;
+      }
+    } catch (e) {}
+
+    statusDot.className = "status-dot offline";
+    statusDot.title = "Serverga ulanmadi (run_backend.bat ishga tushiring)";
+    serverWarning.classList.remove("hidden");
+    return false;
+  }
+
+  // 3. Faol YouTube sahifasini tekshirish
+  async function checkActiveTab() {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab || !tab.url) {
+        videoInfo.textContent = "Sahifa ochilmagan";
+        processStatus.textContent = "Kutilmoqda";
+        return;
+      }
+
+      if (!tab.url.includes("youtube.com/watch")) {
+        videoInfo.textContent = "YouTube video sahifasi emas";
+        processStatus.textContent = "Videoni oching";
+        return;
+      }
+
+      const urlObj = new URL(tab.url);
+      const videoId = urlObj.searchParams.get("v");
+      if (videoId) {
+        videoInfo.textContent = `Video ID: ${videoId}`;
+      }
+
+      chrome.tabs.sendMessage(tab.id, { action: "GET_STATUS" }, async (response) => {
+        if (chrome.runtime.lastError || !response) {
+          try {
+            await chrome.scripting.insertCSS({
+              target: { tabId: tab.id },
+              files: ["content/content.css"]
+            });
+            await chrome.scripting.executeScript({
+              target: { tabId: tab.id },
+              files: ["content/content.js"]
+            });
+            processStatus.textContent = "Ulandi (Tayyor)";
+          } catch (injectErr) {
+            processStatus.textContent = "Sahifani yangilang (F5)";
+          }
+        } else {
+          processStatus.textContent = response.statusText || "Tayyor";
+          if (response.dubEnabled !== undefined) {
+            dubToggle.checked = response.dubEnabled;
+            toggleDesc.textContent = response.dubEnabled ? "Faol (Yoqilgan)" : "O'chirilgan";
+          }
+          const eng = response.translationEngine || getEffectiveEngine();
+          const mod = response.translationModel || getEffectiveModel();
+          updateSourceDisplay(eng, mod, response.aiCount, response.googleCount);
+
+          if (response.warnings && response.warnings.length > 0) {
+            modelWarningBox.textContent = `⚠️ ${response.warnings[0]}`;
+            modelWarningBox.classList.remove("hidden");
+          } else {
+            modelWarningBox.classList.add("hidden");
+          }
+        }
+      });
+    } catch (err) {
+      console.warn("checkActiveTab:", err);
+    }
+  }
+
+  async function sendSettingsToTab() {
+    const isEnabled = dubToggle.checked;
+    const voice = voiceSelect.value;
+    const volume = parseInt(dubVolumeSlider.value, 10);
+    const showSubs = subtitlesToggle.checked;
+    const eng = getEffectiveEngine();
+    const orModel = getEffectiveModel();
+
+    await chrome.storage.local.set({
+      dubEnabled: isEnabled,
+      voice: voice,
+      dubVolume: volume,
+      showSubtitles: showSubs,
+      translationEngine: eng,
+      openrouterModel: orModel,
+      customModelName: customModelInput.value.trim()
+    });
+
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab && tab.id) {
+      chrome.tabs.sendMessage(tab.id, {
+        action: "UPDATE_CONFIG",
+        dubEnabled: isEnabled,
+        voice: voice,
+        dubVolume: volume,
+        showSubtitles: showSubs,
+        translationEngine: eng,
+        openrouterModel: orModel
+      }, () => {
+        if (chrome.runtime.lastError) {
+          processStatus.textContent = "Sahifani yangilang (F5)";
+        }
+      });
+    }
+  }
+
+  dubToggle.addEventListener("change", () => {
+    toggleDesc.textContent = dubToggle.checked ? "Faol (Yoqilgan)" : "O'chirilgan";
+    sendSettingsToTab();
+  });
+
+  dubVolumeSlider.addEventListener("input", () => {
+    dubVolumeVal.textContent = `${dubVolumeSlider.value}%`;
+  });
+
+  dubVolumeSlider.addEventListener("change", () => {
+    sendSettingsToTab();
+  });
+
+  subtitlesToggle.addEventListener("change", () => {
+    sendSettingsToTab();
+  });
+
+  customModelInput.addEventListener("change", () => {
+    updateSourceDisplay();
+    sendSettingsToTab();
+  });
+
+  refreshBtn.addEventListener("click", async () => {
+    processStatus.textContent = "Tekshirilmoqda...";
+    modelWarningBox.classList.add("hidden");
+    await checkServer();
+    await checkActiveTab();
+  });
+
+  await checkServer();
+  await checkActiveTab();
+});

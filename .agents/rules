@@ -1,0 +1,19 @@
+# LOYIHA QONUNLARI VA TALABLARI (PROJECT RULES)
+
+1. MAQSADNING YAGONALIGI VA ANIQ NATIJA:
+   - Ushbu loyihaning bosh maqsadi — YouTube dagi istalgan videoni o'zbek tiliga yuqori aniqlikda tarjima qilish, tabiiy va ravon o'zbek ovozida (TTS) dublyaj qilish hamda video vaqtiga (sekundma-sekund) sinxron tarzda eshittirish.
+   - O'zbek foydalanuvchisi til to'sig'isiz sifatli bilim va kontent olishi kafolatlanishi shart.
+
+2. ALDOV, MOCK VA YOLG'ON KOD ISHLATILMASLIGI:
+   - Hech qanday soxta (mock/dummy/placeholder) ma'lumotlar, quruq `sleep()` yoki ishlamaydigan "namuna" kodlar yozilmasin.
+   - Har bir modul (subtitrlarni olish, tarjima qilish, ovozlashtirish, audio-video sinxronizatsiyasi) real ishlaydigan texnologiyalarga asoslanishi shart.
+   - Har qanday xato, cheklov yoki texnik qiyinchilik (masalan: video subtitrsiz bo'lsa, YouTube API cheklovi bo'lsa) foydalanuvchiga ro'y-rost va batafsil tushuntirilishi shart.
+
+3. MUHIT VA KUTUBXONALAR TIZIMI:
+   - Loyiha uchun barcha Python paketlar va modullar faqat loyiha ichidagi `.venv` virtual muhitiga o'rnatilishi shart. Global tizimga o'rnatilmaydi.
+   - Chrome Extension (Frontend) qismi zamonaviy Manifest V3 standartida, barqaror va YouTube o'zgaruvchan DOM strukturasiga moslashuvchan bo'lishi shart.
+
+4. SIFAT VA SINXRONIZATSIYA TALABLARI:
+   - Tarjima sifati: Gap ma'nosi, kontekst va iboralar buzilmasdan aniq tarjima qilinishi lozim.
+   - Ovoz sifati (TTS): O'zbek tili uchun eng tabiiy, insoniy va neyron tarmoqqa asoslangan ovozlar (masalan: Microsoft Edge Neural TTS: uz-UZ-MadinaNeural / uz-UZ-SardorNeural yoki shunga teng/yaxshiroq) ishlatiladi.
+   - Sinxronizatsiya: O'zbek tilidagi gap uzunligi ingliz tilidan farq qilganida, audio tezligini (tempo/pitch saqlangan holda) moslashtiruvchi algoritmlar (FFmpeg / time-stretch) orqali kadrga mos tushishi ta'minlanishi shart.

@@ -1,0 +1,592 @@
+/**
+ * YouTube Uzbek Speaker - Content Script v7.0
+ * 1. Faqat http://127.0.0.1:8000 da ishlaydi.
+ * 2. Standart: Google Translate (Semantik) - 0.2s ultra-tezkor.
+ * 3. OpenRouter qo'lda tanlanganda ishlaydi, ishlamasa aniq xabar ko'rsatiladi.
+ * 4. Boshqa YouTube videoga o'tkazilganda 100% muammosiz va avtomatik ulanadi.
+ */
+
+const BACKEND_URL = "http://127.0.0.1:8000";
+
+let isDubEnabled = false;
+let currentVoice = "uz-UZ-SardorNeural";
+let dubVolume = 100;
+let showSubtitles = false;
+let currentEngine = "google";
+let userOpenRouterModel = "openrouter/free";
+
+let currentVideoId = null;
+let timeline = [];
+let windowStart = 0;
+let windowEnd = 0;
+let isLoadingWindow = false;
+let windowRequestId = 0;
+
+let lastTranslationEngine = "google_semantic";
+let lastTranslationModel = "Google Translate";
+let lastAiCount = 0;
+let lastGoogleCount = 0;
+let lastWarnings = [];
+
+let activeSegmentIndex = -1;
+let currentAudio = null;
+let statusMessage = "Tayyor";
+
+const audioPool = new Map();
+
+let videoElement = null;
+let playerButton = null;
+let floatingBox = null;
+let syncInterval = null;
+
+// Sozlamalarni yuklash
+chrome.storage.local.get({
+  dubEnabled: false,
+  voice: "uz-UZ-SardorNeural",
+  dubVolume: 100,
+  showSubtitles: false,
+  translationEngine: "google",
+  openrouterModel: "openrouter/free"
+}).then(settings => {
+  isDubEnabled = settings.dubEnabled;
+  currentVoice = settings.voice || "uz-UZ-SardorNeural";
+  dubVolume = settings.dubVolume !== undefined ? settings.dubVolume : 100;
+  showSubtitles = settings.showSubtitles || false;
+  currentEngine = settings.translationEngine || "google";
+  userOpenRouterModel = settings.openrouterModel || "openrouter/free";
+  init();
+});
+
+function getVideoIdFromUrl() {
+  const urlParams = new URLSearchParams(window.location.search);
+  return urlParams.get("v");
+}
+
+function init() {
+  bindVideoElement();
+  injectPlayerControls();
+  createFloatingBox();
+
+  // YouTube SPA hodisalari (Video almashtirish)
+  window.addEventListener("yt-navigate-start", onNavigateStart);
+  window.addEventListener("yt-navigate-finish", onNavigateFinish);
+  window.addEventListener("popstate", onNavigateFinish);
+
+  // Tezkor sinxronizatsiya sikli (har 40 ms)
+  if (syncInterval) clearInterval(syncInterval);
+  syncInterval = setInterval(checkFastSync, 40);
+
+  // Uzluksiz element va video tekshiruvi (har 500 ms)
+  setInterval(() => {
+    // Agar video o'zgargan bo'lsa (URL orqali tezkor tutish)
+    const activeId = getVideoIdFromUrl();
+    if (activeId && activeId !== currentVideoId) {
+      handleVideoChange(activeId);
+    }
+
+    if (!videoElement || !videoElement.isConnected) {
+      bindVideoElement();
+    }
+    if (!playerButton || !playerButton.isConnected) {
+      injectPlayerControls();
+    }
+  }, 500);
+
+  const initialId = getVideoIdFromUrl();
+  if (initialId) {
+    handleVideoChange(initialId);
+  }
+}
+
+// Yangi videoga o'tish boshlanganda (Darhol eski audioni o'chirish)
+function onNavigateStart() {
+  resetAudioState();
+  windowRequestId++;
+  timeline = [];
+  hideSubtitleDisplay();
+}
+
+function onNavigateFinish() {
+  const newId = getVideoIdFromUrl();
+  if (newId) {
+    handleVideoChange(newId);
+  }
+}
+
+function handleVideoChange(newVideoId) {
+  currentVideoId = newVideoId;
+  resetAudioState();
+  timeline = [];
+  windowRequestId++;
+  isLoadingWindow = false;
+
+  bindVideoElement();
+  injectPlayerControls();
+  updateButtonState();
+
+  if (isDubEnabled && currentVideoId) {
+    const curTime = videoElement ? (videoElement.currentTime || 0) : 0;
+    loadDubbingWindow(currentVideoId, curTime, false);
+  }
+}
+
+function bindVideoElement() {
+  const v = document.querySelector("video.html5-main-video");
+  if (v && v !== videoElement) {
+    videoElement = v;
+    videoElement.removeEventListener("play", onPlay);
+    videoElement.removeEventListener("pause", onPause);
+    videoElement.removeEventListener("seeking", onSeeking);
+    videoElement.removeEventListener("seeked", onSeeked);
+    videoElement.removeEventListener("timeupdate", onTimeUpdate);
+    videoElement.removeEventListener("ratechange", onRateChange);
+
+    videoElement.addEventListener("play", onPlay);
+    videoElement.addEventListener("pause", onPause);
+    videoElement.addEventListener("seeking", onSeeking);
+    videoElement.addEventListener("seeked", onSeeked);
+    videoElement.addEventListener("timeupdate", onTimeUpdate);
+    videoElement.addEventListener("ratechange", onRateChange);
+  }
+}
+
+function injectPlayerControls() {
+  const rightControls = document.querySelector(".ytp-right-controls");
+  if (!rightControls) return;
+
+  const existingBtn = document.querySelector(".ytp-uzbek-native-btn");
+  if (existingBtn && existingBtn.isConnected) {
+    playerButton = existingBtn;
+    return;
+  }
+
+  playerButton = document.createElement("button");
+  playerButton.className = "ytp-button ytp-uzbek-native-btn";
+  playerButton.title = "O'zbekcha Dublyaj (Yoqish/O'chirish)";
+  playerButton.setAttribute("aria-label", "O'zbekcha Dublyaj");
+
+  playerButton.innerHTML = `
+    <svg height="100%" version="1.1" viewBox="0 0 36 36" width="100%">
+      <path class="uz-headphone-path" d="M12 18c0-3.31 2.69-6 6-6s6 2.69 6 6v6h-3v-6c0-1.66-1.34-3-3-3s-3 1.34-3 3v6h-3v-6zm10 0v4.5c0 .83.67 1.5 1.5 1.5h1.5v-6h-3zm-9 0h-3v6h1.5c.83 0 1.5-.67 1.5-1.5V18z"/>
+      <text class="uz-text-label" x="18" y="30" text-anchor="middle">UZ</text>
+      <circle class="uz-status-dot" cx="26" cy="11" r="2.5" />
+    </svg>
+  `;
+
+  playerButton.addEventListener("click", () => {
+    isDubEnabled = !isDubEnabled;
+    chrome.storage.local.set({ dubEnabled: isDubEnabled });
+    updateButtonState();
+
+    if (isDubEnabled) {
+      showTemporaryNotice("🇺🇿 O'zbekcha dublyaj yoqilmoqda...", 2000);
+      const curTime = videoElement ? videoElement.currentTime : 0;
+      loadDubbingWindow(currentVideoId || getVideoIdFromUrl(), curTime, false);
+    } else {
+      showTemporaryNotice("O'zbekcha dublyaj o'chirildi", 1500);
+      disableDubbing();
+    }
+  });
+
+  rightControls.insertBefore(playerButton, rightControls.firstChild);
+  updateButtonState();
+}
+
+function updateButtonState() {
+  if (playerButton) {
+    if (isDubEnabled) {
+      playerButton.classList.add("active");
+    } else {
+      playerButton.classList.remove("active");
+    }
+  }
+}
+
+function createFloatingBox() {
+  if (document.querySelector(".yt-uzbek-floating-box")) return;
+
+  floatingBox = document.createElement("div");
+  floatingBox.className = "yt-uzbek-floating-box";
+  floatingBox.innerHTML = `
+    <div class="yt-uz-header-row">
+      <span class="uz-flag">🇺🇿</span>
+      <span id="yt-uz-source-badge" class="yt-uz-source-badge google">
+        <span class="badge-pulse-dot"></span>
+        <span id="yt-uz-source-text">🌐 Google Translate</span>
+      </span>
+    </div>
+    <div class="uz-text" id="yt-uz-text"></div>
+  `;
+
+  const moviePlayer = document.getElementById("movie_player");
+  if (moviePlayer) {
+    moviePlayer.appendChild(floatingBox);
+  } else {
+    document.body.appendChild(floatingBox);
+  }
+}
+
+function showTemporaryNotice(text, timeout = 2500) {
+  if (!floatingBox) createFloatingBox();
+  if (!floatingBox) return;
+
+  const textBox = floatingBox.querySelector(".uz-text");
+  if (textBox) textBox.textContent = text;
+  floatingBox.classList.add("visible");
+
+  clearTimeout(floatingBox._hideTimer);
+  floatingBox._hideTimer = setTimeout(() => {
+    if (!showSubtitles || activeSegmentIndex === -1) {
+      floatingBox.classList.remove("visible");
+    }
+  }, timeout);
+}
+
+function updateSubtitleDisplay(text, source = "google", model = "") {
+  if (!showSubtitles) {
+    if (floatingBox) floatingBox.classList.remove("visible");
+    return;
+  }
+  if (!floatingBox) createFloatingBox();
+  if (!floatingBox) return;
+
+  const textBox = floatingBox.querySelector(".uz-text");
+  const badge = floatingBox.querySelector("#yt-uz-source-badge");
+  const badgeText = floatingBox.querySelector("#yt-uz-source-text");
+
+  if (textBox) textBox.textContent = text;
+
+  if (badge && badgeText) {
+    if (source === "openrouter") {
+      badge.className = "yt-uz-source-badge ai";
+      badgeText.textContent = `🤖 AI (${model || userOpenRouterModel})`;
+    } else {
+      badge.className = "yt-uz-source-badge google";
+      badgeText.textContent = "🌐 Google Translate";
+    }
+  }
+
+  floatingBox.classList.add("visible");
+}
+
+function hideSubtitleDisplay() {
+  if (floatingBox) floatingBox.classList.remove("visible");
+}
+
+function resetAudioState() {
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+      currentAudio.src = "";
+    } catch (e) {}
+    currentAudio = null;
+  }
+  for (const [idx, audio] of audioPool.entries()) {
+    try {
+      audio.pause();
+      audio.src = "";
+    } catch (e) {}
+  }
+  audioPool.clear();
+  activeSegmentIndex = -1;
+  hideSubtitleDisplay();
+}
+
+async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
+  if (!videoId) return;
+
+  const reqId = ++windowRequestId;
+  isLoadingWindow = true;
+
+  if (!isAppend) {
+    resetAudioState();
+    timeline = [];
+    statusMessage = "Tayyorlanmoqda...";
+    showTemporaryNotice("⏳ O'zbekcha dublyaj yuklanmoqda...", 2000);
+  }
+
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/dub`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        video_id: videoId,
+        voice: currentVoice,
+        current_time: startTime,
+        window_seconds: 360,
+        engine: currentEngine,
+        openrouter_model: userOpenRouterModel || undefined
+      })
+    });
+
+    if (reqId !== windowRequestId) return;
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    if (data.success && data.timeline && data.timeline.length > 0) {
+      windowStart = data.window_start || startTime;
+      windowEnd = data.window_end || (startTime + 360);
+
+      lastTranslationEngine = data.translation_engine || "google_semantic";
+      lastTranslationModel = data.translation_model || "Google Translate";
+      lastAiCount = data.ai_count || 0;
+      lastGoogleCount = data.google_count || 0;
+      lastWarnings = data.warnings || [];
+
+      if (isAppend) {
+        const existingStarts = new Set(timeline.map(s => s.start));
+        for (const seg of data.timeline) {
+          if (!existingStarts.has(seg.start)) {
+            timeline.push(seg);
+          }
+        }
+        timeline.sort((a, b) => a.start - b.start);
+      } else {
+        timeline = data.timeline;
+
+        // Agar OpenRouter ishlamagan bo'lsa, foydalanuvchiga aniq ogohlantirish ko'rsatish
+        if (lastWarnings.length > 0) {
+          showTemporaryNotice(`⚠️ ${lastWarnings[0]}`, 4500);
+        } else {
+          const badge = lastAiCount > 0 ? `[🤖 AI: ${lastTranslationModel}]` : "[🌐 Google Translate]";
+          showTemporaryNotice(`✅ O'zbekcha ovoz tayyor! ${badge}`, 2000);
+        }
+        checkFastSync();
+      }
+
+      const engLabel = lastAiCount > 0 ? `🤖 AI (${lastAiCount})` : `🌐 Google (${lastGoogleCount})`;
+      statusMessage = `Faol (${timeline.length} ta gap • ${engLabel})`;
+    } else {
+      if (!isAppend) {
+        statusMessage = data.error || "Dublyaj yaratib bo'lmadi";
+        showTemporaryNotice(`⚠️ ${statusMessage}`, 4000);
+        disableDubbing();
+      }
+    }
+  } catch (err) {
+    if (reqId === windowRequestId && !isAppend) {
+      statusMessage = "Serverga ulanmadi";
+      showTemporaryNotice("⚠️ Serverga ulanmadi! run_backend.bat ni yoqing.", 3500);
+      disableDubbing();
+    }
+  } finally {
+    if (reqId === windowRequestId) {
+      isLoadingWindow = false;
+    }
+  }
+}
+
+function disableDubbing() {
+  resetAudioState();
+  updateButtonState();
+}
+
+function getOrCreateAudio(index) {
+  if (index < 0 || index >= timeline.length) return null;
+
+  if (audioPool.has(index)) {
+    return audioPool.get(index);
+  }
+
+  const seg = timeline[index];
+  const audioUrl = `${BACKEND_URL}${seg.audio_url}`;
+  const audio = new Audio(audioUrl);
+  audio.preload = "auto";
+  audio.volume = dubVolume / 100.0;
+  audioPool.set(index, audio);
+  return audio;
+}
+
+function preloadUpcoming(index) {
+  getOrCreateAudio(index + 1);
+  getOrCreateAudio(index + 2);
+}
+
+function checkFastSync() {
+  if (!isDubEnabled || !timeline || timeline.length === 0 || !videoElement || videoElement.paused) return;
+
+  const currentTime = videoElement.currentTime;
+
+  if (windowEnd > 0 && currentTime >= (windowEnd - 60) && !isLoadingWindow) {
+    loadDubbingWindow(currentVideoId, windowEnd, true);
+  }
+
+  const syncTime = currentTime + 0.08;
+
+  const segIndex = timeline.findIndex(seg => {
+    return syncTime >= seg.start && syncTime < seg.end;
+  });
+
+  if (segIndex !== -1) {
+    if (segIndex !== activeSegmentIndex) {
+      const offset = Math.max(0, currentTime - timeline[segIndex].start);
+      playSegment(segIndex, offset);
+    }
+  } else {
+    if (activeSegmentIndex !== -1) {
+      const seg = timeline[activeSegmentIndex];
+      if (currentTime >= seg.end) {
+        activeSegmentIndex = -1;
+        hideSubtitleDisplay();
+      }
+    }
+  }
+}
+
+function playSegment(index, seekOffset = 0) {
+  const seg = timeline[index];
+  if (!seg) return;
+
+  activeSegmentIndex = index;
+
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+    } catch (e) {}
+  }
+
+  updateSubtitleDisplay(seg.uzbek_text, seg.source || "google", seg.model || "");
+
+  const audio = getOrCreateAudio(index);
+  if (!audio) return;
+
+  currentAudio = audio;
+  currentAudio.volume = dubVolume / 100.0;
+  currentAudio.playbackRate = videoElement ? videoElement.playbackRate : 1.0;
+
+  if (seekOffset > 0.15) {
+    if (audio.readyState >= 1) {
+      try { audio.currentTime = seekOffset; } catch (e) {}
+      audio.play().catch(e => console.warn("[Uzbek Dub] play:", e));
+    } else {
+      audio.addEventListener("canplay", () => {
+        try { audio.currentTime = seekOffset; } catch (e) {}
+        audio.play().catch(e => console.warn("[Uzbek Dub] play:", e));
+      }, { once: true });
+      audio.load();
+    }
+  } else {
+    try { audio.currentTime = 0; } catch (e) {}
+    audio.play().catch(e => console.warn("[Uzbek Dub] play:", e));
+  }
+
+  preloadUpcoming(index);
+}
+
+function stopAudio() {
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+      currentAudio.src = "";
+    } catch (e) {}
+    currentAudio = null;
+  }
+  activeSegmentIndex = -1;
+  hideSubtitleDisplay();
+}
+
+function onPlay() {
+  if (isDubEnabled) {
+    if (currentAudio && currentAudio.paused) {
+      currentAudio.play().catch(() => {});
+    } else {
+      checkFastSync();
+    }
+  }
+}
+
+function onPause() {
+  if (currentAudio && !currentAudio.paused) {
+    currentAudio.pause();
+  }
+}
+
+function onTimeUpdate() {
+  if (isDubEnabled) {
+    checkFastSync();
+  }
+}
+
+function onSeeking() {
+  if (isDubEnabled) {
+    stopAudio();
+  }
+}
+
+function onSeeked() {
+  if (!isDubEnabled || !videoElement) return;
+
+  const curTime = videoElement.currentTime;
+  const isOutsideWindow = curTime < (windowStart - 5) || curTime > (windowEnd + 5);
+
+  if (isOutsideWindow) {
+    loadDubbingWindow(currentVideoId, curTime, false);
+  } else {
+    stopAudio();
+    checkFastSync();
+  }
+}
+
+function onRateChange() {
+  if (videoElement && currentAudio) {
+    currentAudio.playbackRate = videoElement.playbackRate;
+  }
+}
+
+// Popup bilan aloqa
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === "GET_STATUS") {
+    sendResponse({
+      dubEnabled: isDubEnabled,
+      statusText: statusMessage,
+      videoId: currentVideoId || getVideoIdFromUrl(),
+      translationEngine: lastTranslationEngine,
+      translationModel: lastTranslationModel,
+      aiCount: lastAiCount,
+      googleCount: lastGoogleCount,
+      warnings: lastWarnings
+    });
+  } else if (request.action === "UPDATE_CONFIG") {
+    const wasEnabled = isDubEnabled;
+    const voiceChanged = currentVoice !== request.voice;
+    const engineChanged = currentEngine !== request.translationEngine;
+    const modelChanged = userOpenRouterModel !== request.openrouterModel;
+
+    isDubEnabled = request.dubEnabled;
+    currentVoice = request.voice || "uz-UZ-SardorNeural";
+    dubVolume = request.dubVolume !== undefined ? request.dubVolume : 100;
+    showSubtitles = request.showSubtitles || false;
+    currentEngine = request.translationEngine || "google";
+    userOpenRouterModel = request.openrouterModel || "openrouter/free";
+
+    if (currentAudio) {
+      currentAudio.volume = dubVolume / 100.0;
+    }
+    for (const [idx, audio] of audioPool.entries()) {
+      audio.volume = dubVolume / 100.0;
+    }
+
+    if (!showSubtitles) {
+      hideSubtitleDisplay();
+    }
+
+    updateButtonState();
+
+    if (isDubEnabled) {
+      if (!wasEnabled || voiceChanged || engineChanged || modelChanged) {
+        resetAudioState();
+        timeline = [];
+        const curTime = videoElement ? videoElement.currentTime : 0;
+        loadDubbingWindow(currentVideoId || getVideoIdFromUrl(), curTime, false);
+      }
+    } else {
+      disableDubbing();
+    }
+
+    sendResponse({ success: true });
+  }
+  return true;
+});

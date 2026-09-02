@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YouTube O'zbekcha Dublyaj</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="logo-box">
+        <span class="flag-icon">🇺🇿</span>
+        <div>
+          <h1 class="title">Uzbek Speaker</h1>
+          <p class="subtitle">YouTube Dublyaj v7.0 (Tezkor)</p>
+        </div>
+      </div>
+      <div id="server-status-dot" class="status-dot offline" title="Server holati"></div>
+    </header>
+
+    <!-- Asosiy yoqish/o'chirish kartasi -->
+    <div class="card master-toggle-card">
+      <div class="toggle-info">
+        <div class="card-icon-row">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+            <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+          </svg>
+          <span class="toggle-title">O'zbekcha Dublyaj</span>
+        </div>
+        <span id="toggle-desc" class="toggle-desc">O'chirilgan</span>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="dub-toggle">
+        <span class="slider round"></span>
+      </label>
+    </div>
+
+    <!-- Jonli Tarjima Manbasi (Google yoki AI) -->
+    <div class="card source-status-card">
+      <div class="source-header">
+        <span class="section-label">⚡ Tarjima Dvijogi:</span>
+        <span id="source-badge" class="source-badge google">
+          <span class="badge-pulse"></span>
+          <span id="source-name">🌐 Google Translate</span>
+        </span>
+      </div>
+      <div id="source-stats" class="source-stats">
+        <span>Google: <b id="stat-google-count">0</b> ta gap</span>
+        <span class="stat-sep">•</span>
+        <span>AI: <b id="stat-ai-count">0</b> ta gap</span>
+      </div>
+    </div>
+
+    <!-- Agar model ishlamasa chiqadigan ogohlantirish qutisi -->
+    <div id="model-warning-box" class="warning-banner hidden"></div>
+
+    <!-- Tarjima Dvijogi va Modeli Tanlash -->
+    <div class="card">
+      <div class="card-icon-row">
+        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="2" y1="12" x2="22" y2="12"></line>
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+        </svg>
+        <label class="section-label" for="model-select">Tarjima Usuli / Modeli:</label>
+      </div>
+      <select id="model-select" class="custom-select">
+        <option value="google" selected>Google Translate (Semantik) ⭐ Standart & Tezkor</option>
+        <option value="openrouter/free">OpenRouter Free Router (Avtomatik Bepul AI)</option>
+        <option value="google/gemini-2.0-flash:free">Gemini 2.0 Flash (AI Free)</option>
+        <option value="meta-llama/llama-3.3-70b-instruct:free">Llama 3.3 70B (AI Free)</option>
+        <option value="deepseek/deepseek-chat:free">DeepSeek V3 (AI Free)</option>
+        <option value="custom">Boshqa AI model nomini kiritish...</option>
+      </select>
+
+      <div id="custom-model-box" class="custom-model-box hidden">
+        <input type="text" id="custom-model-input" placeholder="masalan: anthropic/claude-3.5-sonnet" class="custom-input custom-model-field">
+      </div>
+      <p class="input-hint">Google Translate 0.2s da ishlaydi. AI model ishlamasa aniq xabar beriladi.</p>
+    </div>
+
+    <!-- Ovoz tanlash -->
+    <div class="card">
+      <div class="card-icon-row">
+        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+          <line x1="12" y1="19" x2="12" y2="23"></line>
+          <line x1="8" y1="23" x2="16" y2="23"></line>
+        </svg>
+        <label class="section-label" for="voice-select">Suxandon Ovozi:</label>
+      </div>
+      <select id="voice-select" class="custom-select">
+        <option value="uz-UZ-SardorNeural" selected>Sardor (Erkak) ⭐ Standart</option>
+        <option value="uz-UZ-MadinaNeural">Madina (Ayol)</option>
+      </select>
+    </div>
+
+    <!-- Tarjima ovozi balandligi -->
+    <div class="card">
+      <div class="slider-header">
+        <div class="card-icon-row">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          </svg>
+          <span class="section-label">Tarjima Ovozi:</span>
+        </div>
+        <span id="dub-volume-val" class="slider-value">100%</span>
+      </div>
+      <input type="range" id="dub-volume-slider" min="0" max="100" value="100" step="5" class="custom-slider">
+      <div class="slider-subtext">
+        <span>0%</span>
+        <span>YouTube asl ovoziga tegmaydi</span>
+        <span>100%</span>
+      </div>
+    </div>
+
+    <!-- Subtitr ko'rsatish -->
+    <div class="card subtitle-toggle-card">
+      <div class="toggle-info">
+        <div class="card-icon-row">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="7" width="20" height="15" rx="2" ry="2"></rect>
+            <polyline points="17 2 12 7 7 2"></polyline>
+          </svg>
+          <span class="section-label">O'zbekcha Subtitr Ekranda Chiqsin:</span>
+        </div>
+        <span class="input-hint">Faqat kerak bo'lganda yoqish mumkin</span>
+      </div>
+      <label class="switch small-switch">
+        <input type="checkbox" id="subtitles-toggle">
+        <span class="slider round"></span>
+      </label>
+    </div>
+
+    <!-- Holat paneli -->
+    <div class="card status-card">
+      <div class="status-header">
+        <span class="status-indicator-icon">⚡</span>
+        <span id="process-status" class="process-status">Kutilmoqda...</span>
+      </div>
+      <div id="video-info" class="video-info">YouTube sahifasi ochilmagan</div>
+    </div>
+
+    <!-- Server ogohlantirish -->
+    <div id="server-warning" class="warning-box hidden">
+      ⚠️ <b>Serverga ulanmadi!</b><br>
+      Loyiha papkasidagi <code>run_backend.bat</code> faylini ishga tushiring.
+    </div>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <span>http://127.0.0.1:8000 • Edge Neural TTS</span>
+      <button id="refresh-btn" class="refresh-btn" title="Yangilash">🔄</button>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
