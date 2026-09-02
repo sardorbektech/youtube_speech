@@ -34,6 +34,7 @@ let statusMessage = "Tayyor";
 
 const audioPool = new Map();
 let activeFetchController = null;
+let isAiUpgradePending = false;
 
 let videoElement = null;
 let playerButton = null;
@@ -273,7 +274,11 @@ function updateSubtitleDisplay(text, source = "google", model = "") {
       badgeText.textContent = `🤗 HF (${shortName || "NLLB"})`;
     } else if (source === "openrouter") {
       badge.className = "yt-uz-source-badge ai";
-      badgeText.textContent = `🤖 AI (${model || userOpenRouterModel})`;
+      const shortName = model.includes('/') ? model.split('/')[1] : model;
+      badgeText.textContent = `🤖 AI (${shortName || userOpenRouterModel})`;
+    } else if (isAiUpgradePending) {
+      badge.className = "yt-uz-source-badge pending";
+      badgeText.textContent = "⚡ Google (AI kutilmoqda...)";
     } else {
       badge.className = "yt-uz-source-badge google";
       badgeText.textContent = "🌐 Google Translate";
@@ -320,13 +325,21 @@ function startAiUpgradeWatcher(videoId, voice) {
 function applyAiUpgrade(upData) {
   if (!upData.timeline || upData.timeline.length === 0) return;
 
+  isAiUpgradePending = false;
   let upgradedCount = 0;
   const currentPlayIndex = activeSegmentIndex;
 
   for (const upSeg of upData.timeline) {
     const matchIdx = timeline.findIndex(s => Math.abs(s.start - upSeg.start) < 0.35);
     if (matchIdx !== -1) {
-      if (matchIdx > currentPlayIndex) {
+      // Hozirgi aytilayotgan gapning ham subtitrini darhol AI ga o'tkazamiz
+      if (matchIdx === currentPlayIndex) {
+        timeline[matchIdx].uzbek_text = upSeg.uzbek_text;
+        timeline[matchIdx].source = upSeg.source;
+        timeline[matchIdx].model = upSeg.model;
+        updateSubtitleDisplay(upSeg.uzbek_text, upSeg.source, upSeg.model);
+        upgradedCount++;
+      } else if (matchIdx > currentPlayIndex) {
         timeline[matchIdx].uzbek_text = upSeg.uzbek_text;
         timeline[matchIdx].audio_url = upSeg.audio_url;
         timeline[matchIdx].source = upSeg.source;
@@ -342,11 +355,15 @@ function applyAiUpgrade(upData) {
     }
   }
 
+  lastTranslationEngine = upData.engine;
+  lastTranslationModel = upData.model;
+  lastAiCount = timeline.filter(s => s.source === "openrouter" || s.source === "huggingface").length;
+  lastGoogleCount = timeline.filter(s => s.source === "google").length;
+  const shortTarget = upData.model.includes('/') ? upData.model.split('/')[1] : upData.model;
+  statusMessage = `Faol (${timeline.length} ta gap • 🤖 AI: ${lastAiCount} ta)`;
+
   if (upgradedCount > 0) {
-    lastTranslationEngine = upData.engine;
-    lastTranslationModel = upData.model;
-    const shortName = upData.model.includes('/') ? upData.model.split('/')[1] : upData.model;
-    const badgeName = upData.engine === "huggingface" ? `🤗 HF: ${shortName}` : `🤖 AI: ${shortName}`;
+    const badgeName = upData.engine === "huggingface" ? `🤗 HF: ${shortTarget}` : `🤖 AI: ${shortTarget}`;
     showTemporaryNotice(`✨ Dublyaj yuqori sifatli AI ga o'tdi! [${badgeName}]`, 3500);
     logDiagnostic("INFO", `Timeline AI ga muvaffaqiyatli almashtirildi: ${upgradedCount} ta gap`);
   }
@@ -355,6 +372,7 @@ function applyAiUpgrade(upData) {
 // Xavfsiz audio to'xtatish (audio.src = "" QILMAYMIZ, chunki bu WinError 10054 chiqaradi!)
 function resetAudioState() {
   stopAiUpgradeWatcher();
+  isAiUpgradePending = false;
   if (currentAudio) {
     try {
       currentAudio.pause();
@@ -681,6 +699,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       videoId: currentVideoId || getVideoIdFromUrl(),
       translationEngine: lastTranslationEngine,
       translationModel: lastTranslationModel,
+      isAiUpgradePending: isAiUpgradePending,
+      targetEngine: currentEngine,
+      targetModel: userOpenRouterModel,
       aiCount: lastAiCount,
       googleCount: lastGoogleCount,
       warnings: lastWarnings

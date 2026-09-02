@@ -115,23 +115,31 @@ document.addEventListener("DOMContentLoaded", async () => {
     return modelSelect.value;
   }
 
-  function updateSourceDisplay(engine = null, model = null, aiCount = null, googleCount = null) {
-    const effEngine = engine || getEffectiveEngine();
-    const effModel = model || getEffectiveModel();
-
-    if (effEngine === "huggingface") {
-      sourceBadge.className = "source-badge ai";
-      const shortName = effModel.includes('/') ? effModel.split('/')[1] : effModel;
-      sourceName.textContent = `🤗 HF (${shortName})`;
-      sourceBadge.title = `Hugging Face modeli: ${effModel}`;
-    } else if (effEngine === "openrouter") {
-      sourceBadge.className = "source-badge ai";
-      sourceName.textContent = `🤖 AI (${effModel})`;
-      sourceBadge.title = "Matn OpenRouter AI orqali mazmuniy tarjima qilinadi";
+  function updateSourceDisplay(engine = null, model = null, aiCount = null, googleCount = null, isPending = false, targetModel = null) {
+    if (isPending) {
+      sourceBadge.className = "source-badge pending";
+      const targetName = targetModel ? (targetModel.includes('/') ? targetModel.split('/')[1] : targetModel) : "AI";
+      sourceName.textContent = `⚡ Google (0.8s) ➔ ⏳ ${targetName}...`;
+      sourceBadge.title = "Ovoz Google orqali darhol boshlandi, fonida tanlangan AI modeli tarjima qilmoqda";
     } else {
-      sourceBadge.className = "source-badge google";
-      sourceName.textContent = "🌐 Google Translate";
-      sourceBadge.title = "Google Translate (Semantik) 0.2s tezlikda ishlaydi";
+      const effEngine = engine || getEffectiveEngine();
+      const effModel = model || getEffectiveModel();
+
+      if (effEngine === "huggingface") {
+        sourceBadge.className = "source-badge ai";
+        const shortName = effModel.includes('/') ? effModel.split('/')[1] : effModel;
+        sourceName.textContent = `🤗 HF (${shortName})`;
+        sourceBadge.title = `Hugging Face modeli: ${effModel}`;
+      } else if (effEngine === "openrouter") {
+        sourceBadge.className = "source-badge ai";
+        const shortName = effModel.includes('/') ? effModel.split('/')[1] : effModel;
+        sourceName.textContent = `🤖 AI (${shortName})`;
+        sourceBadge.title = "Matn OpenRouter AI orqali mazmuniy tarjima qilinadi";
+      } else {
+        sourceBadge.className = "source-badge google";
+        sourceName.textContent = "🌐 Google Translate";
+        sourceBadge.title = "Google Translate (Semantik) 0.2s tezlikda ishlaydi";
+      }
     }
 
     if (aiCount !== null && statAiCount) {
@@ -210,9 +218,10 @@ document.addEventListener("DOMContentLoaded", async () => {
             dubToggle.checked = response.dubEnabled;
             toggleDesc.textContent = response.dubEnabled ? "Faol (Yoqilgan)" : "O'chirilgan";
           }
+          const isPending = !!response.isAiUpgradePending;
           const eng = response.translationEngine || getEffectiveEngine();
           const mod = response.translationModel || getEffectiveModel();
-          updateSourceDisplay(eng, mod, response.aiCount, response.googleCount);
+          updateSourceDisplay(eng, mod, response.aiCount, response.googleCount, isPending, response.targetModel);
 
           if (response.warnings && response.warnings.length > 0) {
             modelWarningBox.textContent = `⚠️ ${response.warnings[0]}`;

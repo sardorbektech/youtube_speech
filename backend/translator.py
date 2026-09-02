@@ -83,7 +83,19 @@ class UzbekTranslator:
         if os.path.exists(CACHE_FILE):
             try:
                 with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    raw = json.load(f)
+                cleaned = {}
+                for k, v in raw.items():
+                    if isinstance(v, dict):
+                        uz = v.get("uzbek_text", "").strip()
+                    else:
+                        uz = str(v).strip()
+                    orig = k.split("sem_v4_")[-1] if "sem_v4_" in k else ""
+                    if uz and orig and uz.lower() == orig.lower():
+                        continue
+                    if uz:
+                        cleaned[k] = v if isinstance(v, dict) else {"uzbek_text": uz, "source": "google", "model": "Google Translate"}
+                return cleaned
             except Exception:
                 return {}
         return {}
@@ -140,28 +152,32 @@ class UzbekTranslator:
         if not clean:
             return ""
 
-        try:
-            url = "https://translate.googleapis.com/translate_a/single"
-            params = {
-                "client": "gtx",
-                "sl": source_lang if source_lang != "auto" else "en",
-                "tl": "uz",
-                "dt": "t",
-                "q": clean
-            }
-            req_data = urllib.parse.urlencode(params).encode("utf-8")
-            req = urllib.request.Request(
-                url,
-                data=req_data,
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-            )
+        for attempt in range(2):
+            try:
+                sl = source_lang if (source_lang != "auto" and attempt == 0) else "auto"
+                url = "https://translate.googleapis.com/translate_a/single"
+                params = {
+                    "client": "gtx",
+                    "sl": sl,
+                    "tl": "uz",
+                    "dt": "t",
+                    "q": clean
+                }
+                req_data = urllib.parse.urlencode(params).encode("utf-8")
+                req = urllib.request.Request(
+                    url,
+                    data=req_data,
+                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+                )
 
-            with urllib.request.urlopen(req, timeout=4.0) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            return "".join([part[0] for part in data[0] if part[0]]).strip()
-        except Exception as e:
-            print(f"[Translator] Google single xatolik: {e}")
-            return clean
+                with urllib.request.urlopen(req, timeout=4.0) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                uz = "".join([part[0] for part in data[0] if part[0]]).strip()
+                if uz and uz.lower() != clean.lower():
+                    return uz
+            except Exception:
+                pass
+        return ""
 
     def translate_with_huggingface(self, text_list: List[str], model_name: str = "OvozifyLabs/nllb-200-uz-en-v1") -> Tuple[Optional[List[str]], Optional[str]]:
         """Hugging Face NLLB modeli orqali o'zbek tiliga tarjima qilish (Mahalliy models/ papkadan)."""
@@ -330,7 +346,7 @@ class UzbekTranslator:
                     src = "google"
                     mod = "Google Translate"
 
-                if uz_text:
+                if uz_text and uz_text.strip().lower() != orig.strip().lower():
                     results.append({
                         "start": seg["start"],
                         "end": seg["end"],
@@ -431,16 +447,21 @@ class UzbekTranslator:
         # 4. Standart rejim yoki model ishlamaganda: Google Translate (0.2 soniyada)
         google_trans = self.translate_batch_google(needed_texts, source_lang)
         for orig, tr, idx in zip(needed_texts, google_trans, needed_indices):
-            uz = tr if tr and tr.strip() else self.translate_single_semantic(orig, source_lang)
+            is_valid_tr = bool(tr and tr.strip() and tr.strip().lower() != orig.strip().lower())
+            uz = tr.strip() if is_valid_tr else self.translate_single_semantic(orig, source_lang)
+            if not uz or uz.strip().lower() == orig.strip().lower():
+                uz = orig
+            else:
+                self.cache[f"sem_v4_{orig}"] = {
+                    "uzbek_text": uz,
+                    "source": "google",
+                    "model": "Google Translate"
+                }
+                changed = True
+
             results[idx]["uzbek_text"] = uz
             results[idx]["source"] = "google"
             results[idx]["model"] = "Google Translate"
-            self.cache[f"sem_v4_{orig}"] = {
-                "uzbek_text": uz,
-                "source": "google",
-                "model": "Google Translate"
-            }
-            changed = True
 
         if changed:
             self._save_cache()
