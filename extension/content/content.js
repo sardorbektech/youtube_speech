@@ -256,7 +256,11 @@ function updateSubtitleDisplay(text, source = "google", model = "") {
   if (textBox) textBox.textContent = text;
 
   if (badge && badgeText) {
-    if (source === "openrouter") {
+    if (source === "huggingface" || source === "hf") {
+      badge.className = "yt-uz-source-badge ai";
+      const shortName = model.includes('/') ? model.split('/')[1] : model;
+      badgeText.textContent = `🤗 HF (${shortName || "NLLB"})`;
+    } else if (source === "openrouter") {
       badge.className = "yt-uz-source-badge ai";
       badgeText.textContent = `🤖 AI (${model || userOpenRouterModel})`;
     } else {

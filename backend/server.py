@@ -199,6 +199,7 @@ def get_status():
         "voices": VOICES,
         "default_models": [
             {"id": "google", "name": "Google Translate (Semantik) Standart & Tezkor", "is_default": True},
+            {"id": "hf:OvozifyLabs/nllb-200-uz-en-v1", "name": "Hugging Face: OvozifyLabs/nllb-200-uz-en-v1 (Maxsus)", "is_default": False},
             {"id": "openrouter/free", "name": "OpenRouter Free Router (Avtomatik Bepul AI)", "is_default": False},
             {"id": "google/gemini-2.0-flash:free", "name": "Gemini 2.0 Flash (AI Free)", "is_default": False},
             {"id": "meta-llama/llama-3.3-70b-instruct:free", "name": "Llama 3.3 70B (AI Free)", "is_default": False},
@@ -271,8 +272,14 @@ async def process_video_dub(req: DubRequest):
     load_dotenv(ENV_PATH, override=True)
 
     openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip() or req.openrouter_key
-    model_name = req.openrouter_model or "openrouter/free"
     engine_choice = req.engine or "google"
+    model_name = req.openrouter_model or "openrouter/free"
+
+    if engine_choice.startswith("hf:"):
+        model_name = engine_choice.split("hf:")[1]
+        engine_choice = "huggingface"
+    elif engine_choice == "huggingface":
+        model_name = req.openrouter_model or "OvozifyLabs/nllb-200-uz-en-v1"
 
     video_id = req.video_id.strip()
     voice = req.voice or "uz-UZ-SardorNeural"
@@ -385,6 +392,7 @@ async def process_video_dub(req: DubRequest):
             )
 
         ai_count = sum(1 for t in timeline if t.get("source") == "openrouter")
+        hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
         google_count = sum(1 for t in timeline if t.get("source") == "google")
 
         result = {
@@ -395,6 +403,7 @@ async def process_video_dub(req: DubRequest):
             "total_video_segments": len(all_subtitles),
             "count": len(timeline),
             "ai_count": ai_count,
+            "hf_count": hf_count,
             "google_count": google_count,
             "translation_engine": trans_res["engine"],
             "translation_model": trans_res["model"],

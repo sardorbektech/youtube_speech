@@ -35,3 +35,10 @@ def test_google_translate_batch():
     res = translator.translate_batch_google(texts)
     assert len(res) == 2
     assert any("salom" in t.lower() or "dunyo" in t.lower() for t in res)
+
+
+def test_huggingface_empty_and_graceful():
+    translator = UzbekTranslator()
+    res, err = translator.translate_with_huggingface([])
+    assert res == []
+    assert err is None

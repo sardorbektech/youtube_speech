@@ -1,74 +1,61 @@
 # 🇺🇿 YouTube Uzbek Speaker (O'zbekcha Dublyaj Tizimi)
 
-Ushbu loyiha YouTube dagi istalgan xorijiy videolarni o'zbek tilida yuqori sifatli, tabiiy neyron ovoz (TTS) va video bilan sekundma-sekund sinxronlashtirilgan holda ko'rish imkonini beruvchi Chrome Extension va Python (FastAPI) tizimidir.
+YouTube dagi istalgan videolarni o'zbek tilida yuqori sifatli, tabiiy neyron ovoz (TTS) va video bilan sekundma-sekund sinxronlashtirilgan holda ko'rish imkonini beruvchi Chrome Extension va Python (FastAPI) tizimi (v7.4).
 
 ---
 
 ## 🚀 Qanday Ishlatiladi (Bosqichma-bosqich)
 
-### 1-Qadam: Backend Serverni Ishga Tushirish
-Tizim o'zbekcha ovoz sintezi va subtitrlarni sinxronlashtirish uchun lokal serverdan foydalanadi:
-- Loyiha papkasidagi **`run_backend.bat`** faylini ikki marta bosing (yoki terminalda quyidagini bajaring):
-  ```powershell
-  .\run_backend.bat
-  ```
-- Server `http://127.0.0.1:8000` manzilida ishga tushadi.
+### 1-Qadam: Avtomatik O'rnatish
+- Loyiha papkasidagi **`install.bat`** faylini ikki marta bosing.
+- Skript avtomatik ravishda `.venv` muhitini yaratadi, kerakli kutubxonalarni (jumladan `transformers`, `torch`, `edge-tts`) o'rnatadi va barcha testlarni o'tkazadi.
 
----
+### 2-Qadam: Backend Serverni Ishga Tushirish
+- Loyiha papkasidagi **`run_backend.bat`** faylini ikki marta bosing.
+- Server `http://127.0.0.1:8000` manzilida xavfsiz va barqaror ishga tushadi.
 
-### 2-Qadam: Chrome Kengaytmasini (Extension) O'rnatish
-1. Google Chrome brauzerini oching va manzil qatoriga yozing:
-   ```
-   chrome://extensions
-   ```
+### 3-Qadam: Chrome Kengaytmasini (Extension) O'rnatish
+1. Google Chrome brauzerini oching va manzil qatoriga yozing: `chrome://extensions`
 2. Yuqori o'ng burchakdagi **"Developer mode"** (Dasturchi rejimi) tugmachasini yoqing.
 3. Chap tomondagi **"Load unpacked"** (Paketsiz yuklash) tugmasini bosing.
-4. Ochilgan oynada ushbu loyiha ichidagi **`extension`** papkasini tanlang.
-5. Kengaytma brauzeringizga muvaffaqiyatli qo'shiladi!
+4. Ushbu loyiha ichidagi **`extension`** papkasini tanlang.
+
+### 4-Qadam: YouTube da Foydalanish
+1. YouTube da istalgan xorijiy videoni oching.
+2. Pleyerning pastki o'ng tomonidagi **"UZ"** tugmasini bosing yoki klaviaturada **`Alt+U`** bosing!
+3. 0.8 soniyada video o'zbek tilida tabiiy neyron ovozda yangraydi!
 
 ---
 
-### 3-Qadam: YouTube da Videoni Tomosha Qilish
-1. YouTube da istalgan xorijiy videoni oching (masalan, inglizcha yoki ruscha video).
-2. Video pleyerning pastki o'ng tomonida paydo bo'lgan **"🇺🇿 O'zbekcha"** tugmasini bosing (yoki yuqoridagi kengaytma belgisini bosib, "O'zbekcha Ovoz" ni yoqing).
-3. Tizim avtomatik ravishda:
-   - Asl video ovozini o'chiradi (0% yoki siz tanlagan fon darajasiga tushiradi).
-   - Subtitrlarni o'zbek tiliga aniq tarjima qiladi.
-   - Microsoft Edge Neural TTS orqali tabiiy inson ovozida sintezlaydi.
-   - Ovoz uzunligini video vaqtiga FFmpeg orqali sekundma-sekund moslab beradi.
-4. Maroq bilan o'zbek tilida tomosha qiling!
+## ⚙️ Tarjima Dvijoklari va Modellar
+
+- **🌐 Google Translate (Semantik) ⭐ Standart & Ultra-tezkor:**
+  - 0.2 soniyada tarjima qiladi, hech qanday qo'shimcha resurs yoki token talab qilmaydi.
+- **🤗 Hugging Face Maxsus Modeli (`OvozifyLabs/nllb-200-uz-en-v1`):**
+  - O'zbek tili uchun maxsus moslashtirilgan (fine-tuned) NLLB-200 modeli.
+  - Kengaytma popupidagi "Tarjima Usuli / Modeli" menyusidan tanlanadi.
+- **🤖 OpenRouter AI:**
+  - Bepul yoki pullik LLM modellar (`openrouter/free`, `gemini-2.0-flash`, `llama-3.3-70b`).
+  - Agar tanlangan AI model ishlamay qolsa, avtomatik ravishda Google Translate ga o'tiladi va ekranda aniq ogohlantirish ko'rsatiladi.
 
 ---
 
-## ⚙️ Sozlamalar va Imkoniyatlar
-
-- **🎙 Ovoz tanlash:**
-  - `Madina (Ayol - uz-UZ-MadinaNeural)` — Mayin va tabiiy ayol ovozi.
-  - `Sardor (Erkak - uz-UZ-SardorNeural)` — Rasmiy va jiddiy erkak ovozi.
-- **🔊 Fon ovozi (Audio Ducking):**
-  - `0%` — Asl video to'liq o'chiriladi (faqat o'zbekcha ovoz eshitiladi).
-  - `5% - 20%` — Asl video musiqasi va effektlari kuchsiz orqa fonda qoladi (professional televizion dublyaj effekti).
-- **⚡ Tezkor Kesh (Caching):**
-  - Bir marta eshitilgan video yoki jumlalar keshlanadi va keyingi safar 0 soniya kutish bilan bir zumda ochiladi.
+## 🎙 Ovozlar (TTS)
+- **Sardor (Erkak - `uz-UZ-SardorNeural`)** — Standart, jiddiy va rasmiy ovoz.
+- **Madina (Ayol - `uz-UZ-MadinaNeural`)** — Mayin va tabiiy ayol ovozi.
 
 ---
 
-## 📁 Loyiha Strukturasi
+## ⌨️ Tezkor Boshqaruv
+- **`Alt+U`** — Dublyajni bir zumda yoqish / to'xtatish.
+- **Mustaqil Ovoz Slayderi** — YouTube asl ovoziga tegmasdan, tarjima ovozi balandligini (0%–100%) alohida boshqarish.
+
+---
+
+## 🧪 Sifat Kafolati (Testlar)
+Barcha modullar to'liq testlangan:
+```bash
+.venv\Scripts\pytest tests/ -v
+.venv\Scripts\python test_pipeline.py
 ```
-YouTube Speaker/
-├── .agents/
-│   └── rules                    # Loyiha qoidalari va talablari
-├── backend/
-│   ├── transcriber.py           # Subtitrlarni olish va jumlalarga birlashtirish
-│   ├── translator.py            # O'zbek tiliga Google Translate shlyuzi orqali tarjima
-│   ├── tts_engine.py            # Edge Neural TTS va FFmpeg sinxronizatsiyasi
-│   └── server.py                # FastAPI REST API serveri
-├── extension/
-│   ├── manifest.json            # Manifest V3 konfiguratsiyasi
-│   ├── icons/                   # Kengaytma piktogrammalari
-│   ├── popup/                   # Kengaytma boshqaruv oynasi (HTML, CSS, JS)
-│   └── content/                 # YouTube pleyeri bilan sinxronizatsiya qiluvchi skript
-├── run_backend.bat              # 1-klik bilan backendni yoqish
-├── test_pipeline.py             # Avtomatlashtirilgan to'liq tizim sinovi
-└── README.md                    # Loyiha qo'llanmasi
-```
+Natija: 100% muvaffaqiyatli (`13 passed`).

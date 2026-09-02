@@ -59,6 +59,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const savedModel = settings.openrouterModel || "google";
   const knownModels = [
     "google",
+    "hf:OvozifyLabs/nllb-200-uz-en-v1",
     "openrouter/free",
     "google/gemini-2.0-flash:free",
     "meta-llama/llama-3.3-70b-instruct:free",
@@ -89,10 +90,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   function getEffectiveEngine() {
-    return modelSelect.value === "google" ? "google" : "openrouter";
+    if (modelSelect.value.startsWith("hf:")) return "huggingface";
+    if (modelSelect.value === "google") return "google";
+    return "openrouter";
   }
 
   function getEffectiveModel() {
+    if (modelSelect.value.startsWith("hf:")) {
+      return modelSelect.value.substring(3);
+    }
     if (modelSelect.value === "custom") {
       return customModelInput.value.trim() || "openrouter/free";
     }
@@ -103,7 +109,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     const effEngine = engine || getEffectiveEngine();
     const effModel = model || getEffectiveModel();
 
-    if (effEngine === "openrouter") {
+    if (effEngine === "huggingface") {
+      sourceBadge.className = "source-badge ai";
+      const shortName = effModel.includes('/') ? effModel.split('/')[1] : effModel;
+      sourceName.textContent = `🤗 HF (${shortName})`;
+      sourceBadge.title = `Hugging Face modeli: ${effModel}`;
+    } else if (effEngine === "openrouter") {
       sourceBadge.className = "source-badge ai";
       sourceName.textContent = `🤖 AI (${effModel})`;
       sourceBadge.title = "Matn OpenRouter AI orqali mazmuniy tarjima qilinadi";
