@@ -287,8 +287,74 @@ function hideSubtitleDisplay() {
   if (floatingBox) floatingBox.classList.remove("visible");
 }
 
+let aiWatcherInterval = null;
+
+function stopAiUpgradeWatcher() {
+  if (aiWatcherInterval) {
+    clearInterval(aiWatcherInterval);
+    aiWatcherInterval = null;
+  }
+}
+
+function startAiUpgradeWatcher(videoId, voice) {
+  stopAiUpgradeWatcher();
+  let attempts = 0;
+  aiWatcherInterval = setInterval(async () => {
+    attempts++;
+    if (attempts > 60 || currentVideoId !== videoId || !isDubEnabled) {
+      stopAiUpgradeWatcher();
+      return;
+    }
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/dub/upgrades?video_id=${videoId}&voice=${voice}`);
+      if (!res.ok) return;
+      const upData = await res.json();
+      if (upData.has_upgrade && upData.timeline && upData.timeline.length > 0) {
+        stopAiUpgradeWatcher();
+        applyAiUpgrade(upData);
+      }
+    } catch (e) {}
+  }, 2000);
+}
+
+function applyAiUpgrade(upData) {
+  if (!upData.timeline || upData.timeline.length === 0) return;
+
+  let upgradedCount = 0;
+  const currentPlayIndex = activeSegmentIndex;
+
+  for (const upSeg of upData.timeline) {
+    const matchIdx = timeline.findIndex(s => Math.abs(s.start - upSeg.start) < 0.35);
+    if (matchIdx !== -1) {
+      if (matchIdx > currentPlayIndex) {
+        timeline[matchIdx].uzbek_text = upSeg.uzbek_text;
+        timeline[matchIdx].audio_url = upSeg.audio_url;
+        timeline[matchIdx].source = upSeg.source;
+        timeline[matchIdx].model = upSeg.model;
+
+        if (audioPool.has(matchIdx)) {
+          const oldAudio = audioPool.get(matchIdx);
+          try { oldAudio.pause(); } catch(e) {}
+          audioPool.delete(matchIdx);
+        }
+        upgradedCount++;
+      }
+    }
+  }
+
+  if (upgradedCount > 0) {
+    lastTranslationEngine = upData.engine;
+    lastTranslationModel = upData.model;
+    const shortName = upData.model.includes('/') ? upData.model.split('/')[1] : upData.model;
+    const badgeName = upData.engine === "huggingface" ? `🤗 HF: ${shortName}` : `🤖 AI: ${shortName}`;
+    showTemporaryNotice(`✨ Dublyaj yuqori sifatli AI ga o'tdi! [${badgeName}]`, 3500);
+    logDiagnostic("INFO", `Timeline AI ga muvaffaqiyatli almashtirildi: ${upgradedCount} ta gap`);
+  }
+}
+
 // Xavfsiz audio to'xtatish (audio.src = "" QILMAYMIZ, chunki bu WinError 10054 chiqaradi!)
 function resetAudioState() {
+  stopAiUpgradeWatcher();
   if (currentAudio) {
     try {
       currentAudio.pause();
@@ -336,7 +402,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
         video_id: videoId,
         voice: currentVoice,
         current_time: startTime,
-        window_seconds: 360,
+        window_seconds: 90,
         engine: currentEngine,
         openrouter_model: userOpenRouterModel || undefined
       })
@@ -351,7 +417,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
     const data = await res.json();
     if (data.success && data.timeline && data.timeline.length > 0) {
       windowStart = data.window_start || startTime;
-      windowEnd = data.window_end || (startTime + 360);
+      windowEnd = data.window_end || (startTime + 90);
 
       lastTranslationEngine = data.translation_engine || "google_semantic";
       lastTranslationModel = data.translation_model || "Google Translate";
@@ -370,9 +436,13 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       } else {
         timeline = data.timeline;
 
-        if (lastWarnings.length > 0) {
+        if (data.ai_upgrade_pending) {
+          startAiUpgradeWatcher(videoId, currentVoice);
+          showTemporaryNotice("⚡ Ovoz 0.8s da boshlandi (Fonda AI yuklanmoqda...)", 2500);
+        } else if (lastWarnings.length > 0) {
           showTemporaryNotice(`⚠️ ${lastWarnings[0]}`, 4500);
         } else {
+          stopAiUpgradeWatcher();
           const badge = lastAiCount > 0 ? `[🤖 AI: ${lastTranslationModel}]` : "[🌐 Google Translate]";
           showTemporaryNotice(`✅ O'zbekcha ovoz tayyor! ${badge}`, 2000);
         }
