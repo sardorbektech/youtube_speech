@@ -589,9 +589,26 @@ function getOrCreateAudio(index) {
   return audio;
 }
 
+function pruneAudioPool(currentIndex) {
+  if (audioPool.size > 25) {
+    for (const [idx, aud] of audioPool.entries()) {
+      // Joriy segmentdan 10 tadan ortiq orqada qolgan yoki 30 tadan ortiq oldindagi audio obyektlarini xotiradan tozalash
+      if (idx < currentIndex - 10 || idx > currentIndex + 30) {
+        try {
+          aud.pause();
+          aud.src = "";
+          aud.load();
+        } catch (e) {}
+        audioPool.delete(idx);
+      }
+    }
+  }
+}
+
 function preloadUpcoming(index) {
   getOrCreateAudio(index + 1);
   getOrCreateAudio(index + 2);
+  pruneAudioPool(index);
 }
 
 function checkFastSync() {

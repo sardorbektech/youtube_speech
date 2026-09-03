@@ -42,3 +42,16 @@ def test_huggingface_empty_and_graceful():
     res, err = translator.translate_with_huggingface([])
     assert res == []
     assert err is None
+
+
+def test_multilingual_translation_to_uzbek():
+    translator = UzbekTranslator()
+    # Ruscha va Turkcha gaplar o'zbek tiliga to'g'ri tarjima qilinishini tekshirish
+    ru_text = "Привет, как дела?"
+    uz_ru = translator.translate_single_semantic(ru_text, source_lang="ru")
+    assert uz_ru and uz_ru.lower() != ru_text.lower()
+
+    tr_text = "Bugun hava cok guzel."
+    uz_tr = translator.translate_single_semantic(tr_text, source_lang="tr")
+    assert uz_tr and uz_tr.lower() != tr_text.lower()
+

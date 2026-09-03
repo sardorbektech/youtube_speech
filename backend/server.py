@@ -13,6 +13,7 @@ import json
 import asyncio
 import hashlib
 import time
+from contextlib import asynccontextmanager
 from typing import Optional, List, Dict, Set
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -51,57 +52,23 @@ from .tts_engine import tts_engine, AUDIO_CACHE_DIR, VOICES
 ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
 load_dotenv(ENV_PATH, override=True)
 
-app = FastAPI(
-    title="YouTube Uzbek Speaker API",
-    description="YouTube videolarini o'zbekcha dublyaj qilish uchun barqaror va xavfsiz API",
-    version="7.3.0"
-)
-
-# Ruxsat etilgan xavfsiz manbalar (Origin tekshiruvi)
-ALLOWED_ORIGIN_PREFIXES = (
-    "chrome-extension://",
-    "https://www.youtube.com",
-    "http://127.0.0.1",
-    "http://localhost"
-)
-
-
-@app.middleware("http")
-async def security_origin_middleware(request: Request, call_next):
-    """Zararli saytlar orqali localhost CSRF / DNS rebinding hujumlaridan himoya."""
-    origin = request.headers.get("origin")
-    if origin:
-        is_allowed = any(origin.startswith(prefix) for prefix in ALLOWED_ORIGIN_PREFIXES)
-        if not is_allowed:
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "Ruxsat berilmagan manba (Untrusted Origin)."}
-            )
-
-    response = await call_next(request)
-    if origin:
-        response.headers["Access-Control-Allow-Origin"] = origin
-        response.headers["Access-Control-Allow-Credentials"] = "true"
-        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-        response.headers["Access-Control-Allow-Headers"] = "*"
-    return response
-
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-VIDEO_CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cache", "videos"))
-os.makedirs(VIDEO_CACHE_DIR, exist_ok=True)
 os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
 
 ACTIVE_JOBS: Set[str] = set()
 IN_FLIGHT_DUB_REQUESTS: Dict[str, asyncio.Future] = {}
 AUDIO_TEXT_MAP: Dict[str, Dict] = {}
+
+
+def record_audio_text(filename: str, text: str, voice: str, duration: float):
+    """Xotira to'lib ketishini oldini oluvchi xavfsiz audio matn xaritasi."""
+    if len(AUDIO_TEXT_MAP) > 3000:
+        for k in list(AUDIO_TEXT_MAP.keys())[:1000]:
+            AUDIO_TEXT_MAP.pop(k, None)
+    AUDIO_TEXT_MAP[filename] = {
+        "text": text,
+        "voice": voice,
+        "duration": duration
+    }
 
 
 def cleanup_cache_lru(max_size_gb: float = 1.5, max_age_days: int = 14):
@@ -141,8 +108,8 @@ def cleanup_cache_lru(max_size_gb: float = 1.5, max_age_days: int = 14):
 
         # Agar hajm belgilangan limitdan (1.5 GB) oshib ketsa, eng eski fayllarni tozalash
         if total_size > max_bytes:
-            files.sort(key=lambda x: x[0])  # Eng eski atime bo'yicha saralash
-            target_size = max_bytes * 0.7  # 70% gacha bo'shatish
+            files.sort(key=lambda x: x[0])
+            target_size = max_bytes * 0.7
             for atime, fsize, fpath in files:
                 try:
                     os.remove(fpath)
@@ -155,8 +122,8 @@ def cleanup_cache_lru(max_size_gb: float = 1.5, max_age_days: int = 14):
         print(f"[LRU Cache Cleaner] Ogohlantirish: {e}")
 
 
-@app.on_event("startup")
-async def on_startup():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     loop = asyncio.get_running_loop()
     orig_handler = loop.get_exception_handler()
 
@@ -170,9 +137,54 @@ async def on_startup():
             l.default_exception_handler(context)
 
     loop.set_exception_handler(custom_handler)
-
-    # Server ishga tushganda keshni tekshirish va tozalash
     asyncio.create_task(asyncio.to_thread(cleanup_cache_lru))
+    yield
+
+
+app = FastAPI(
+    title="YouTube Uzbek Speaker API",
+    description="YouTube videolarini o'zbekcha dublyaj qilish uchun barqaror va xavfsiz API",
+    version="8.1.0",
+    lifespan=lifespan
+)
+
+# Ruxsat etilgan xavfsiz manbalar (Origin tekshiruvi)
+ALLOWED_ORIGIN_PREFIXES = (
+    "chrome-extension://",
+    "https://www.youtube.com",
+    "http://127.0.0.1",
+    "http://localhost"
+)
+
+
+@app.middleware("http")
+async def security_origin_middleware(request: Request, call_next):
+    """Zararli saytlar orqali localhost CSRF / DNS rebinding hujumlaridan himoya."""
+    origin = request.headers.get("origin")
+    if origin:
+        is_allowed = any(origin.startswith(prefix) for prefix in ALLOWED_ORIGIN_PREFIXES)
+        if not is_allowed:
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Ruxsat berilmagan manba (Untrusted Origin)."}
+            )
+
+    response = await call_next(request)
+    if origin:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "*"
+    return response
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 class DubRequest(BaseModel):
@@ -335,11 +347,7 @@ async def background_continuous_ai_worker(
                 filename = f"{content_hash}.mp3"
                 audio_url = f"/api/audio/{filename}"
 
-                AUDIO_TEXT_MAP[filename] = {
-                    "text": uz_text,
-                    "voice": voice,
-                    "duration": seg["duration"]
-                }
+                record_audio_text(filename, uz_text, voice, seg["duration"])
 
                 upgraded_batch.append({
                     "start": seg["start"],
@@ -520,11 +528,16 @@ async def process_video_dub(req: DubRequest):
                 future.set_result(result)
             return result
 
+        # Manba tilini aniqlash (har qanday til: ingliz, rus, turk, nemis, ispan, arab va b.)
+        effective_source_lang = req.source_lang or "auto"
+        if all_subtitles and all_subtitles[0].get("source_lang") and all_subtitles[0]["source_lang"] != "auto":
+            effective_source_lang = all_subtitles[0]["source_lang"]
+
         # 4. 1-BOSQICH (INSTANT FAST-PATH):
         # AI hali tayyor bo'lmagan yangi qismlar uchun Google Translate (0.2s) orqali darhol boshlaymiz!
         trans_res = translator.translate_segments(
             window_segments,
-            source_lang=req.source_lang or "auto",
+            source_lang=effective_source_lang,
             engine="google",
             openrouter_key=openrouter_key,
             model_name="Google Translate"
@@ -546,11 +559,7 @@ async def process_video_dub(req: DubRequest):
             filename = f"{content_hash}.mp3"
             audio_url = f"/api/audio/{filename}"
 
-            AUDIO_TEXT_MAP[filename] = {
-                "text": uz_text,
-                "voice": voice,
-                "duration": seg["duration"]
-            }
+            record_audio_text(filename, uz_text, voice, seg["duration"])
 
             timeline.append({
                 "index": i,
@@ -564,26 +573,23 @@ async def process_video_dub(req: DubRequest):
                 "audio_url": audio_url
             })
 
-        # Dastlabki 2 ta audio bo'lakni tezkor sintezlash (0.25s)
-        tts_sync_count = min(2, len(timeline))
-        sync_tasks = [
-            tts_engine.generate_speech_async(
-                text=timeline[j]["uzbek_text"],
+        # Dastlabki 1-ta audio bo'lakni tezkor sintezlash (0.2s) - foydalanuvchiga ovoz bir zumda yangrashi uchun!
+        # 2-gap va qolgan barcha gaplar fonda foydalanuvchi 1-gapni eshitayotganda sintezlanadi!
+        if timeline and timeline[0].get("uzbek_text"):
+            await tts_engine.generate_speech_async(
+                text=timeline[0]["uzbek_text"],
                 voice=voice,
-                target_duration=timeline[j]["duration"]
+                target_duration=timeline[0]["duration"]
             )
-            for j in range(tts_sync_count)
-        ]
-        await asyncio.gather(*sync_tasks, return_exceptions=True)
 
-        # Qolgan Google gaplarning audiosini fonda tayyorlab qo'yish
-        if len(timeline) > tts_sync_count:
+        # Qolgan barcha gaplarning audiosini fonda sintezlab borish
+        if len(timeline) > 1:
             asyncio.create_task(
                 background_synthesize_remaining(
                     video_id=video_id,
                     timeline_segments=timeline,
                     voice=voice,
-                    start_index=tts_sync_count
+                    start_index=1
                 )
             )
 
@@ -598,7 +604,7 @@ async def process_video_dub(req: DubRequest):
                     target_engine=engine_choice,
                     target_model=model_name,
                     openrouter_key=openrouter_key,
-                    source_lang=req.source_lang or "auto"
+                    source_lang=effective_source_lang
                 )
             )
 

@@ -138,14 +138,17 @@ class UzbekTTSEngine:
                     pass
                 final_dur = get_audio_duration(final_path)
             else:
-                for _ in range(5):
-                    try:
-                        if os.path.exists(final_path):
-                            os.remove(final_path)
-                        shutil.move(temp_path, final_path)
-                        break
-                    except Exception:
-                        await asyncio.sleep(0.05)
+                try:
+                    os.replace(temp_path, final_path)
+                except Exception:
+                    for _ in range(5):
+                        try:
+                            if os.path.exists(final_path):
+                                os.remove(final_path)
+                            shutil.move(temp_path, final_path)
+                            break
+                        except Exception:
+                            await asyncio.sleep(0.02)
                 final_dur = raw_duration
 
             result = {

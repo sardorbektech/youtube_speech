@@ -158,7 +158,10 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
 
 
 def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]:
-    """Video ID bo'yicha subtitrlarni oladi va diskda keshlaydi."""
+    """
+    Video ID bo'yicha dunyoning istalgan tilidagi (ingliz, rus, turk, nemis, ispan, arab va barcha)
+    subtitrlarini oladi, manba tilini aniqlaydi va diskda keshlaydi.
+    """
     cache_file = os.path.join(TRANSCRIPT_CACHE_DIR, f"{video_id}.json")
     if os.path.exists(cache_file):
         try:
@@ -168,19 +171,25 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
             pass
 
     raw_snippets = []
+    detected_lang = "auto"
+
+    # 1. YouTubeTranscriptApi orqali har qanday tildagi subtitrni topish
     try:
         ytt = YouTubeTranscriptApi()
         transcript_list = ytt.list(video_id)
 
         transcript = None
+        priority_langs = [preferred_lang, 'en', 'ru', 'tr', 'es', 'de', 'fr', 'ar', 'zh', 'ja', 'ko', 'hi', 'it', 'pt', 'uz', 'id']
         try:
-            transcript = transcript_list.find_transcript([preferred_lang, 'en', 'ru'])
+            transcript = transcript_list.find_transcript(priority_langs)
         except Exception:
+            # Agar ustuvor tillar bo'lmasa, mavjud birinchi subtitrni (hatto avto-generatsiya bo'lsa ham) olamiz
             for t in transcript_list:
                 transcript = t
                 break
 
         if transcript:
+            detected_lang = getattr(transcript, "language_code", "auto") or "auto"
             fetched = transcript.fetch()
             for item in fetched:
                 raw_snippets.append({
@@ -191,17 +200,31 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
     except Exception as e:
         print(f"[Transcriber] YouTubeTranscriptApi: {e}")
 
+    # 2. Fallback: yt-dlp orqali dunyodagi barcha tillardagi subtitrlarni qidirish
     if not raw_snippets:
         with tempfile.TemporaryDirectory() as tmpdir:
             output_tmpl = os.path.join(tmpdir, "sub")
             url = f"https://www.youtube.com/watch?v={video_id}"
-            cmd = ["yt-dlp", "--skip-download", "--write-subs", "--write-auto-subs", "--sub-lang", "en,ru", "--sub-format", "vtt", "-o", output_tmpl, url]
+            cmd = [
+                "yt-dlp",
+                "--skip-download",
+                "--write-subs",
+                "--write-auto-subs",
+                "--sub-lang", "all,-live_chat",
+                "--sub-format", "vtt",
+                "-o", output_tmpl,
+                url
+            ]
             subprocess.run(cmd, capture_output=True, text=True)
             vtt_file = None
             for f in os.listdir(tmpdir):
                 if f.endswith(".vtt"):
                     vtt_file = os.path.join(tmpdir, f)
+                    parts = f.split(".")
+                    if len(parts) >= 3 and len(parts[-2]) <= 5:
+                        detected_lang = parts[-2]
                     break
+
             if vtt_file and os.path.exists(vtt_file):
                 time_pattern = re.compile(r'(\d{2}):(\d{2}):(\d{2}\.\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}\.\d{3})')
                 with open(vtt_file, "r", encoding="utf-8", errors="ignore") as vf:
@@ -224,6 +247,10 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
                         i += 1
 
     segments = clean_and_semantic_group(raw_snippets)
+
+    # Har bir segmentga aniqlangan manba tilini biriktiramiz
+    for s in segments:
+        s["source_lang"] = detected_lang
 
     if segments:
         try:
