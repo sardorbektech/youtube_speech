@@ -65,8 +65,14 @@ chrome.storage.local.get({
 });
 
 function getVideoIdFromUrl() {
-  const urlParams = new URLSearchParams(window.location.search);
-  return urlParams.get("v");
+  const url = window.location.href;
+  const vMatch = url.match(/[?&]v=([^&#]+)/);
+  if (vMatch) return vMatch[1];
+  const shortsMatch = url.match(/\/shorts\/([^/?&#]+)/);
+  if (shortsMatch) return shortsMatch[1];
+  const embedMatch = url.match(/\/embed\/([^/?&#]+)/);
+  if (embedMatch) return embedMatch[1];
+  return null;
 }
 
 function init() {
@@ -118,16 +124,19 @@ function init() {
   }
 }
 
-// Yangi videoga o'tish boshlanganda (eski jarayonlarni bir zumda to'xtatish)
+// Yangi videoga o'tish boshlanganda (faqat video ID o'zgargandagina to'xtatish)
 function onNavigateStart() {
-  if (activeFetchController) {
-    try { activeFetchController.abort(); } catch (e) {}
-    activeFetchController = null;
+  const activeId = getVideoIdFromUrl();
+  if (activeId && activeId !== currentVideoId) {
+    if (activeFetchController) {
+      try { activeFetchController.abort(); } catch (e) {}
+      activeFetchController = null;
+    }
+    windowRequestId++;
+    isLoadingWindow = false;
+    resetAudioState();
+    hideSubtitleDisplay();
   }
-  windowRequestId++;
-  isLoadingWindow = false;
-  resetAudioState();
-  hideSubtitleDisplay();
 }
 
 function onNavigateFinish() {
@@ -138,6 +147,13 @@ function onNavigateFinish() {
 }
 
 function handleVideoChange(newVideoId) {
+  if (!newVideoId) return;
+
+  // Bir xil video uchun qayta-qayta kelgan hodisalarni filtrlash (so'rovni behuda uzmaslik uchun)
+  if (newVideoId === currentVideoId && (isLoadingWindow || timeline.length > 0)) {
+    return;
+  }
+
   if (activeFetchController) {
     try { activeFetchController.abort(); } catch (e) {}
     activeFetchController = null;
@@ -434,7 +450,9 @@ function startAiUpgradeWatcher(videoId, voice) {
     try {
       const res = await fetch(`${BACKEND_URL}/api/dub/upgrades?video_id=${videoId}&voice=${voice}&target_lang=${encodeURIComponent(currentTargetLang || "uz")}`);
       if (!res.ok) return;
+      if (currentVideoId !== videoId || !isDubEnabled) return;
       const upData = await res.json();
+      if (currentVideoId !== videoId || !isDubEnabled) return;
       if (upData.has_upgrade && upData.timeline && upData.timeline.length > 0) {
         applyAiUpgrade(upData);
 
@@ -612,7 +630,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
 
   if (!isAppend) {
     if (activeFetchController) {
-      activeFetchController.abort();
+      try { activeFetchController.abort(); } catch (e) {}
     }
     activeFetchController = new AbortController();
 
@@ -641,14 +659,16 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       })
     });
 
-    if (reqId !== windowRequestId) return;
+    if (reqId !== windowRequestId || videoId !== currentVideoId) return;
 
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
 
     const data = await res.json();
-    if (data.success && data.timeline && data.timeline.length > 0) {
+    if (reqId !== windowRequestId || videoId !== currentVideoId) return;
+
+    if (data && data.success && data.timeline && data.timeline.length > 0) {
       windowStart = data.window_start || startTime;
       windowEnd = data.window_end || (startTime + 90);
 
@@ -659,6 +679,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       lastWarnings = data.warnings || [];
 
       if (isAppend) {
+        if (videoId !== currentVideoId) return;
         for (const seg of data.timeline) {
           const matchIdx = timeline.findIndex(s => Math.abs(s.start - seg.start) < 0.55);
           if (matchIdx === -1) {
@@ -674,6 +695,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
           startAiUpgradeWatcher(videoId, currentVoice);
         }
       } else {
+        if (videoId !== currentVideoId) return;
         timeline = deduplicateTimeline(data.timeline);
 
         if (data.ai_upgrade_pending) {
@@ -686,6 +708,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
           isAiUpgradePending = false;
           stopAiUpgradeWatcher();
           const badge = lastAiCount > 0 ? `[🤖 AI: ${lastTranslationModel}]` : "[🌐 Google Translate]";
+          const langLabels = { uz: "O'zbekcha", ru: "Ruscha", en: "Inglizcha" };
           const lLabel = langLabels[currentTargetLang] || "O'zbekcha";
           showTemporaryNotice(`✅ ${lLabel} ovoz tayyor! ${badge}`, 2000);
         }
@@ -695,17 +718,17 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       const engLabel = lastAiCount > 0 ? `🤖 AI (${lastAiCount})` : `🌐 Google (${lastGoogleCount})`;
       statusMessage = `Faol (${timeline.length} ta gap • ${engLabel})`;
     } else {
-      if (!isAppend) {
-        statusMessage = data.error || "Dublyaj yaratib bo'lmadi";
+      if (!isAppend && videoId === currentVideoId) {
+        statusMessage = (data && data.error) ? data.error : "Dublyaj yaratib bo'lmadi";
         showTemporaryNotice(`⚠️ ${statusMessage}`, 4000);
         disableDubbing();
       }
     }
   } catch (err) {
-    if (err.name === "AbortError") {
-      return; // Yangi videoga o'tishda bekor qilingan so'rov
+    if (err.name === "AbortError" || videoId !== currentVideoId || reqId !== windowRequestId) {
+      return; // Yangi videoga o'tishda bekor qilingan so'rov yoki eskirgan video javobi
     }
-    if (reqId === windowRequestId && !isAppend) {
+    if (reqId === windowRequestId && !isAppend && videoId === currentVideoId) {
       statusMessage = "Serverga ulanmadi";
       showTemporaryNotice("⚠️ Serverga ulanmadi! run_backend.bat ni yoqing.", 3500);
       disableDubbing();
@@ -931,6 +954,7 @@ function playSegment(index, seekOffset = 0) {
   const seg = timeline[index];
   if (!seg) return;
 
+  const thisVideoId = currentVideoId;
   activeSegmentIndex = index;
   pendingHandoffIndex = -1;
 
@@ -951,7 +975,7 @@ function playSegment(index, seekOffset = 0) {
 
   audio.onended = () => {
     audio._hasEnded = true;
-    if (activeAudioId !== thisAudioId) return;
+    if (activeAudioId !== thisAudioId || currentVideoId !== thisVideoId) return;
     if (pendingHandoffIndex !== -1 && pendingHandoffIndex > index) {
       const nextIdx = pendingHandoffIndex;
       pendingHandoffIndex = -1;
@@ -963,8 +987,8 @@ function playSegment(index, seekOffset = 0) {
   currentAudio = audio;
 
   const doPlay = () => {
-    // Agar shu orada boshqa segment boshlangan bo'lsa yoki audio o'chirilgan bo'lsa, ASLO chalmaymiz!
-    if (activeAudioId !== thisAudioId || !isDubEnabled || (videoElement && videoElement.paused)) {
+    // Agar shu orada boshqa segment boshlangan bo'lsa, audio o'chirilgan bo'lsa yoki boshqa videoga o'tilgan bo'lsa, ASLO chalmaymiz!
+    if (activeAudioId !== thisAudioId || currentVideoId !== thisVideoId || !isDubEnabled || (videoElement && videoElement.paused)) {
       return;
     }
     const baseVideoRate = videoElement ? videoElement.playbackRate : 1.0;

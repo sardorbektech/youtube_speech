@@ -55,7 +55,6 @@ load_dotenv(ENV_PATH, override=True)
 os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
 
 ACTIVE_JOBS: Set[str] = set()
-IN_FLIGHT_DUB_REQUESTS: Dict[str, asyncio.Future] = {}
 AUDIO_TEXT_MAP: Dict[str, Dict] = {}
 CURRENT_ACTIVE_VIDEO_ID: Optional[str] = None
 
@@ -153,6 +152,9 @@ app = FastAPI(
 ALLOWED_ORIGIN_PREFIXES = (
     "chrome-extension://",
     "https://www.youtube.com",
+    "https://youtube.com",
+    "https://m.youtube.com",
+    "https://music.youtube.com",
     "http://127.0.0.1",
     "http://localhost"
 )
@@ -162,12 +164,25 @@ ALLOWED_ORIGIN_PREFIXES = (
 async def security_origin_middleware(request: Request, call_next):
     """Zararli saytlar orqali localhost CSRF / DNS rebinding hujumlaridan himoya."""
     origin = request.headers.get("origin")
+
+    # Chrome Private Network Access (PNA) va CORS preflight OPTIONS so'rovlarini to'liq qo'llab-quvvatlash
+    if request.method == "OPTIONS":
+        res = JSONResponse(content={"ok": True})
+        if origin:
+            res.headers["Access-Control-Allow-Origin"] = origin
+            res.headers["Access-Control-Allow-Credentials"] = "true"
+            res.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS, PUT, DELETE"
+            res.headers["Access-Control-Allow-Headers"] = "*"
+            res.headers["Access-Control-Allow-Private-Network"] = "true"
+        return res
+
     if origin:
         is_allowed = any(origin.startswith(prefix) for prefix in ALLOWED_ORIGIN_PREFIXES)
         if not is_allowed:
+            print(f"[Security] Bloklangan origin: {origin}")
             return JSONResponse(
                 status_code=403,
-                content={"detail": "Ruxsat berilmagan manba (Untrusted Origin)."}
+                content={"detail": f"Ruxsat berilmagan manba: {origin}"}
             )
 
     response = await call_next(request)
@@ -176,6 +191,7 @@ async def security_origin_middleware(request: Request, call_next):
         response.headers["Access-Control-Allow-Credentials"] = "true"
         response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
         response.headers["Access-Control-Allow-Headers"] = "*"
+        response.headers["Access-Control-Allow-Private-Network"] = "true"
     return response
 
 
@@ -484,174 +500,42 @@ async def process_video_dub(req: DubRequest):
     # Tezkor (0.3s) boshlash uchun dastlabki oyna 45-60 sekund (8-15 ta gap) bo'ladi
     w_secs = max(35.0, min(90.0, float(req.window_seconds or 45.0)))
 
-    req_key = f"{video_id}_{voice}_{c_time}_{w_secs}_{engine_choice}_{model_name}_{target_lang}"
-    if req_key in IN_FLIGHT_DUB_REQUESTS:
-        try:
-            return await IN_FLIGHT_DUB_REQUESTS[req_key]
-        except Exception:
-            pass
-
-    loop = asyncio.get_running_loop()
-    future = loop.create_future()
-    IN_FLIGHT_DUB_REQUESTS[req_key] = future
-
-    try:
-        # 1. Subtitrlarni olish (Universal til qo'llab-quvvatlovi)
-        all_subtitles = await asyncio.to_thread(get_video_subtitles, video_id, "en")
-        if not all_subtitles:
-            res_fail = {
-                "success": False,
-                "error": "Ushbu videoda subtitrlar topilmadi. Videoda subtitr mavjudligini tekshiring.",
-                "video_id": video_id,
-                "timeline": []
-            }
-            if not future.done():
-                future.set_result(res_fail)
-            return res_fail
+    # 1. Subtitrlarni olish (Universal til qo'llab-quvvatlovi)
+    all_subtitles = await asyncio.to_thread(get_video_subtitles, video_id, "en")
+    if not all_subtitles:
+        return {
+            "success": False,
+            "error": "Ushbu videoda subtitrlar topilmadi. Videoda subtitr mavjudligini tekshiring.",
+            "video_id": video_id,
+            "timeline": []
+        }
 
         # 2. Oynadagi qismlarni ajratish
-        window_end = c_time + w_secs
-        window_segments = [
-            s for s in all_subtitles
-            if s["end"] >= c_time and s["start"] <= window_end
+    window_end = c_time + w_secs
+    window_segments = [
+        s for s in all_subtitles
+        if s["end"] >= c_time and s["start"] <= window_end
+    ]
+
+    # 3. TEKSHIRUV: Ushbu oyna uchun AI segmentlari allaqachon tayyormi?
+    needs_ai_upgrade = engine_choice in ["openrouter", "huggingface"]
+    upgrade_key = f"{video_id}_{voice}_{target_lang}"
+    existing_ai_data = AI_UPGRADES.get(upgrade_key) or AI_UPGRADES.get(f"{video_id}_{voice}")
+
+    ready_ai_segments = []
+    if needs_ai_upgrade and existing_ai_data:
+        ready_ai_timeline = existing_ai_data.get("timeline", [])
+        ready_ai_segments = [
+            s for s in ready_ai_timeline
+            if s["end"] >= c_time and s["start"] <= window_end and s.get("source") in ["openrouter", "huggingface"]
         ]
 
-        # 3. TEKSHIRUV: Ushbu oyna uchun AI segmentlari allaqachon tayyormi?
-        needs_ai_upgrade = engine_choice in ["openrouter", "huggingface"]
-        upgrade_key = f"{video_id}_{voice}_{target_lang}"
-        existing_ai_data = AI_UPGRADES.get(upgrade_key) or AI_UPGRADES.get(f"{video_id}_{voice}")
-
-        ready_ai_segments = []
-        if needs_ai_upgrade and existing_ai_data:
-            ready_ai_timeline = existing_ai_data.get("timeline", [])
-            ready_ai_segments = [
-                s for s in ready_ai_timeline
-                if s["end"] >= c_time and s["start"] <= window_end and s.get("source") in ["openrouter", "huggingface"]
-            ]
-
-        # Agar bu oynadagi barcha gaplar allaqachon AI da tayyor bo'lsa:
-        # TO'G'RIDAN-TO'G'RI 100% AI TIMELINE QAYTARAMIZ!
-        if needs_ai_upgrade and len(ready_ai_segments) == len(window_segments) and len(window_segments) > 0:
-            timeline = ready_ai_segments
-            ai_count = len(timeline)
-            hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
-
-            result = {
-                "success": True,
-                "video_id": video_id,
-                "window_start": c_time,
-                "window_end": window_end,
-                "total_video_segments": len(all_subtitles),
-                "count": len(timeline),
-                "ai_count": ai_count,
-                "hf_count": hf_count,
-                "google_count": 0,
-                "translation_engine": engine_choice,
-                "translation_model": model_name,
-                "target_lang": target_lang,
-                "tts_model": voice,
-                "ai_upgrade_pending": False,
-                "target_engine": engine_choice,
-                "target_model": model_name,
-                "warnings": [],
-                "timeline": timeline
-            }
-            if not future.done():
-                future.set_result(result)
-            return result
-
-        # Manba tilini aniqlash (har qanday til: ingliz, rus, turk, nemis, ispan, arab va b.)
-        effective_source_lang = req.source_lang or "auto"
-        if all_subtitles and all_subtitles[0].get("source_lang") and all_subtitles[0]["source_lang"] != "auto":
-            effective_source_lang = all_subtitles[0]["source_lang"]
-
-        # 4. 1-BOSQICH (INSTANT FAST-PATH):
-        # AI hali tayyor bo'lmagan yangi qismlar uchun Google Translate (0.2s) orqali darhol boshlaymiz!
-        trans_res = translator.translate_segments(
-            window_segments,
-            source_lang=effective_source_lang,
-            engine="google",
-            openrouter_key=openrouter_key,
-            model_name="Google Translate",
-            target_lang=target_lang
-        )
-
-        warnings = []
-        if trans_res.get("warning"):
-            warnings.append(trans_res["warning"])
-
-        timeline = []
-        translated_segs = trans_res["segments"]
-
-        for i, seg in enumerate(translated_segs):
-            # Agar ushbu gap AI_UPGRADES da allaqachon tayyor bo'lsa, uni AI da qoldiramiz (aslo Google ga qaytarmaymiz!)
-            match_ai = next((ai_s for ai_s in ready_ai_segments if abs(ai_s["start"] - seg["start"]) < 0.55), None)
-            if match_ai:
-                timeline.append(match_ai)
-                continue
-
-            uz_text = seg.get("uzbek_text", "")
-            source_engine = seg.get("source", "google")
-            used_model = seg.get("model", "Google Translate")
-            uz_max_window = seg.get("max_window", seg.get("duration", 3.0))
-
-            filename = tts_engine.get_audio_filename(uz_text, voice, uz_max_window)
-            audio_url = f"/api/audio/{filename}"
-
-            record_audio_text(filename, uz_text, voice, uz_max_window)
-
-            timeline.append({
-                "index": i,
-                "start": seg["start"],
-                "end": seg["end"],
-                "duration": seg["duration"],
-                "pause_after": seg.get("pause_after", 0.0),
-                "max_window": uz_max_window,
-                "original_text": seg["original_text"],
-                "uzbek_text": uz_text,
-                "source": source_engine,
-                "model": used_model,
-                "audio_url": audio_url
-            })
-
-        # Dastlabki 1-ta audio bo'lakni tezkor sintezlash (0.2s) - foydalanuvchiga ovoz bir zumda yangrashi uchun!
-        if timeline and timeline[0].get("uzbek_text"):
-            await tts_engine.generate_speech_async(
-                text=timeline[0]["uzbek_text"],
-                voice=voice,
-                target_duration=timeline[0].get("max_window", timeline[0]["duration"])
-            )
-
-        # Qolgan barcha gaplarning audiosini fonda sintezlab borish
-        if len(timeline) > 1:
-            asyncio.create_task(
-                background_synthesize_remaining(
-                    video_id=video_id,
-                    timeline_segments=timeline,
-                    voice=voice,
-                    start_index=1
-                )
-            )
-
-        # 5. 2-BOSQICH: Agar AI tanlangan bo'lsa, butun videoni uzluksiz fonda AI ga tarjima qilamiz!
-        if needs_ai_upgrade:
-            asyncio.create_task(
-                background_continuous_ai_worker(
-                    video_id=video_id,
-                    all_segments=all_subtitles,
-                    start_time=c_time,
-                    voice=voice,
-                    target_engine=engine_choice,
-                    target_model=model_name,
-                    openrouter_key=openrouter_key,
-                    source_lang=effective_source_lang,
-                    target_lang=target_lang
-                )
-            )
-
-        ai_count = sum(1 for t in timeline if t.get("source") in ["openrouter", "huggingface"])
+    # Agar bu oynadagi barcha gaplar allaqachon AI da tayyor bo'lsa:
+    # TO'G'RIDAN-TO'G'RI 100% AI TIMELINE QAYTARAMIZ!
+    if needs_ai_upgrade and len(ready_ai_segments) == len(window_segments) and len(window_segments) > 0:
+        timeline = ready_ai_segments
+        ai_count = len(timeline)
         hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
-        google_count = sum(1 for t in timeline if t.get("source") == "google")
 
         result = {
             "success": True,
@@ -662,19 +546,130 @@ async def process_video_dub(req: DubRequest):
             "count": len(timeline),
             "ai_count": ai_count,
             "hf_count": hf_count,
-            "google_count": google_count,
-            "translation_engine": "mixed" if (ai_count > 0 and google_count > 0) else (engine_choice if ai_count > 0 else trans_res["engine"]),
-            "translation_model": model_name if ai_count > 0 else trans_res["model"],
+            "google_count": 0,
+            "translation_engine": engine_choice,
+            "translation_model": model_name,
             "target_lang": target_lang,
             "tts_model": voice,
-            "ai_upgrade_pending": needs_ai_upgrade and (google_count > 0),
-            "target_engine": engine_choice if needs_ai_upgrade else "google",
-            "target_model": model_name if needs_ai_upgrade else "Google Translate",
-            "warnings": warnings,
+            "ai_upgrade_pending": False,
+            "target_engine": engine_choice,
+            "target_model": model_name,
+            "warnings": [],
             "timeline": timeline
         }
-        if not future.done():
-            future.set_result(result)
         return result
-    finally:
-        IN_FLIGHT_DUB_REQUESTS.pop(req_key, None)
+
+    # Manba tilini aniqlash (har qanday til: ingliz, rus, turk, nemis, ispan, arab va b.)
+    effective_source_lang = req.source_lang or "auto"
+    if all_subtitles and all_subtitles[0].get("source_lang") and all_subtitles[0]["source_lang"] != "auto":
+        effective_source_lang = all_subtitles[0]["source_lang"]
+
+    # 4. 1-BOSQICH (INSTANT FAST-PATH):
+    # AI hali tayyor bo'lmagan yangi qismlar uchun Google Translate (0.2s) orqali darhol boshlaymiz!
+    trans_res = translator.translate_segments(
+        window_segments,
+        source_lang=effective_source_lang,
+        engine="google",
+        openrouter_key=openrouter_key,
+        model_name="Google Translate",
+        target_lang=target_lang
+    )
+
+    warnings = []
+    if trans_res.get("warning"):
+        warnings.append(trans_res["warning"])
+
+    timeline = []
+    translated_segs = trans_res["segments"]
+
+    for i, seg in enumerate(translated_segs):
+        # Agar ushbu gap AI_UPGRADES da allaqachon tayyor bo'lsa, uni AI da qoldiramiz (aslo Google ga qaytarmaymiz!)
+        match_ai = next((ai_s for ai_s in ready_ai_segments if abs(ai_s["start"] - seg["start"]) < 0.55), None)
+        if match_ai:
+            timeline.append(match_ai)
+            continue
+
+        uz_text = seg.get("uzbek_text", "")
+        source_engine = seg.get("source", "google")
+        used_model = seg.get("model", "Google Translate")
+        uz_max_window = seg.get("max_window", seg.get("duration", 3.0))
+
+        filename = tts_engine.get_audio_filename(uz_text, voice, uz_max_window)
+        audio_url = f"/api/audio/{filename}"
+
+        record_audio_text(filename, uz_text, voice, uz_max_window)
+
+        timeline.append({
+            "index": i,
+            "start": seg["start"],
+            "end": seg["end"],
+            "duration": seg["duration"],
+            "pause_after": seg.get("pause_after", 0.0),
+            "max_window": uz_max_window,
+            "original_text": seg["original_text"],
+            "uzbek_text": uz_text,
+            "source": source_engine,
+            "model": used_model,
+            "audio_url": audio_url
+        })
+
+    # Dastlabki 1-ta audio bo'lakni tezkor sintezlash (0.2s) - foydalanuvchiga ovoz bir zumda yangrashi uchun!
+    if timeline and timeline[0].get("uzbek_text"):
+        await tts_engine.generate_speech_async(
+            text=timeline[0]["uzbek_text"],
+            voice=voice,
+            target_duration=timeline[0].get("max_window", timeline[0]["duration"])
+        )
+
+    # Qolgan barcha gaplarning audiosini fonda sintezlab borish
+    if len(timeline) > 1:
+        asyncio.create_task(
+            background_synthesize_remaining(
+                video_id=video_id,
+                timeline_segments=timeline,
+                voice=voice,
+                start_index=1
+            )
+        )
+
+    # 5. 2-BOSQICH: Agar AI tanlangan bo'lsa, butun videoni uzluksiz fonda AI ga tarjima qilamiz!
+    if needs_ai_upgrade:
+        asyncio.create_task(
+            background_continuous_ai_worker(
+                video_id=video_id,
+                all_segments=all_subtitles,
+                start_time=c_time,
+                voice=voice,
+                target_engine=engine_choice,
+                target_model=model_name,
+                openrouter_key=openrouter_key,
+                source_lang=effective_source_lang,
+                target_lang=target_lang
+            )
+        )
+
+    ai_count = sum(1 for t in timeline if t.get("source") in ["openrouter", "huggingface"])
+    hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
+    google_count = sum(1 for t in timeline if t.get("source") == "google")
+
+    result = {
+        "success": True,
+        "video_id": video_id,
+        "window_start": c_time,
+        "window_end": window_end,
+        "total_video_segments": len(all_subtitles),
+        "count": len(timeline),
+        "ai_count": ai_count,
+        "hf_count": hf_count,
+        "google_count": google_count,
+        "translation_engine": "mixed" if (ai_count > 0 and google_count > 0) else (engine_choice if ai_count > 0 else trans_res["engine"]),
+        "translation_model": model_name if ai_count > 0 else trans_res["model"],
+        "target_lang": target_lang,
+        "tts_model": voice,
+        "ai_upgrade_pending": needs_ai_upgrade and (google_count > 0),
+        "target_engine": engine_choice if needs_ai_upgrade else "google",
+        "target_model": model_name if needs_ai_upgrade else "Google Translate",
+        "warnings": warnings,
+        "timeline": timeline
+    }
+    return result
