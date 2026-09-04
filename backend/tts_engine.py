@@ -84,6 +84,26 @@ def _run_ffmpeg_atempo(input_file: str, output_file: str, speed_ratio: float):
             pass
 
 
+def create_silent_mp3(file_path: str, duration: float = 0.5) -> bool:
+    """Buzilgan yoki nutqsiz segmentlar uchun soqov MP3 generatsiya qilish."""
+    try:
+        dur = max(0.2, min(duration, 3.0))
+        cmd = [
+            "ffmpeg", "-y",
+            "-f", "lavfi",
+            "-i", "anullsrc=r=24000:cl=mono",
+            "-t", str(dur),
+            "-acodec", "libmp3lame",
+            "-q:a", "9",
+            file_path
+        ]
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5.0)
+        return True
+    except Exception as e:
+        print(f"[Silent MP3] Xatolik: {e}")
+        return False
+
+
 class UzbekTTSEngine:
     def __init__(self):
         self.default_voice = "uz-UZ-SardorNeural"
@@ -135,6 +155,22 @@ class UzbekTTSEngine:
         loop = asyncio.get_running_loop()
         future = loop.create_future()
         IN_FLIGHT_TASKS[content_hash] = future
+
+        # Nutqsiz belgilarni tekshirish (masalan '>>', '...', '---', '♪')
+        has_letters = bool(re.search(r'[\w\u0400-\u04FF]', clean_text))
+        if not has_letters:
+            dur = max(0.5, target_duration or 1.0)
+            if create_silent_mp3(final_path, dur):
+                result = {
+                    "filename": final_filename,
+                    "path": final_path,
+                    "duration": dur,
+                    "cached": False
+                }
+                if not future.done():
+                    future.set_result(result)
+                IN_FLIGHT_TASKS.pop(content_hash, None)
+                return result
 
         temp_path = os.path.join(AUDIO_CACHE_DIR, f"temp_{content_hash}_{int(time.time()*1000)}.mp3")
 
@@ -196,12 +232,24 @@ class UzbekTTSEngine:
                 future.set_result(result)
             return result
         except Exception as e:
-            print(f"[TTS Engine] Xatolik ({active_voice}): {e}")
+            print(f"[TTS Engine] Ogohlantirish ({active_voice}): {e}")
             try:
                 if os.path.exists(temp_path):
                     os.remove(temp_path)
             except Exception:
                 pass
+            # Agar Edge-TTS xatolik bersa (masalan NoAudioReceived), 404 bermaslik uchun soqov audio yaratamiz
+            dur = max(0.5, target_duration or 1.0)
+            if create_silent_mp3(final_path, dur):
+                result = {
+                    "filename": final_filename,
+                    "path": final_path,
+                    "duration": dur,
+                    "cached": False
+                }
+                if not future.done():
+                    future.set_result(result)
+                return result
             if not future.done():
                 future.set_result(None)
             return None

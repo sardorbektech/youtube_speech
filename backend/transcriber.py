@@ -52,6 +52,10 @@ def clean_and_normalize_text(text: str) -> str:
     """Matnni tozalash va iboralarni ma'nosiga qarab moslashtirish."""
     text = re.sub(r'\[.*?\]', '', text)  # [Music], [Applause]
     text = re.sub(r'\(.*?\)', '', text)
+    text = text.replace('&gt;', '>').replace('&lt;', '<').replace('&amp;', '&').replace('&quot;', '"').replace('&#39;', "'")
+    text = re.sub(r'>>+', '', text)
+    text = re.sub(r'[♪♫]+', '', text)
+    text = text.replace('\u200b', '')
     text = text.replace('\n', ' ')
 
     for pattern, replacement in PHONETIC_AND_IDIOM_FIXES:
@@ -87,7 +91,8 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
             real_end = start + dur
 
         t = clean_and_normalize_text(c['text'])
-        if t:
+        # Faqat matnda haqiqiy harf yoki raqam bo'lsagina qo'shamiz (nutqsiz belgilarni tashlaymiz)
+        if t and re.search(r'[\w\u0400-\u04FF]', t):
             deoverlapped.append({'start': start, 'end': real_end, 'text': t})
 
     if not deoverlapped:
@@ -166,7 +171,7 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
         # max_window - keyingi suxandon boshlanguniga qadar mavjud maksimal oyna
         sentences[i]['max_window'] = round(dur + pause_after, 2)
 
-    return sentences
+    return [s for s in sentences if s.get('text') and re.search(r'[\w\u0400-\u04FF]', s['text'])]
 
 
 def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]:
@@ -178,7 +183,10 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
     if os.path.exists(cache_file):
         try:
             with open(cache_file, "r", encoding="utf-8") as f:
-                return json.load(f)
+                cached = json.load(f)
+            valid_cached = [s for s in cached if s.get("text") and re.search(r'[\w\u0400-\u04FF]', s["text"])]
+            if valid_cached:
+                return valid_cached
         except Exception:
             pass
 

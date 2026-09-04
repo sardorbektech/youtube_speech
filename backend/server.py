@@ -54,7 +54,7 @@ if sys.platform == "win32":
 
 from .transcriber import get_video_subtitles
 from .translator import translator
-from .tts_engine import tts_engine, AUDIO_CACHE_DIR, VOICES
+from .tts_engine import tts_engine, AUDIO_CACHE_DIR, VOICES, create_silent_mp3
 
 ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
 load_dotenv(ENV_PATH, override=True)
@@ -277,6 +277,14 @@ async def get_audio(filename: str):
         if os.path.exists(file_path) and os.path.getsize(file_path) > 500:
             return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
         await asyncio.sleep(0.1)
+
+    # Agar audio yaratilmagan yoki sintez qilishda xatolik bo'lsa (masalan belgilar yoki tarmoq uzilishi),
+    # brauzer 404 olib ijroni to'xtatib qo'ymasligi uchun 0.5s sukunatli fayl qaytaramiz
+    try:
+        if create_silent_mp3(file_path, 0.5) and os.path.exists(file_path):
+            return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
+    except Exception as e:
+        print(f"[Audio API] Silent fallback xatolik: {e}")
 
     raise HTTPException(status_code=404, detail="Audio hali tayyor emas")
 

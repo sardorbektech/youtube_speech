@@ -714,16 +714,28 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
         if (data.ai_upgrade_pending) {
           isAiUpgradePending = true;
           startAiUpgradeWatcher(videoId, currentVoice);
-          showTemporaryNotice("⚡ Ovoz 0.8s da boshlandi (Fonda AI yuklanmoqda...)", 2500);
+          if (timeline.length > 0 && timeline[0].start > 3.0) {
+            const mins = Math.floor(timeline[0].start / 60);
+            const secs = Math.floor(timeline[0].start % 60).toString().padStart(2, "0");
+            showTemporaryNotice(`⏳ Nutq ${mins}:${secs} da boshlanadi (Fonda AI yuklanmoqda...)`, 3500);
+          } else {
+            showTemporaryNotice("⚡ Ovoz 0.8s da boshlandi (Fonda AI yuklanmoqda...)", 2500);
+          }
         } else if (lastWarnings.length > 0) {
           showTemporaryNotice(`⚠️ ${lastWarnings[0]}`, 4500);
         } else {
           isAiUpgradePending = false;
           stopAiUpgradeWatcher();
-          const badge = lastAiCount > 0 ? `[🤖 AI: ${lastTranslationModel}]` : "[🌐 Google Translate]";
-          const langLabels = { uz: "O'zbekcha", ru: "Ruscha", en: "Inglizcha" };
-          const lLabel = langLabels[currentTargetLang] || "O'zbekcha";
-          showTemporaryNotice(`✅ ${lLabel} ovoz tayyor! ${badge}`, 2000);
+          if (timeline.length > 0 && timeline[0].start > 3.0) {
+            const mins = Math.floor(timeline[0].start / 60);
+            const secs = Math.floor(timeline[0].start % 60).toString().padStart(2, "0");
+            showTemporaryNotice(`⏳ Nutq ${mins}:${secs} da boshlanadi...`, 3500);
+          } else {
+            const badge = lastAiCount > 0 ? `[🤖 AI: ${lastTranslationModel}]` : "[🌐 Google Translate]";
+            const langLabels = { uz: "O'zbekcha", ru: "Ruscha", en: "Inglizcha" };
+            const lLabel = langLabels[currentTargetLang] || "O'zbekcha";
+            showTemporaryNotice(`✅ ${lLabel} ovoz tayyor! ${badge}`, 2000);
+          }
         }
         checkFastSync();
       }
@@ -1032,13 +1044,48 @@ function playSegment(index, seekOffset = 0) {
     audio.play().catch(() => {});
   };
 
-  if (audio.readyState >= 2) {
+  let canPlayFired = false;
+  let loadTimeout = null;
+
+  const onCanPlay = () => {
+    if (canPlayFired) return;
+    canPlayFired = true;
+    if (loadTimeout) clearTimeout(loadTimeout);
+    audio.oncanplay = null;
+    audio.onerror = null;
     doPlay();
+  };
+
+  const onError = () => {
+    if (canPlayFired) return;
+    canPlayFired = true;
+    if (loadTimeout) clearTimeout(loadTimeout);
+    audio.oncanplay = null;
+    audio.onerror = null;
+    if (activeAudioId !== thisAudioId || currentVideoId !== thisVideoId) return;
+    console.warn(`[Dub] Audio yuklanmadi (${index}), keyingisiga o'tkazilmoqda:`, seg.audio_url);
+    activeSegmentIndex = -1;
+    currentAudio = null;
+    setTimeout(checkFastSync, 60);
+  };
+
+  audio.oncanplay = onCanPlay;
+  audio.onerror = onError;
+
+  loadTimeout = setTimeout(() => {
+    if (!canPlayFired) {
+      if (audio.readyState >= 2) {
+        onCanPlay();
+      } else {
+        console.warn(`[Dub] Audio yuklanish vaqti tugadi (${index}), o'tkazib yuborilmoqda`);
+        onError();
+      }
+    }
+  }, 4000);
+
+  if (audio.readyState >= 2) {
+    onCanPlay();
   } else {
-    audio.oncanplay = () => {
-      audio.oncanplay = null;
-      doPlay();
-    };
     audio.load();
   }
 
