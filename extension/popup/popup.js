@@ -124,18 +124,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Model tanlash holati (Standart: "google")
   let savedModel = settings.openrouterModel || "google";
-  if (savedModel.includes("dilmash") || savedModel.includes("tahrirchi")) {
-    savedModel = "hf:tahrirchi/dilmash";
-  } else if (savedModel.includes("nllb") || savedModel.includes("ovozify")) {
+  if (savedModel.includes("nllb") || savedModel.includes("ovozify")) {
     savedModel = "hf:OvozifyLabs/nllb-200-uz-en-v1";
   }
 
   const knownModels = [
     "google",
     "hf:OvozifyLabs/nllb-200-uz-en-v1",
-    "hf:tahrirchi/dilmash",
-    "openrouter/free",
-    "minimax/minimax-m3:free"
+    "openrouter/free"
   ];
 
   if (knownModels.includes(savedModel)) {
@@ -167,7 +163,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (val === "google") return "google";
     if (val === "custom") {
       const cVal = customModelInput.value.trim().toLowerCase();
-      if (cVal.startsWith("hf:") || cVal.includes("nllb") || cVal.includes("ovozify")) {
+      if (cVal.startsWith("hf:") || cVal.includes("nllb") || cVal.includes("ovozify") || cVal.includes("dilmash") || cVal.includes("tahrirchi")) {
         return "huggingface";
       }
     }

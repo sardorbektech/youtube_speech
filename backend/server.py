@@ -292,10 +292,9 @@ def get_status():
         "voices": VOICES,
         "default_models": [
             {"id": "google", "name": "Google Translate (Semantik) Standart & Tezkor", "is_default": True},
-            {"id": "hf:OvozifyLabs/nllb-200-uz-en-v1", "name": "Hugging Face: OvozifyLabs/nllb-200-uz-en-v1 (Maxsus)", "is_default": False},
-            {"id": "hf:tahrirchi/dilmash", "name": "Hugging Face: tahrirchi/dilmash (Qoraqalpoqcha / Dilmash)", "is_default": False},
-            {"id": "openrouter/free", "name": "OpenRouter Free Router (Avtomatik Bepul AI)", "is_default": False},
-            {"id": "minimax/minimax-m3:free", "name": "MiniMax M3 (AI Free)", "is_default": False}
+            {"id": "hf:OvozifyLabs/nllb-200-uz-en-v1", "name": "🤗 HF (nllb-200-uz-en-v1)", "is_default": False},
+            {"id": "openrouter/free", "name": "OpenRouter Free Model (AI)", "is_default": False},
+            {"id": "custom", "name": "Boshqa model nomini kiritish...", "is_default": False}
         ]
     }
 
@@ -480,21 +479,27 @@ async def background_continuous_ai_worker(
                 print(f"[Continuous AI] {video_id} to'xtatildi, yangi video: {CURRENT_ACTIVE_VIDEO_ID}")
                 break
 
-            # 1-partiya 5 ta gap (darhol AI ga o'tish uchun), keyingilari 8-12 tadan
-            batch_size = 5 if batch_num == 0 else (8 if batch_num <= 2 else 12)
+            # Partiya o'lchami: OpenRouter uchun 8-10 ta gap (rate limitdan himoya)
+            batch_size = 8 if target_engine == "openrouter" else 12
             batch = future_segments[curr_idx:curr_idx + batch_size]
+
+            try:
+                trans_res = await asyncio.to_thread(
+                    translator.translate_segments,
+                    batch,
+                    source_lang=source_lang,
+                    engine=target_engine,
+                    openrouter_key=openrouter_key,
+                    model_name=target_model,
+                    target_lang=t_lang
+                )
+            except Exception as batch_err:
+                print(f"[Continuous AI] Partiya tarjimasida xatolik: {batch_err}. 2.5s dan so'ng qayta uriniladi...")
+                await asyncio.sleep(2.5)
+                continue
+
             curr_idx += len(batch)
             batch_num += 1
-
-            trans_res = await asyncio.to_thread(
-                translator.translate_segments,
-                batch,
-                source_lang=source_lang,
-                engine=target_engine,
-                openrouter_key=openrouter_key,
-                model_name=target_model,
-                target_lang=t_lang
-            )
 
             upgraded_batch = []
             for seg in trans_res.get("segments", []):
@@ -553,10 +558,12 @@ async def background_continuous_ai_worker(
             AI_UPGRADES[upgrade_key]["timestamp"] = time.time()
             print(f"[Continuous AI] {video_id} {batch_num}-partiya ({len(upgraded_batch)} ta gap) tayyor! Jami {len(cur_timeline)} ta AI gap keshda.")
 
-            # Barcha audio fayllarni navbat orqali fonda to'liq sintezlash (barcha gaplar kafolatlanadi)
+            # Barcha audio fayllarni navbat orqali fonda to'liq sintezlash
             enqueue_segments_for_tts(video_id, upgraded_batch, voice)
 
-            await asyncio.sleep(0.05)
+            # Pacing: OpenRouter bepul limitiga tushmaslik uchun 1.8s kutish
+            sleep_time = 1.8 if target_engine == "openrouter" else 0.1
+            await asyncio.sleep(sleep_time)
 
         print(f"[Continuous AI] {video_id} uchun barcha {total_segs} ta gap AI orqali to'liq tayyor bo'ldi!")
     except Exception as e:
@@ -693,14 +700,18 @@ async def process_video_dub(req: DubRequest):
     if all_subtitles and all_subtitles[0].get("source_lang") and all_subtitles[0]["source_lang"] != "auto":
         effective_source_lang = all_subtitles[0]["source_lang"]
 
-    # 4. 1-BOSQICH (INSTANT FAST-PATH):
-    # AI hali tayyor bo'lmagan yangi qismlar uchun Google Translate (0.2s) orqali darhol boshlaymiz!
+    # 4. 1-BOSQICH:
+    # Agar foydalanuvchi AI (OpenRouter / Hugging Face) tanlagan bo'lsa, to'g'ridan-to'g'ri o'sha dvijok bilan boshlaymiz!
+    # Shunda dastlabki gaplar ham, keyingilar ham bir xil modelda bo'ladi va tarjimalar aslo almashib ketmaydi.
+    init_engine = engine_choice if needs_ai_upgrade else "google"
+    init_model = model_name if needs_ai_upgrade else "Google Translate"
+
     trans_res = translator.translate_segments(
         window_segments,
         source_lang=effective_source_lang,
-        engine="google",
+        engine=init_engine,
         openrouter_key=openrouter_key,
-        model_name="Google Translate",
+        model_name=init_model,
         target_lang=target_lang
     )
 
@@ -719,8 +730,8 @@ async def process_video_dub(req: DubRequest):
             continue
 
         uz_text = seg.get("uzbek_text", "")
-        source_engine = seg.get("source", "google")
-        used_model = seg.get("model", "Google Translate")
+        source_engine = seg.get("source", init_engine)
+        used_model = seg.get("model", init_model)
         uz_max_window = seg.get("max_window", seg.get("duration", 3.0))
 
         filename = tts_engine.get_audio_filename(uz_text, voice, uz_max_window)

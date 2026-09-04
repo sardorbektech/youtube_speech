@@ -25,7 +25,7 @@ HF_LOADED_MODEL_NAME = None
 
 
 def parse_llm_json_response(content: str, expected_count: int) -> Optional[List[str]]:
-    """LLM javobidan JSON massivni 100% ishonchli ajratib olish."""
+    """LLM javobidan JSON massivni 100% ishonchli va gaplar almashib ketmasligini kafolatlagan holda ajratib olish."""
     clean = content.strip()
 
     # <think>...</think> fikrlash bloklarini olib tashlash
@@ -39,36 +39,68 @@ def parse_llm_json_response(content: str, expected_count: int) -> Optional[List[
     # Xavfsizlik preambulalarini tozalash
     clean = re.sub(r'^User Safety:.*?\n', '', clean, flags=re.IGNORECASE).strip()
 
+    candidates = []
     # Birinchi '[' dan oxirgi ']' gacha ajratib olish
     start = clean.find('[')
     end = clean.rfind(']')
     if start != -1 and end != -1 and end > start:
-        json_slice = clean[start:end + 1]
+        candidates.append(clean[start:end + 1])
+    candidates.append(clean)
 
+    for cand in candidates:
+        parsed_obj = None
         try:
-            arr = json.loads(json_slice)
-            if isinstance(arr, list) and len(arr) > 0:
-                return [str(x).strip() for x in arr]
+            parsed_obj = json.loads(cand)
         except Exception:
-            pass
+            try:
+                parsed_obj = ast.literal_eval(cand)
+            except Exception:
+                pass
 
-        try:
-            arr = ast.literal_eval(json_slice)
-            if isinstance(arr, list) and len(arr) > 0:
-                return [str(x).strip() for x in arr]
-        except Exception:
-            pass
+        if parsed_obj is not None:
+            # 1. Format A: Ob'ektlar massiv (ID asosida qat'iy tekshirish - gaplar almashib ketmaydi!)
+            if isinstance(parsed_obj, list) and any(isinstance(x, dict) for x in parsed_obj):
+                res = [None] * expected_count
+                for item in parsed_obj:
+                    if not isinstance(item, dict):
+                        continue
+                    item_id = item.get("id")
+                    if item_id is None:
+                        continue
+                    try:
+                        idx = int(item_id)
+                    except (ValueError, TypeError):
+                        continue
+                    if 0 <= idx < expected_count:
+                        val = item.get("tr") or item.get("translation") or item.get("text") or item.get("uzbek") or item.get("target") or ""
+                        res[idx] = str(val).strip()
 
-        extracted = re.findall(r'"([^"\\]*(?:\\.[^"\\]*)*)"', json_slice)
-        if len(extracted) >= expected_count:
-            return [x.encode().decode('unicode-escape', errors='ignore').strip() for x in extracted[:expected_count]]
+                if all(x is not None for x in res):
+                    return res
+                # Agar ko'pchilik gaplar topilgan bo'lsa (kamida 50%)
+                filled_count = sum(1 for x in res if x is not None)
+                if filled_count >= max(1, expected_count // 2):
+                    return [x if x is not None else "" for x in res]
 
-    try:
-        arr = json.loads(clean)
-        if isinstance(arr, list):
-            return [str(x).strip() for x in arr]
-    except Exception:
-        pass
+            # 2. Format B: Oddiy satrlar massiv (faqat elementlar soni to'liq teng bo'lsa)
+            if isinstance(parsed_obj, list):
+                str_items = [str(x).strip() for x in parsed_obj if not isinstance(x, dict)]
+                if len(str_items) == expected_count:
+                    return str_items
+
+    # 3. Format C: Raqamlangan satrlar (masalan: 0: Salom \n 1: Dunyo)
+    line_matches = re.findall(r'^\s*(\d+)\s*[:\.\-]\s*["\']?([^\n\r"]+)["\']?', clean, flags=re.MULTILINE)
+    if line_matches:
+        res = [None] * expected_count
+        for idx_str, text_val in line_matches:
+            try:
+                idx = int(idx_str)
+                if 0 <= idx < expected_count:
+                    res[idx] = text_val.strip()
+            except (ValueError, TypeError):
+                pass
+        if all(x is not None for x in res):
+            return res
 
     return None
 
@@ -296,8 +328,19 @@ class UzbekTranslator:
             print(f"[Translator] {err_msg}")
             return None, err_msg
 
-    def translate_with_openrouter(self, text_list: List[str], api_key: str, model: str, target_lang: str = "uz") -> Tuple[Optional[List[str]], Optional[str]]:
-        """OpenRouter API orqali kontekstual tarjima qilish (30s xavfsiz timeout)."""
+    def translate_with_openrouter(
+        self,
+        text_list: List[str],
+        api_key: str,
+        model: str,
+        target_lang: str = "uz",
+        max_retries: int = 4
+    ) -> Tuple[Optional[List[str]], Optional[str]]:
+        """
+        OpenRouter API orqali kontekstual tarjima qilish.
+        - ID-asosli strukturaviy so'rov (gaplar almashib ketmasligi 100% kafolatlangan).
+        - HTTP 429 (Too Many Requests) va 5xx xatoliklarida avtomatik eksponensial qayta urinish (Retry).
+        """
         if not text_list:
             return [], None
 
@@ -308,33 +351,36 @@ class UzbekTranslator:
                 "Переведите субтитры на живой, естественный и выразительный РУССКИЙ ЯЗЫК. "
                 "Для идеального дубляжа соблюдайте естественный темп и хронометраж: переводите емко и без лишнего многословия. "
                 "СТРОГОЕ ТРЕБОВАНИЕ: Весь вывод должен быть строго на РУССКОМ языке. "
-                "Отвечайте ТОЛЬКО в формате JSON массива, например: [\"перевод 1\", \"перевод 2\"]. "
+                "ОБЯЗАТЕЛЬНО верните JSON массив с сохранением id каждого предложения, например:\n"
+                '[{"id": 0, "tr": "перевод 0"}, {"id": 1, "tr": "перевод 1"}]. '
                 "Без лишних комментариев."
             )
-            user_inst = f"Переведите следующие фразы на русский язык для дубляжа и верните в виде JSON массива:\n"
+            user_inst = f"Переведите следующие {len(text_list)} предложений на русский язык для дубляжа с сохранением id в формате JSON:\n"
         elif target_lang == "en":
             system_prompt = (
                 "You are a professional movie and video dubbing translator. "
                 "Translate the subtitles into natural, fluent and expressive ENGLISH. "
                 "For speech alignment and timing, keep translations concise and rhythmically matched to natural speaking duration. "
                 "STRICT REQUIREMENT: All output must be strictly in ENGLISH. "
-                "Respond ONLY with a valid JSON array of strings, e.g. [\"translation 1\", \"translation 2\"]. "
+                "MANDATORY: Return a JSON array preserving each sentence's id, for example:\n"
+                '[{"id": 0, "tr": "translation 0"}, {"id": 1, "tr": "translation 1"}]. '
                 "No extra commentary."
             )
-            user_inst = f"Translate the following phrases into concise English for dubbing and return as a JSON array:\n"
+            user_inst = f"Translate the following {len(text_list)} sentences into concise English for dubbing preserving id as a JSON array:\n"
         else:
             system_prompt = (
                 "Siz dunyoning har qanday tilidagi (ingliz, rus, turk, nemis, ispan, arab, xitoy va h.k.) "
                 "video subtitrlarini jonli, tabiiy va mazmuniy O'ZBEK TILIGA (lotin alifbosida) o'giruvchi professional dublyaj mutaxassisiz. "
                 "MUHIM: Dublyaj video vaqtiga va suxandon nutqiga aniq mos kelishi uchun tarjimani ixcham, ravon va ritmik qiling. Ortiqcha cho'zilgan gaplardan qoching. "
                 "QAT'IY TALAB: Barcha natijalar 100% faqat O'ZBEK tilida bo'lishi shart! "
-                "Hech qachon asl tildagi matnni yoki o'zbekcha bo'lmagan so'zlarni qaytarmang. "
-                "Faqat va faqat JSON massiv formatida javob bering, masalan: [\"o'zbekcha tarjima 1\", \"o'zbekcha tarjima 2\"]. "
+                "QAT'IY QOIDA: Har bir gapni o'zining 'id' raqamini saqlagan holda quyidagi JSON massiv formatida qaytaring:\n"
+                '[{"id": 0, "tr": "o\'zbekcha tarjima 0"}, {"id": 1, "tr": "o\'zbekcha tarjima 1"}]. '
                 "Hech qanday qo'shimcha izoh yoki so'z yozmang."
             )
-            user_inst = f"Quyidagi gaplarni dublyaj vaqtiga moslab, faqat o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n"
+            user_inst = f"Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n"
 
-        user_content = json.dumps(text_list, ensure_ascii=False)
+        indexed_items = [{"id": i, "text": t} for i, t in enumerate(text_list)]
+        user_content = json.dumps(indexed_items, ensure_ascii=False)
         payload = {
             "model": model,
             "messages": [
@@ -344,38 +390,78 @@ class UzbekTranslator:
             "temperature": 0.2
         }
 
-        try:
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                    "HTTP-Referer": "https://github.com/sardorbek/youtube-speaker",
-                    "X-Title": "YouTube Uzbek Speaker"
-                }
-            )
+        last_error = None
 
-            # 30 soniyalik ishonchli timeout (bepul modellar uzilib qolmasligi uchun)
-            with urllib.request.urlopen(req, timeout=30.0) as resp:
-                res_data = json.loads(resp.read().decode("utf-8"))
-
-            content = res_data["choices"][0]["message"]["content"]
-            parsed = parse_llm_json_response(content, len(text_list))
-            if parsed and len(parsed) == len(text_list):
-                return parsed, None
-            else:
-                return None, f"JSON ajratib bo'lmadi (kutilgan: {len(text_list)}, olingan: {len(parsed) if parsed else 0})"
-        except urllib.error.HTTPError as e:
+        for attempt in range(max_retries):
             try:
-                err_body = e.read().decode("utf-8")
-                err_json = json.loads(err_body)
-                msg = err_json.get("error", {}).get("message", str(e))
-            except Exception:
-                msg = str(e)
-            return None, msg
-        except Exception as e:
-            return None, str(e)
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                        "HTTP-Referer": "https://github.com/sardorbek/youtube-speaker",
+                        "X-Title": "YouTube Uzbek Speaker"
+                    }
+                )
+
+                # 30 soniyalik ishonchli timeout
+                with urllib.request.urlopen(req, timeout=30.0) as resp:
+                    res_data = json.loads(resp.read().decode("utf-8"))
+
+                content = res_data["choices"][0]["message"]["content"]
+                parsed = parse_llm_json_response(content, len(text_list))
+                if parsed and len(parsed) == len(text_list):
+                    # Har qanday bo'sh qolgan o'rinni aniqlash
+                    if all(bool(x and x.strip()) for x in parsed):
+                        return parsed, None
+                    # Ba'zi gaplar bo'sh bo'lsa ham qaytarish (translate_segments to'ldiradi)
+                    return parsed, None
+                else:
+                    last_error = f"JSON ajratib bo'lmadi (kutilgan: {len(text_list)}, olingan: {len(parsed) if parsed else 0})"
+                    if attempt < max_retries - 1:
+                        time.sleep(1.0)
+                        continue
+            except urllib.error.HTTPError as e:
+                status_code = e.code
+                retry_after = e.headers.get("Retry-After") if hasattr(e, "headers") else None
+                err_msg = str(e)
+                try:
+                    err_body = e.read().decode("utf-8")
+                    err_json = json.loads(err_body)
+                    err_msg = err_json.get("error", {}).get("message", str(e))
+                except Exception:
+                    pass
+
+                last_error = f"HTTP {status_code}: {err_msg}"
+
+                # 429 Too Many Requests yoki 5xx Server xatolarini ushlash va qayta urinish
+                if status_code in (429, 500, 502, 503, 504) or "rate limit" in err_msg.lower() or "too many requests" in err_msg.lower():
+                    if attempt < max_retries - 1:
+                        if retry_after:
+                            try:
+                                wait_time = min(15.0, max(1.5, float(retry_after) + 0.5))
+                            except ValueError:
+                                wait_time = 2.0 * (attempt + 1)
+                        else:
+                            # Eksponensial kechikish: 2s, 4s, 8s...
+                            wait_time = 2.0 * (2 ** attempt)
+
+                        print(f"[OpenRouter] HTTP {status_code} ({err_msg}). {wait_time:.1f}s kutilmoqda (qayta urinish {attempt + 1}/{max_retries})...")
+                        time.sleep(wait_time)
+                        continue
+                else:
+                    print(f"[OpenRouter] Qaytarib bo'lmas xatolik HTTP {status_code}: {err_msg}")
+                    return None, err_msg
+            except Exception as e:
+                last_error = str(e)
+                if attempt < max_retries - 1:
+                    wait_time = 1.5 * (attempt + 1)
+                    print(f"[OpenRouter] Tarmoq xatosi ({e}). {wait_time:.1f}s kutilmoqda (qayta urinish {attempt + 1}/{max_retries})...")
+                    time.sleep(wait_time)
+                    continue
+
+        return None, last_error
 
     def translate_segments(
         self,
@@ -420,7 +506,7 @@ class UzbekTranslator:
                 chosen_model = "OvozifyLabs/nllb-200-uz-en-v1"
         else:
             use_hf = False
-            use_openrouter = (engine == "openrouter")
+            use_openrouter = (engine in ["openrouter", "custom"] or "/" in chosen_model) and engine != "google"
 
         results = []
         needed_texts = []
@@ -529,11 +615,12 @@ class UzbekTranslator:
                 or_res, or_err = self.translate_with_openrouter(needed_texts, openrouter_key.strip(), chosen_model, t_lang)
                 if or_res and len(or_res) == len(needed_texts):
                     for orig, tr, idx in zip(needed_texts, or_res, needed_indices):
-                        results[idx]["uzbek_text"] = tr
+                        final_tr = tr.strip() if (tr and tr.strip()) else self.translate_single_semantic(orig, source_lang, t_lang)
+                        results[idx]["uzbek_text"] = final_tr
                         results[idx]["source"] = "openrouter"
                         results[idx]["model"] = chosen_model
                         self.cache[f"or_{chosen_model}_{t_lang}_{orig}"] = {
-                            "uzbek_text": tr,
+                            "uzbek_text": final_tr,
                             "source": "openrouter",
                             "model": chosen_model
                         }

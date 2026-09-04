@@ -93,3 +93,59 @@ def test_dilmash_model_selection_and_lang_map():
     assert res == []
     assert err is None
 
+
+def test_parse_llm_json_id_based_order_preservation():
+    # Gaplar teskari tartibda kelsa ham, ID bo'yicha to'g'ri o'rniga tushishi kerak
+    raw = '[{"id": 1, "tr": "Ikkinchi gap"}, {"id": 0, "tr": "Birinchi gap"}]'
+    parsed = parse_llm_json_response(raw, 2)
+    assert parsed == ["Birinchi gap", "Ikkinchi gap"]
+
+
+def test_parse_llm_json_internal_quotes_no_desync():
+    # Gap ichida qo'shtirnoqlar bo'lganda gaplar bo'linib ketmasligi va surilmasligi kerak
+    raw = '[{"id": 0, "tr": "U: \\"Xush kelibsiz!\\" dedi."}, {"id": 1, "tr": "Dasturni boshlaymiz."}]'
+    parsed = parse_llm_json_response(raw, 2)
+    assert parsed == ['U: "Xush kelibsiz!" dedi.', "Dasturni boshlaymiz."]
+
+
+def test_openrouter_retry_on_429_mock(monkeypatch):
+    import urllib.error
+    import io
+    from unittest.mock import MagicMock
+
+    call_count = 0
+
+    def mock_urlopen(req, timeout=30.0):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            # 1-urinishda HTTP 429 Too Many Requests xatosi
+            fp = io.BytesIO(b'{"error": {"message": "Rate limit exceeded", "code": 429}}')
+            headers = {"Retry-After": "0.1"}
+            raise urllib.error.HTTPError("https://openrouter.ai/api/v1/chat/completions", 429, "Too Many Requests", headers, fp)
+        else:
+            # 2-urinishda muvaffaqiyatli javob
+            mock_resp = MagicMock()
+            mock_resp.__enter__.return_value = mock_resp
+            mock_resp.__exit__.return_value = False
+            success_payload = {
+                "choices": [{
+                    "message": {
+                        "content": '[{"id": 0, "tr": "Salom dunyo"}]'
+                    }
+                }]
+            }
+            mock_resp.read.return_value = json.dumps(success_payload).encode("utf-8")
+            return mock_resp
+
+    import urllib.request
+    import json
+    monkeypatch.setattr(urllib.request, "urlopen", mock_urlopen)
+
+    translator = UzbekTranslator()
+    res, err = translator.translate_with_openrouter(["Hello world"], api_key="test_key", model="openrouter/free", target_lang="uz", max_retries=2)
+    assert call_count == 2
+    assert res == ["Salom dunyo"]
+    assert err is None
+
+
