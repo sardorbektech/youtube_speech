@@ -108,6 +108,12 @@ def create_silent_mp3(file_path: str, duration: float = 0.5) -> bool:
 class UzbekTTSEngine:
     def __init__(self):
         self.default_voice = "uz-UZ-SardorNeural"
+        self._sem = None
+
+    def _get_semaphore(self):
+        if self._sem is None:
+            self._sem = asyncio.Semaphore(1)
+        return self._sem
 
     def get_audio_filename(self, text: str, voice: str, target_duration: Optional[float] = None) -> str:
         clean_text = text.strip()
@@ -176,81 +182,76 @@ class UzbekTTSEngine:
         temp_path = os.path.join(AUDIO_CACHE_DIR, f"temp_{content_hash}_{int(time.time()*1000)}.mp3")
 
         try:
-            # Tabiiy nutq ohangi (+0%) - so'zlar shoshilmasdan, chiroyli va ifodali aytiladi
-            communicate = edge_tts.Communicate(clean_text, active_voice, rate="+0%")
-            await asyncio.wait_for(communicate.save(temp_path), timeout=7.0)
+            for attempt in range(2):
+                try:
+                    sem = self._get_semaphore()
+                    async with sem:
+                        # Tabiiy nutq ohangi (+0%) - so'zlar shoshilmasdan, chiroyli va ifodali aytiladi
+                        communicate = edge_tts.Communicate(clean_text, active_voice, rate="+0%")
+                        await asyncio.wait_for(communicate.save(temp_path), timeout=20.0)
 
-            raw_duration = get_audio_duration(temp_path)
-            if raw_duration <= 0.0:
-                raw_duration = max(0.5, len(clean_text) * 0.075)
+                    raw_duration = get_audio_duration(temp_path)
+                    if raw_duration <= 0.0:
+                        raw_duration = max(0.5, len(clean_text) * 0.075)
 
-            # Speech Alignment & Duration Fitting
-            # Agar audio original speaker oynasidan oshib ketgan bo'lsa:
-            if target_duration and target_duration > 0.5 and raw_duration > (target_duration * 1.04):
-                speed_ratio = min(1.35, raw_duration / target_duration)
-                await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
-                try:
-                    if os.path.exists(temp_path):
-                        os.remove(temp_path)
-                except Exception:
-                    pass
-                final_dur = get_audio_duration(final_path)
-                if final_dur <= 0.0:
-                    final_dur = round(raw_duration / speed_ratio, 2)
-            elif target_duration and target_duration > 2.0 and raw_duration < (target_duration * 0.72):
-                # Juda tez gapirilgan bo'lsa, mayin xotirjamlashtiramiz (0.92x)
-                speed_ratio = max(0.92, raw_duration / target_duration)
-                await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
-                try:
-                    if os.path.exists(temp_path):
-                        os.remove(temp_path)
-                except Exception:
-                    pass
-                final_dur = get_audio_duration(final_path)
-                if final_dur <= 0.0:
-                    final_dur = round(raw_duration / speed_ratio, 2)
-            else:
-                try:
-                    os.replace(temp_path, final_path)
-                except Exception:
-                    for _ in range(5):
+                    # Speech Alignment & Duration Fitting
+                    if target_duration and target_duration > 0.5 and raw_duration > (target_duration * 1.04):
+                        speed_ratio = min(1.35, raw_duration / target_duration)
+                        await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
                         try:
-                            if os.path.exists(final_path):
-                                os.remove(final_path)
-                            shutil.move(temp_path, final_path)
-                            break
+                            if os.path.exists(temp_path):
+                                os.remove(temp_path)
                         except Exception:
-                            await asyncio.sleep(0.02)
-                final_dur = raw_duration
+                            pass
+                        final_dur = get_audio_duration(final_path)
+                        if final_dur <= 0.0:
+                            final_dur = round(raw_duration / speed_ratio, 2)
+                    elif target_duration and target_duration > 2.0 and raw_duration < (target_duration * 0.72):
+                        speed_ratio = max(0.92, raw_duration / target_duration)
+                        await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
+                        try:
+                            if os.path.exists(temp_path):
+                                os.remove(temp_path)
+                        except Exception:
+                            pass
+                        final_dur = get_audio_duration(final_path)
+                        if final_dur <= 0.0:
+                            final_dur = round(raw_duration / speed_ratio, 2)
+                    else:
+                        try:
+                            os.replace(temp_path, final_path)
+                        except Exception:
+                            for _ in range(5):
+                                try:
+                                    if os.path.exists(final_path):
+                                        os.remove(final_path)
+                                    shutil.move(temp_path, final_path)
+                                    break
+                                except Exception:
+                                    await asyncio.sleep(0.02)
+                        final_dur = raw_duration
 
-            result = {
-                "filename": final_filename,
-                "path": final_path,
-                "duration": round(final_dur, 2),
-                "cached": False
-            }
-            if not future.done():
-                future.set_result(result)
-            return result
-        except Exception as e:
-            print(f"[TTS Engine] Ogohlantirish ({active_voice}): {e}")
-            try:
-                if os.path.exists(temp_path):
-                    os.remove(temp_path)
-            except Exception:
-                pass
-            # Agar Edge-TTS xatolik bersa (masalan NoAudioReceived), 404 bermaslik uchun soqov audio yaratamiz
-            dur = max(0.5, target_duration or 1.0)
-            if create_silent_mp3(final_path, dur):
-                result = {
-                    "filename": final_filename,
-                    "path": final_path,
-                    "duration": dur,
-                    "cached": False
-                }
-                if not future.done():
-                    future.set_result(result)
-                return result
+                    result = {
+                        "filename": final_filename,
+                        "path": final_path,
+                        "duration": round(final_dur, 2),
+                        "cached": False
+                    }
+                    if not future.done():
+                        future.set_result(result)
+                    return result
+                except Exception as e:
+                    err_name = type(e).__name__ if not str(e) else str(e)
+                    print(f"[TTS Engine] Urinish {attempt + 1} ({active_voice}): {err_name}")
+                    try:
+                        if os.path.exists(temp_path):
+                            os.remove(temp_path)
+                    except Exception:
+                        pass
+                    if attempt == 0:
+                        await asyncio.sleep(0.4)
+
+            # Agar ikkala urinish ham omadsiz bo'lsa, faylga sukunat YOZMAYMIZ (keshni zararlamaslik uchun)
             if not future.done():
                 future.set_result(None)
             return None

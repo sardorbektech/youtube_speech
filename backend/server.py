@@ -312,23 +312,27 @@ async def get_audio(filename: str):
                     voice=meta["voice"],
                     target_duration=meta.get("duration")
                 ),
-                timeout=4.5
+                timeout=8.0
             )
-            if res and os.path.exists(res["path"]) and os.path.getsize(res["path"]) > 500:
+            if res and os.path.exists(res["path"]) and os.path.getsize(res["path"]) > 1000:
                 return FileResponse(res["path"], media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
         except Exception as e:
-            print(f"[Audio API] On-demand sintez: {e}")
+            err_msg = type(e).__name__ if not str(e) else str(e)
+            print(f"[Audio API] On-demand sintez ({filename}): {err_msg}")
 
-    for _ in range(20):
-        if os.path.exists(file_path) and os.path.getsize(file_path) > 500:
+    for _ in range(25):
+        if os.path.exists(file_path) and os.path.getsize(file_path) > 1000:
             return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
         await asyncio.sleep(0.1)
 
-    # Agar audio yaratilmagan yoki sintez qilishda xatolik bo'lsa (masalan belgilar yoki tarmoq uzilishi),
-    # brauzer 404 olib ijroni to'xtatib qo'ymasligi uchun 0.5s sukunatli fayl qaytaramiz
+    # Agar audio yaratilmagan bo'lsa, fayl keshini ZARARLAMASLIK uchun
+    # alohida vaqtinchalik sukunatli fayl qaytaramiz (file_path ustiga yozilmaydi)
+    fallback_silent = os.path.join(AUDIO_CACHE_DIR, "_temp_silent_fallback.mp3")
     try:
-        if create_silent_mp3(file_path, 0.5) and os.path.exists(file_path):
-            return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
+        if not os.path.exists(fallback_silent) or os.path.getsize(fallback_silent) < 500:
+            create_silent_mp3(fallback_silent, 0.5)
+        if os.path.exists(fallback_silent):
+            return FileResponse(fallback_silent, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
     except Exception as e:
         print(f"[Audio API] Silent fallback xatolik: {e}")
 
@@ -339,31 +343,28 @@ AI_UPGRADES: Dict[str, Dict[str, any]] = {}
 
 
 async def background_synthesize_remaining(video_id: str, timeline_segments: List[Dict], voice: str, start_index: int):
-    """Qolgan barcha gaplarning audiosini fonda xavfsiz sintezlash."""
+    """Qolgan barcha gaplarning audiosini fonda xavfsiz va navbatma-navbat sintezlash."""
     job_key = f"{video_id}_{voice}_{start_index}"
     if job_key in ACTIVE_JOBS:
         return
     ACTIVE_JOBS.add(job_key)
 
     try:
-        batch_size = 2
-        for i in range(start_index, len(timeline_segments), batch_size):
+        for i in range(start_index, len(timeline_segments)):
             if CURRENT_ACTIVE_VIDEO_ID and CURRENT_ACTIVE_VIDEO_ID != video_id:
                 print(f"[Background TTS] {video_id} to'xtatildi, yangi video: {CURRENT_ACTIVE_VIDEO_ID}")
                 break
-            batch = timeline_segments[i:i + batch_size]
-            tasks = [
-                tts_engine.generate_speech_async(
-                    text=seg["uzbek_text"],
-                    voice=voice,
-                    target_duration=seg.get("max_window", seg.get("duration", 3.0))
-                )
-                for seg in batch
-                if seg.get("uzbek_text")
-            ]
-            if tasks:
-                await asyncio.gather(*tasks, return_exceptions=True)
-            await asyncio.sleep(0.05)
+            seg = timeline_segments[i]
+            if seg.get("uzbek_text"):
+                try:
+                    await tts_engine.generate_speech_async(
+                        text=seg["uzbek_text"],
+                        voice=voice,
+                        target_duration=seg.get("max_window", seg.get("duration", 3.0))
+                    )
+                except Exception as e:
+                    print(f"[Background TTS] Gap {i} xatosi: {e}")
+            await asyncio.sleep(0.02)
     except Exception as e:
         print(f"[Background TTS] Xatolik: {e}")
     finally:
@@ -685,10 +686,11 @@ async def process_video_dub(req: DubRequest):
                         voice=voice,
                         target_duration=seg.get("max_window", seg["duration"])
                     ),
-                    timeout=3.0
+                    timeout=5.0
                 )
             except Exception as e:
-                print(f"[TTS Initial Fast-Path] Ogohlantirish: {e}")
+                err = type(e).__name__ if not str(e) else str(e)
+                print(f"[TTS Initial Fast-Path] Ogohlantirish: {err}")
 
     # Qolgan barcha gaplarning audiosini fonda sintezlab borish (2-gapdan boshlab)
     next_start_idx = 2 if len(timeline) > 2 else 1
