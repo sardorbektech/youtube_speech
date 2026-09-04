@@ -5,6 +5,10 @@ const VOICES_BY_LANG = {
     { value: "uz-UZ-SardorNeural", label: "Sardor (Erkak) Standart" },
     { value: "uz-UZ-MadinaNeural", label: "Madina (Ayol)" }
   ],
+  kaa: [
+    { value: "uz-UZ-SardorNeural", label: "Sardor (Qoraqalpoqcha) Standart" },
+    { value: "uz-UZ-MadinaNeural", label: "Madina (Qoraqalpoqcha)" }
+  ],
   ru: [
     { value: "ru-RU-DmitryNeural", label: "Дмитрий (Мужской) Standart" },
     { value: "ru-RU-SvetlanaNeural", label: "Светлана (Женский)" }
@@ -17,6 +21,7 @@ const VOICES_BY_LANG = {
 
 const LANG_FLAGS = {
   uz: "🇺🇿",
+  kaa: "🇺🇿",
   ru: "🇷🇺",
   en: "🇬🇧"
 };
@@ -119,13 +124,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Model tanlash holati (Standart: "google")
   let savedModel = settings.openrouterModel || "google";
-  if (savedModel.includes("nllb") || savedModel.includes("ovozify")) {
+  if (savedModel.includes("dilmash") || savedModel.includes("tahrirchi")) {
+    savedModel = "hf:tahrirchi/dilmash";
+  } else if (savedModel.includes("nllb") || savedModel.includes("ovozify")) {
     savedModel = "hf:OvozifyLabs/nllb-200-uz-en-v1";
   }
 
   const knownModels = [
     "google",
     "hf:OvozifyLabs/nllb-200-uz-en-v1",
+    "hf:tahrirchi/dilmash",
     "openrouter/free",
     "minimax/minimax-m3:free"
   ];

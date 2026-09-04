@@ -284,6 +284,7 @@ def get_status():
         "default_lang": "uz",
         "target_languages": [
             {"id": "uz", "code": "uz", "name": "O'zbekcha", "flag": "🇺🇿", "default_voice": "uz-UZ-SardorNeural"},
+            {"id": "kaa", "code": "kaa", "name": "Qoraqalpoqcha", "flag": "🇺🇿", "default_voice": "uz-UZ-SardorNeural"},
             {"id": "ru", "code": "ru", "name": "Русский", "flag": "🇷🇺", "default_voice": "ru-RU-DmitryNeural"},
             {"id": "en", "code": "en", "name": "English", "flag": "🇬🇧", "default_voice": "en-US-GuyNeural"}
         ],
@@ -292,6 +293,7 @@ def get_status():
         "default_models": [
             {"id": "google", "name": "Google Translate (Semantik) Standart & Tezkor", "is_default": True},
             {"id": "hf:OvozifyLabs/nllb-200-uz-en-v1", "name": "Hugging Face: OvozifyLabs/nllb-200-uz-en-v1 (Maxsus)", "is_default": False},
+            {"id": "hf:tahrirchi/dilmash", "name": "Hugging Face: tahrirchi/dilmash (Qoraqalpoqcha / Dilmash)", "is_default": False},
             {"id": "openrouter/free", "name": "OpenRouter Free Router (Avtomatik Bepul AI)", "is_default": False},
             {"id": "minimax/minimax-m3:free", "name": "MiniMax M3 (AI Free)", "is_default": False}
         ]
@@ -594,6 +596,8 @@ async def process_video_dub(req: DubRequest):
     if (
         "ovozify" in model_name.lower()
         or "nllb" in model_name.lower()
+        or "dilmash" in model_name.lower()
+        or "tahrirchi" in model_name.lower()
         or engine_choice.startswith("hf:")
         or engine_choice in ["huggingface", "hf"]
         or model_name.startswith("hf:")
@@ -601,14 +605,25 @@ async def process_video_dub(req: DubRequest):
         engine_choice = "huggingface"
         if model_name.startswith("hf:"):
             model_name = model_name[3:]
-        if not model_name or "openrouter" in model_name.lower():
+        if "dilmash" in model_name.lower() or "tahrirchi" in model_name.lower():
+            if "raw" in model_name.lower():
+                model_name = "tahrirchi/dilmash-raw"
+            elif "til" in model_name.lower():
+                model_name = "tahrirchi/dilmash-TIL"
+            else:
+                model_name = "tahrirchi/dilmash"
+        elif not model_name or "openrouter" in model_name.lower():
             model_name = "OvozifyLabs/nllb-200-uz-en-v1"
 
     global CURRENT_ACTIVE_VIDEO_ID
     video_id = req.video_id.strip()
     CURRENT_ACTIVE_VIDEO_ID = video_id
 
-    voice = req.voice or ("uz-UZ-SardorNeural" if target_lang == "uz" else ("ru-RU-DmitryNeural" if target_lang == "ru" else "en-US-GuyNeural"))
+    voice = req.voice or (
+        "uz-UZ-SardorNeural" if target_lang in ["uz", "kaa"] else (
+            "ru-RU-DmitryNeural" if target_lang == "ru" else "en-US-GuyNeural"
+        )
+    )
     c_time = max(0.0, float(req.current_time or 0.0))
     # Tezkor (0.3s) boshlash uchun dastlabki oyna 45-60 sekund (8-15 ta gap) bo'ladi
     w_secs = max(35.0, min(90.0, float(req.window_seconds or 45.0)))

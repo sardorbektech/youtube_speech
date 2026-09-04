@@ -636,7 +636,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
     resetAudioState();
     isLoadingWindow = true;
     statusMessage = "Tayyorlanmoqda...";
-    const langLabels = { uz: "O'zbekcha", ru: "Ruscha", en: "Inglizcha" };
+    const langLabels = { uz: "O'zbekcha", kaa: "Qoraqalpoqcha", ru: "Ruscha", en: "Inglizcha" };
     const curLabel = langLabels[currentTargetLang] || "O'zbekcha";
     showTemporaryNotice(`⏳ ${curLabel} dublyaj yuklanmoqda...`, 2000);
   }
@@ -729,7 +729,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
             showTemporaryNotice(`⏳ Nutq ${mins}:${secs} da boshlanadi...`, 3500);
           } else {
             const badge = lastAiCount > 0 ? `[🤖 AI: ${lastTranslationModel}]` : "[🌐 Google Translate]";
-            const langLabels = { uz: "O'zbekcha", ru: "Ruscha", en: "Inglizcha" };
+            const langLabels = { uz: "O'zbekcha", kaa: "Qoraqalpoqcha", ru: "Ruscha", en: "Inglizcha" };
             const lLabel = langLabels[currentTargetLang] || "O'zbekcha";
             showTemporaryNotice(`✅ ${lLabel} ovoz tayyor! ${badge}`, 2000);
           }

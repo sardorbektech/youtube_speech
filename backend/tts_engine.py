@@ -24,6 +24,9 @@ VOICES = [
     # O'zbek tili
     {"id": "uz-UZ-SardorNeural", "name": "Sardor (Erkak)", "gender": "Male", "lang": "uz", "default": True},
     {"id": "uz-UZ-MadinaNeural", "name": "Madina (Ayol)", "gender": "Female", "lang": "uz", "default": False},
+    # Qoraqalpoq tili
+    {"id": "uz-UZ-SardorNeural", "name": "Sardor (Qoraqalpoqcha/O'zbekcha)", "gender": "Male", "lang": "kaa", "default": True},
+    {"id": "uz-UZ-MadinaNeural", "name": "Madina (Qoraqalpoqcha/O'zbekcha)", "gender": "Female", "lang": "kaa", "default": False},
     # Rus tili
     {"id": "ru-RU-DmitryNeural", "name": "Dmitriy (Erkak)", "gender": "Male", "lang": "ru", "default": True},
     {"id": "ru-RU-SvetlanaNeural", "name": "Svetlana (Ayol)", "gender": "Female", "lang": "ru", "default": False},

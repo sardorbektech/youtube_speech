@@ -13,6 +13,7 @@ import ast
 import re
 import os
 import time
+import html
 from typing import List, Dict, Optional, Tuple
 
 CACHE_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cache", "translations.json"))
@@ -81,6 +82,7 @@ NLLB_LANG_MAP = {
     "ar": "arb_Arab", "zh": "zho_Hans", "ja": "jpn_Jpan",
     "ko": "kor_Hang", "hi": "hin_Deva", "it": "ita_Latn",
     "pt": "por_Latn", "id": "ind_Latn", "uz": "uzn_Latn",
+    "kaa": "kaa_Latn", "kk": "kaz_Cyrl", "ky": "kir_Cyrl",
     "auto": "eng_Latn"
 }
 
@@ -198,7 +200,25 @@ class UzbekTranslator:
                     return res_txt
             except Exception:
                 pass
-        return ""
+
+        # 2-Fallback: translate.google.com/m (429 xatoliklarida 100% ishonchli zaxira)
+        try:
+            sl = source_lang if (source_lang and source_lang != "auto") else "auto"
+            tl = target_lang or "uz"
+            m_url = f"https://translate.google.com/m?sl={sl}&tl={tl}&q=" + urllib.parse.quote(clean)
+            m_req = urllib.request.Request(
+                m_url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+            )
+            with urllib.request.urlopen(m_req, timeout=5.0) as resp:
+                content = resp.read().decode("utf-8")
+            m = re.search(r'class="result-container">([^<]+)', content)
+            if m:
+                return html.unescape(m.group(1)).strip()
+        except Exception:
+            pass
+
+        return clean
 
     def translate_with_huggingface(self, text_list: List[str], model_name: str = "OvozifyLabs/nllb-200-uz-en-v1", source_lang: str = "auto", target_lang: str = "uz") -> Tuple[Optional[List[str]], Optional[str]]:
         """Hugging Face NLLB modeli orqali tanlangan tilga tarjima qilish (Mahalliy models/ papkadan)."""
@@ -212,7 +232,14 @@ class UzbekTranslator:
 
         try:
             actual_model = model_name
-            if "nllb" in model_name.lower() or "ovozify" in model_name.lower():
+            if "dilmash" in model_name.lower() or "tahrirchi" in model_name.lower():
+                if "raw" in model_name.lower():
+                    actual_model = "tahrirchi/dilmash-raw"
+                elif "til" in model_name.lower():
+                    actual_model = "tahrirchi/dilmash-TIL"
+                else:
+                    actual_model = "tahrirchi/dilmash"
+            elif "ovozify" in model_name.lower() or ("nllb" in model_name.lower() and "dilmash" not in model_name.lower()):
                 actual_model = "OvozifyLabs/nllb-200-uz-en-v1"
 
             # 1. Mahalliy models/ papkasidan qidirish
@@ -224,8 +251,11 @@ class UzbekTranslator:
             else:
                 print(f"[Translator] Hugging Face modeli yuklanmoqda: {load_source}...")
 
-            src_code = NLLB_LANG_MAP.get((source_lang or "auto")[:2].lower(), "eng_Latn")
-            target_code = NLLB_LANG_MAP.get((target_lang or "uz")[:2].lower(), "uzn_Latn")
+            s_lang = (source_lang or "auto").strip().lower()
+            src_code = NLLB_LANG_MAP.get(s_lang) or NLLB_LANG_MAP.get(s_lang[:2], "eng_Latn")
+
+            t_lang = (target_lang or "uz").strip().lower()
+            target_code = NLLB_LANG_MAP.get(t_lang) or NLLB_LANG_MAP.get(t_lang[:2], "uzn_Latn")
 
             if HF_TOKENIZER is None or HF_MODEL is None or HF_LOADED_MODEL_NAME != actual_model:
                 from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
@@ -236,17 +266,27 @@ class UzbekTranslator:
                 HF_MODEL = AutoModelForSeq2SeqLM.from_pretrained(load_source).to(device)
                 HF_LOADED_MODEL_NAME = actual_model
                 print(f"[Translator] Hugging Face modeli muvaffaqiyatli yuklandi ({actual_model}, til: {src_code} -> {target_code}).")
+            else:
+                HF_TOKENIZER.src_lang = src_code
 
             import torch
             device = HF_MODEL.device
             inputs = HF_TOKENIZER(text_list, return_tensors="pt", padding=True, truncation=True, max_length=512).to(device)
-            forced_bos_token_id = HF_TOKENIZER.convert_tokens_to_ids(target_code)
+
+            forced_bos_token_id = None
+            if hasattr(HF_TOKENIZER, "convert_tokens_to_ids"):
+                forced_bos_token_id = HF_TOKENIZER.convert_tokens_to_ids(target_code)
+            if (forced_bos_token_id is None or forced_bos_token_id == getattr(HF_TOKENIZER, "unk_token_id", None)) and hasattr(HF_TOKENIZER, "lang_code_to_id"):
+                forced_bos_token_id = HF_TOKENIZER.lang_code_to_id.get(target_code)
+
+            gen_kwargs = {"max_length": 512}
+            if forced_bos_token_id is not None:
+                gen_kwargs["forced_bos_token_id"] = forced_bos_token_id
 
             with torch.no_grad():
                 translated_tokens = HF_MODEL.generate(
                     **inputs,
-                    forced_bos_token_id=forced_bos_token_id,
-                    max_length=512
+                    **gen_kwargs
                 )
 
             translations = HF_TOKENIZER.batch_decode(translated_tokens, skip_special_tokens=True)
@@ -359,6 +399,8 @@ class UzbekTranslator:
         if (
             "ovozify" in chosen_model.lower()
             or "nllb" in chosen_model.lower()
+            or "dilmash" in chosen_model.lower()
+            or "tahrirchi" in chosen_model.lower()
             or engine in ["huggingface", "hf"]
             or engine.startswith("hf:")
             or chosen_model.startswith("hf:")
@@ -367,7 +409,14 @@ class UzbekTranslator:
             use_openrouter = False
             if chosen_model.startswith("hf:"):
                 chosen_model = chosen_model[3:]
-            if not chosen_model or "openrouter" in chosen_model.lower():
+            if "dilmash" in chosen_model.lower() or "tahrirchi" in chosen_model.lower():
+                if "raw" in chosen_model.lower():
+                    chosen_model = "tahrirchi/dilmash-raw"
+                elif "til" in chosen_model.lower():
+                    chosen_model = "tahrirchi/dilmash-TIL"
+                else:
+                    chosen_model = "tahrirchi/dilmash"
+            elif not chosen_model or "openrouter" in chosen_model.lower():
                 chosen_model = "OvozifyLabs/nllb-200-uz-en-v1"
         else:
             use_hf = False

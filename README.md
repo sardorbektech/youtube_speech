@@ -31,9 +31,10 @@ YouTube dagi istalgan videolarni o'zbek tilida yuqori sifatli, tabiiy neyron ovo
 
 - **🌐 Google Translate (Semantik) ⭐ Standart & Ultra-tezkor:**
   - 0.2 soniyada tarjima qiladi, hech qanday qo'shimcha resurs yoki token talab qilmaydi.
-- **🤗 Hugging Face Maxsus Modeli (`OvozifyLabs/nllb-200-uz-en-v1`):**
-  - O'zbek tili uchun maxsus moslashtirilgan (fine-tuned) NLLB-200 modeli.
-  - Kengaytma popupidagi "Tarjima Usuli / Modeli" menyusidan tanlanadi.
+- **🤗 Hugging Face Maxsus Modellari:**
+  - **`OvozifyLabs/nllb-200-uz-en-v1`**: O'zbek tili uchun maxsus moslashtirilgan NLLB-200 modeli.
+  - **`tahrirchi/dilmash`**: Qoraqalpoq, O'zbek, Rus va Ingliz tillari uchun maxsus o'qitilgan neyron tarjima modeli (Dilmash corpus).
+  - Kengaytma popupidagi "Tarjima Usuli / Modeli" menyusidan bir zumda tanlanadi.
 - **🤖 OpenRouter AI:**
   - Bepul yoki pullik LLM modellar (`openrouter/free`, `gemini-2.0-flash`, `llama-3.3-70b`).
   - Agar tanlangan AI model ishlamay qolsa, avtomatik ravishda Google Translate ga o'tiladi va ekranda aniq ogohlantirish ko'rsatiladi.

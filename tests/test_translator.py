@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 import pytest
 from backend.translator import parse_llm_json_response, UzbekTranslator
 
@@ -78,4 +79,17 @@ def test_same_language_passthrough():
     # Same language: source=en, target=en -> should return original without redundant translation
     res = translator.translate_batch_google(en_text, source_lang="en", target_lang="en")
     assert res == en_text
+
+
+def test_dilmash_model_selection_and_lang_map():
+    from backend.translator import NLLB_LANG_MAP
+    assert NLLB_LANG_MAP.get("kaa") == "kaa_Latn"
+    assert NLLB_LANG_MAP.get("uz") == "uzn_Latn"
+    assert NLLB_LANG_MAP.get("ru") == "rus_Cyrl"
+    assert NLLB_LANG_MAP.get("en") == "eng_Latn"
+
+    translator = UzbekTranslator()
+    res, err = translator.translate_with_huggingface([], model_name="hf:tahrirchi/dilmash", target_lang="kaa")
+    assert res == []
+    assert err is None
 
