@@ -11,7 +11,7 @@
     <!-- Header -->
     <header class="header">
       <div class="logo-box">
-        <span class="flag-icon">🇺🇿</span>
+        <span class="flag-icon" id="header-flag">🇺🇿</span>
         <div>
           <h1 class="title">Uzbek Speaker</h1>
           <p class="subtitle">YouTube Dublyaj v7.3 (Mahsulot)</p>
@@ -31,7 +31,7 @@
             <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
             <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
           </svg>
-          <span class="toggle-title">O'zbekcha Dublyaj</span>
+          <span class="toggle-title">Dublyajni Yoqish</span>
         </div>
         <span id="toggle-desc" class="toggle-desc">O'chirilgan</span>
       </div>
@@ -60,13 +60,29 @@
     <!-- Agar model ishlamasa chiqadigan ogohlantirish qutisi -->
     <div id="model-warning-box" class="warning-banner hidden"></div>
 
-    <!-- Tarjima Dvijogi va Modeli Tanlash -->
+    <!-- Dublyaj Tili Tanlash -->
     <div class="card">
       <div class="card-icon-row">
         <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="12" cy="12" r="10"></circle>
           <line x1="2" y1="12" x2="22" y2="12"></line>
           <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+        </svg>
+        <label class="section-label" for="target-lang-select">Dublyaj Tili:</label>
+      </div>
+      <select id="target-lang-select" class="custom-select">
+        <option value="uz" selected>🇺🇿 O'zbek tili (Standart)</option>
+        <option value="ru">🇷🇺 Rus tili (Русский)</option>
+        <option value="en">🇬🇧 Ingliz tili (English)</option>
+      </select>
+    </div>
+
+    <!-- Tarjima Dvijogi va Modeli Tanlash -->
+    <div class="card">
+      <div class="card-icon-row">
+        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"></path>
+          <path d="M7 7h.01"></path>
         </svg>
         <label class="section-label" for="model-select">Tarjima Usuli / Modeli:</label>
       </div>

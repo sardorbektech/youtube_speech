@@ -84,7 +84,7 @@
   max-width: 700px;
   min-width: 240px;
   text-align: center;
-  z-index: 60;
+  z-index: 62;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
   pointer-events: none;
   transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1), transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
@@ -99,6 +99,16 @@
 .yt-uzbek-floating-box.visible {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+}
+
+/* Fullscreen va kontrollerlar yashirilgan holatda markazda qolish */
+.ytp-fullscreen .yt-uzbek-floating-box {
+  bottom: 96px;
+  max-width: 85%;
+}
+
+.ytp-autohide .yt-uzbek-floating-box {
+  bottom: 52px;
 }
 
 /* Yuqori manba qatori */

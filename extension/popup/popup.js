@@ -1,8 +1,31 @@
 const BACKEND_URL = "http://127.0.0.1:8000";
 
+const VOICES_BY_LANG = {
+  uz: [
+    { value: "uz-UZ-SardorNeural", label: "Sardor (Erkak) Standart" },
+    { value: "uz-UZ-MadinaNeural", label: "Madina (Ayol)" }
+  ],
+  ru: [
+    { value: "ru-RU-DmitryNeural", label: "Дмитрий (Мужской) Standart" },
+    { value: "ru-RU-SvetlanaNeural", label: "Светлана (Женский)" }
+  ],
+  en: [
+    { value: "en-US-GuyNeural", label: "Guy (Male) Standart" },
+    { value: "en-US-JennyNeural", label: "Jenny (Female)" }
+  ]
+};
+
+const LANG_FLAGS = {
+  uz: "🇺🇿",
+  ru: "🇷🇺",
+  en: "🇬🇧"
+};
+
 document.addEventListener("DOMContentLoaded", async () => {
+  const headerFlag = document.getElementById("header-flag");
   const dubToggle = document.getElementById("dub-toggle");
   const toggleDesc = document.getElementById("toggle-desc");
+  const targetLangSelect = document.getElementById("target-lang-select");
   const voiceSelect = document.getElementById("voice-select");
 
   const dubVolumeSlider = document.getElementById("dub-volume-slider");
@@ -32,9 +55,29 @@ document.addEventListener("DOMContentLoaded", async () => {
   const copyLogsBtn = document.getElementById("copy-logs-btn");
   const clearLogsBtn = document.getElementById("clear-logs-btn");
 
+  function updateVoiceList(lang, preferredVoice = null) {
+    const voices = VOICES_BY_LANG[lang] || VOICES_BY_LANG["uz"];
+    voiceSelect.innerHTML = "";
+    let matched = false;
+    voices.forEach(v => {
+      const opt = document.createElement("option");
+      opt.value = v.value;
+      opt.textContent = v.label;
+      if (preferredVoice && v.value === preferredVoice) {
+        opt.selected = true;
+        matched = true;
+      }
+      voiceSelect.appendChild(opt);
+    });
+    if (!matched && voices.length > 0) {
+      voiceSelect.value = voices[0].value;
+    }
+  }
+
   // 1. Saqlangan sozlamalarni yuklash
   const settings = await chrome.storage.local.get({
     dubEnabled: false,
+    targetLang: "uz",
     voice: "uz-UZ-SardorNeural",
     dubVolume: 100,
     showSubtitles: false,
@@ -43,13 +86,32 @@ document.addEventListener("DOMContentLoaded", async () => {
     customModelName: ""
   });
 
+  const currentLang = settings.targetLang || "uz";
+  if (targetLangSelect) {
+    targetLangSelect.value = currentLang;
+  }
+  if (headerFlag) {
+    headerFlag.textContent = LANG_FLAGS[currentLang] || "🇺🇿";
+  }
+  updateVoiceList(currentLang, settings.voice);
+
   dubToggle.checked = settings.dubEnabled;
   toggleDesc.textContent = settings.dubEnabled ? "Faol (Yoqilgan)" : "O'chirilgan";
-  voiceSelect.value = settings.voice || "uz-UZ-SardorNeural";
   dubVolumeSlider.value = settings.dubVolume !== undefined ? settings.dubVolume : 100;
   dubVolumeVal.textContent = `${dubVolumeSlider.value}%`;
   subtitlesToggle.checked = settings.showSubtitles || false;
   customModelInput.value = settings.customModelName || "";
+
+  if (targetLangSelect) {
+    targetLangSelect.addEventListener("change", () => {
+      const selectedLang = targetLangSelect.value;
+      if (headerFlag) {
+        headerFlag.textContent = LANG_FLAGS[selectedLang] || "🇺🇿";
+      }
+      updateVoiceList(selectedLang);
+      sendSettingsToTab();
+    });
+  }
 
   voiceSelect.addEventListener("change", () => {
     sendSettingsToTab();
@@ -223,6 +285,12 @@ document.addEventListener("DOMContentLoaded", async () => {
           const mod = response.translationModel || getEffectiveModel();
           updateSourceDisplay(eng, mod, response.aiCount, response.googleCount, isPending, response.targetModel);
 
+          if (response.targetLang && targetLangSelect && response.targetLang !== targetLangSelect.value) {
+            targetLangSelect.value = response.targetLang;
+            if (headerFlag) headerFlag.textContent = LANG_FLAGS[response.targetLang] || "🇺🇿";
+            updateVoiceList(response.targetLang, response.voice);
+          }
+
           if (response.warnings && response.warnings.length > 0) {
             modelWarningBox.textContent = `⚠️ ${response.warnings[0]}`;
             modelWarningBox.classList.remove("hidden");
@@ -238,6 +306,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   async function sendSettingsToTab() {
     const isEnabled = dubToggle.checked;
+    const targetLang = targetLangSelect ? targetLangSelect.value : "uz";
     const voice = voiceSelect.value;
     const volume = parseInt(dubVolumeSlider.value, 10);
     const showSubs = subtitlesToggle.checked;
@@ -247,6 +316,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     await chrome.storage.local.set({
       dubEnabled: isEnabled,
+      targetLang: targetLang,
       voice: voice,
       dubVolume: volume,
       showSubtitles: showSubs,
@@ -260,6 +330,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       chrome.tabs.sendMessage(tab.id, {
         action: "UPDATE_CONFIG",
         dubEnabled: isEnabled,
+        targetLang: targetLang,
         voice: voice,
         dubVolume: volume,
         showSubtitles: showSubs,

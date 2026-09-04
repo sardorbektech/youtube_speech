@@ -20,9 +20,18 @@ AUDIO_CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", 
 os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
 
 VOICES = [
-    {"id": "uz-UZ-SardorNeural", "name": "Sardor (Erkak)", "gender": "Male", "default": True},
-    {"id": "uz-UZ-MadinaNeural", "name": "Madina (Ayol)", "gender": "Female", "default": False}
+    # O'zbek tili
+    {"id": "uz-UZ-SardorNeural", "name": "Sardor (Erkak)", "gender": "Male", "lang": "uz", "default": True},
+    {"id": "uz-UZ-MadinaNeural", "name": "Madina (Ayol)", "gender": "Female", "lang": "uz", "default": False},
+    # Rus tili
+    {"id": "ru-RU-DmitryNeural", "name": "Dmitriy (Erkak)", "gender": "Male", "lang": "ru", "default": True},
+    {"id": "ru-RU-SvetlanaNeural", "name": "Svetlana (Ayol)", "gender": "Female", "lang": "ru", "default": False},
+    # Ingliz tili
+    {"id": "en-US-GuyNeural", "name": "Guy (Erkak)", "gender": "Male", "lang": "en", "default": True},
+    {"id": "en-US-JennyNeural", "name": "Jenny (Ayol)", "gender": "Female", "lang": "en", "default": False}
 ]
+
+SUPPORTED_VOICES = {v["id"] for v in VOICES}
 
 IN_FLIGHT_TASKS: Dict[str, asyncio.Future] = {}
 
@@ -89,7 +98,7 @@ class UzbekTTSEngine:
         if not clean_text:
             return None
 
-        active_voice = voice if voice in ["uz-UZ-SardorNeural", "uz-UZ-MadinaNeural"] else self.default_voice
+        active_voice = voice if voice in SUPPORTED_VOICES else self.default_voice
 
         # Kesh nomi
         content_hash = hashlib.md5(f"{clean_text}_{active_voice}".encode("utf-8")).hexdigest()

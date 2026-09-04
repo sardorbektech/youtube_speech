@@ -1,5 +1,9 @@
+import sys
 from starlette.testclient import TestClient
 from backend.server import app
+
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8')
 
 def run_tests():
     client = TestClient(app)
@@ -42,6 +46,30 @@ def run_tests():
         print(f"   Audio yuklab olish statusi: {audio_res.status_code} ({len(audio_res.content)} bayt)")
         assert audio_res.status_code == 200
         assert len(audio_res.content) > 1000
+
+    # 4. Russian Dubbing test
+    print("\n--- Testing Russian Dubbing (target_lang='ru') ---")
+    res_ru = client.post("/api/dub", json={
+        "video_id": "jNQXAC9IVRw",
+        "voice": "ru-RU-DmitryNeural",
+        "target_lang": "ru"
+    })
+    assert res_ru.status_code == 200
+    ru_timeline = res_ru.json().get("timeline", [])
+    assert len(ru_timeline) > 0
+    print("Russian translated sample:", ru_timeline[0]["uzbek_text"])
+
+    # 5. English Dubbing test
+    print("\n--- Testing English Dubbing (target_lang='en') ---")
+    res_en = client.post("/api/dub", json={
+        "video_id": "jNQXAC9IVRw",
+        "voice": "en-US-GuyNeural",
+        "target_lang": "en"
+    })
+    assert res_en.status_code == 200
+    en_timeline = res_en.json().get("timeline", [])
+    assert len(en_timeline) > 0
+    print("English translated sample:", en_timeline[0]["uzbek_text"])
 
     print("\n[OK] Barcha testlar 100% muvaffaqiyatli yakunlandi!")
 

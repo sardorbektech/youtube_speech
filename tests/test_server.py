@@ -10,13 +10,36 @@ def test_server_status():
     data = res.json()
     assert data["status"] == "online"
     assert data["default_engine"] == "google"
+    assert "target_languages" in data
+    assert any(lang["code"] == "uz" for lang in data["target_languages"])
+    assert any(lang["code"] == "ru" for lang in data["target_languages"])
+    assert any(lang["code"] == "en" for lang in data["target_languages"])
 
 
 def test_server_voices():
+    # All voices
     res = client.get("/api/voices")
     assert res.status_code == 200
     voices = res.json()
-    assert len(voices) >= 2
+    assert len(voices) >= 6
+
+    # Uzbek voices
+    res_uz = client.get("/api/voices?lang=uz")
+    assert res_uz.status_code == 200
+    assert len(res_uz.json()) == 2
+    assert all(v["id"].startswith("uz-") for v in res_uz.json())
+
+    # Russian voices
+    res_ru = client.get("/api/voices?lang=ru")
+    assert res_ru.status_code == 200
+    assert len(res_ru.json()) == 2
+    assert all(v["id"].startswith("ru-") for v in res_ru.json())
+
+    # English voices
+    res_en = client.get("/api/voices?lang=en")
+    assert res_en.status_code == 200
+    assert len(res_en.json()) == 2
+    assert all(v["id"].startswith("en-") for v in res_en.json())
 
 
 def test_security_origin_check():

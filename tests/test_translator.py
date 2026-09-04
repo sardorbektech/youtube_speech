@@ -55,3 +55,27 @@ def test_multilingual_translation_to_uzbek():
     uz_tr = translator.translate_single_semantic(tr_text, source_lang="tr")
     assert uz_tr and uz_tr.lower() != tr_text.lower()
 
+
+def test_target_lang_russian_and_english():
+    translator = UzbekTranslator()
+    en_text = ["Good morning, friends."]
+
+    # Translate to Russian
+    ru_res = translator.translate_batch_google(en_text, target_lang="ru")
+    assert len(ru_res) == 1
+    assert any(w in ru_res[0].lower() for w in ["доброе", "утро", "друзья", "привет"])
+
+    # Translate to English
+    uz_text = ["Salom do'stlar"]
+    en_res = translator.translate_batch_google(uz_text, target_lang="en")
+    assert len(en_res) == 1
+    assert any(w in en_res[0].lower() for w in ["hello", "friends", "hi"])
+
+
+def test_same_language_passthrough():
+    translator = UzbekTranslator()
+    en_text = ["Hello world, this is English."]
+    # Same language: source=en, target=en -> should return original without redundant translation
+    res = translator.translate_batch_google(en_text, source_lang="en", target_lang="en")
+    assert res == en_text
+

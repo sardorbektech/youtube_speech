@@ -190,6 +190,7 @@ app.add_middleware(
 class DubRequest(BaseModel):
     video_id: str
     voice: Optional[str] = "uz-UZ-SardorNeural"
+    target_lang: Optional[str] = "uz"
     source_lang: Optional[str] = "auto"
     current_time: Optional[float] = 0.0
     window_seconds: Optional[float] = 360.0
@@ -205,8 +206,14 @@ def get_status():
 
     return {
         "status": "online",
-        "service": "YouTube Uzbek Speaker Backend v7.3 (Mahsulot)",
+        "service": "YouTube Speaker Backend v9.0 (Ko'p Tilli Dublyaj)",
         "default_engine": "google",
+        "default_lang": "uz",
+        "target_languages": [
+            {"id": "uz", "code": "uz", "name": "O'zbekcha", "flag": "🇺🇿", "default_voice": "uz-UZ-SardorNeural"},
+            {"id": "ru", "code": "ru", "name": "Русский", "flag": "🇷🇺", "default_voice": "ru-RU-DmitryNeural"},
+            {"id": "en", "code": "en", "name": "English", "flag": "🇬🇧", "default_voice": "en-US-GuyNeural"}
+        ],
         "has_openrouter": has_openrouter,
         "voices": VOICES,
         "default_models": [
@@ -219,7 +226,9 @@ def get_status():
 
 
 @app.get("/api/voices")
-def get_voices():
+def get_voices(lang: Optional[str] = None):
+    if lang:
+        return [v for v in VOICES if v.get("lang") == lang.lower()]
     return VOICES
 
 
@@ -291,24 +300,28 @@ async def background_continuous_ai_worker(
     target_engine: str,
     target_model: str,
     openrouter_key: str,
-    source_lang: str = "auto"
+    source_lang: str = "auto",
+    target_lang: str = "uz"
 ):
     """
     Fonda tanlangan AI (Lokal Hugging Face yoki OpenRouter) orqali butun videoni
-    uzluksiz partiyalarda (15 tadan) tarjima qilib boradi.
+    uzluksiz partiyalarda tarjima qilib boradi.
+    1-partiya 5 ta gap bo'lib (2-3s ichida AI ga o'tadi), keyingilari 8-12 tadan boradi.
     Natijada video davomida hech qachon Google Translate ga qaytib ketilmaydi!
     """
-    worker_key = f"{video_id}_{voice}_{target_engine}_{target_model}"
+    t_lang = (target_lang or "uz").strip().lower()
+    worker_key = f"{video_id}_{voice}_{target_engine}_{target_model}_{t_lang}"
     if worker_key in ACTIVE_AI_WORKERS:
         return
     ACTIVE_AI_WORKERS.add(worker_key)
 
-    upgrade_key = f"{video_id}_{voice}"
+    upgrade_key = f"{video_id}_{voice}_{t_lang}"
     if upgrade_key not in AI_UPGRADES:
         AI_UPGRADES[upgrade_key] = {
             "timeline": [],
             "engine": target_engine,
             "model": target_model,
+            "target_lang": t_lang,
             "timestamp": time.time()
         }
 
@@ -318,13 +331,17 @@ async def background_continuous_ai_worker(
         if not future_segments:
             future_segments = all_segments
 
-        BATCH_SIZE = 15
-        total_batches = (len(future_segments) + BATCH_SIZE - 1) // BATCH_SIZE
-        print(f"[Continuous AI] {video_id} uchun uzluksiz tarjima boshlandi ({len(future_segments)} ta gap, {total_batches} ta partiya)...")
+        curr_idx = 0
+        batch_num = 0
+        total_segs = len(future_segments)
+        print(f"[Continuous AI] {video_id} ({t_lang}) uchun uzluksiz tarjima boshlandi ({total_segs} ta gap)...")
 
-        for b_idx in range(0, len(future_segments), BATCH_SIZE):
-            batch = future_segments[b_idx:b_idx + BATCH_SIZE]
-            batch_num = b_idx // BATCH_SIZE + 1
+        while curr_idx < total_segs:
+            # 1-partiya 5 ta gap (darhol AI ga o'tish uchun), keyingilari 8-12 tadan
+            batch_size = 5 if batch_num == 0 else (8 if batch_num <= 2 else 12)
+            batch = future_segments[curr_idx:curr_idx + batch_size]
+            curr_idx += len(batch)
+            batch_num += 1
 
             trans_res = await asyncio.to_thread(
                 translator.translate_segments,
@@ -332,7 +349,8 @@ async def background_continuous_ai_worker(
                 source_lang=source_lang,
                 engine=target_engine,
                 openrouter_key=openrouter_key,
-                model_name=target_model
+                model_name=target_model,
+                target_lang=t_lang
             )
 
             upgraded_batch = []
@@ -360,8 +378,8 @@ async def background_continuous_ai_worker(
                     "audio_url": audio_url
                 })
 
-            # Dastlabki 3 ta audio faylni tezkor sintezlash
-            tts_count = min(3, len(upgraded_batch))
+            # Dastlabki 2 ta audio faylni tezkor sintezlash
+            tts_count = min(2, len(upgraded_batch))
             tts_tasks = [
                 tts_engine.generate_speech_async(
                     text=upgraded_batch[j]["uzbek_text"],
@@ -386,8 +404,9 @@ async def background_continuous_ai_worker(
             AI_UPGRADES[upgrade_key]["timeline"] = cur_timeline
             AI_UPGRADES[upgrade_key]["engine"] = target_engine
             AI_UPGRADES[upgrade_key]["model"] = target_model
+            AI_UPGRADES[upgrade_key]["target_lang"] = t_lang
             AI_UPGRADES[upgrade_key]["timestamp"] = time.time()
-            print(f"[Continuous AI] {video_id} {batch_num}/{total_batches}-partiya tayyor! Jami {len(cur_timeline)} ta AI gap keshda.")
+            print(f"[Continuous AI] {video_id} {batch_num}-partiya ({len(upgraded_batch)} ta gap) tayyor! Jami {len(cur_timeline)} ta AI gap keshda.")
 
             # Qolgan audio fayllarni ham fonda sintezlab boramiz
             if len(upgraded_batch) > tts_count:
@@ -395,9 +414,9 @@ async def background_continuous_ai_worker(
                     background_synthesize_remaining(video_id, upgraded_batch, voice, tts_count)
                 )
 
-            await asyncio.sleep(0.08)
+            await asyncio.sleep(0.05)
 
-        print(f"[Continuous AI] {video_id} uchun barcha {len(future_segments)} ta gap AI orqali to'liq tayyor bo'ldi!")
+        print(f"[Continuous AI] {video_id} uchun barcha {total_segs} ta gap AI orqali to'liq tayyor bo'ldi!")
     except Exception as e:
         print(f"[Continuous AI] Xatolik: {e}")
     finally:
@@ -405,16 +424,18 @@ async def background_continuous_ai_worker(
 
 
 @app.get("/api/dub/upgrades")
-def get_dub_upgrades(video_id: str, voice: Optional[str] = "uz-UZ-SardorNeural"):
+def get_dub_upgrades(video_id: str, voice: Optional[str] = "uz-UZ-SardorNeural", target_lang: Optional[str] = "uz"):
     """Kengaytma uchun tayyor bo'lgan AI tarjimalarni qaytarish."""
-    upgrade_key = f"{video_id.strip()}_{voice.strip()}"
-    data = AI_UPGRADES.get(upgrade_key)
+    t_lang = (target_lang or "uz").strip().lower()
+    upgrade_key = f"{video_id.strip()}_{voice.strip()}_{t_lang}"
+    data = AI_UPGRADES.get(upgrade_key) or AI_UPGRADES.get(f"{video_id.strip()}_{voice.strip()}")
     if data and data.get("timeline"):
         return {
             "has_upgrade": True,
             "timeline": data["timeline"],
             "engine": data["engine"],
             "model": data["model"],
+            "target_lang": data.get("target_lang", t_lang),
             "timestamp": data["timestamp"]
         }
     return {"has_upgrade": False, "timeline": []}
@@ -427,6 +448,7 @@ async def process_video_dub(req: DubRequest):
     openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip() or req.openrouter_key
     engine_choice = req.engine or "google"
     model_name = req.openrouter_model or "openrouter/free"
+    target_lang = (req.target_lang or "uz").strip().lower()
 
     # Smart-detection: Hugging Face modelini OpenRouter ga aslo yubormaslik
     if (
@@ -443,16 +465,12 @@ async def process_video_dub(req: DubRequest):
             model_name = "OvozifyLabs/nllb-200-uz-en-v1"
 
     video_id = req.video_id.strip()
-    voice = req.voice or "uz-UZ-SardorNeural"
+    voice = req.voice or ("uz-UZ-SardorNeural" if target_lang == "uz" else ("ru-RU-DmitryNeural" if target_lang == "ru" else "en-US-GuyNeural"))
     c_time = max(0.0, float(req.current_time or 0.0))
     # Tezkor (0.8s) boshlash uchun dastlabki oyna 75-90 sekund (15-20 ta gap) bo'ladi
     w_secs = max(45.0, min(90.0, float(req.window_seconds or 90.0)))
 
-    if not video_id:
-        raise HTTPException(status_code=400, detail="video_id kiritilmadi")
-
-    # So'rovlar deduplikatsiyasi (bir xil so'rov bir vaqtda qayta ishlanmasligi uchun)
-    req_key = f"{video_id}_{voice}_{round(c_time, 1)}_{engine_choice}_{model_name}"
+    req_key = f"{video_id}_{voice}_{c_time}_{w_secs}_{engine_choice}_{model_name}_{target_lang}"
     if req_key in IN_FLIGHT_DUB_REQUESTS:
         try:
             return await IN_FLIGHT_DUB_REQUESTS[req_key]
@@ -464,8 +482,8 @@ async def process_video_dub(req: DubRequest):
     IN_FLIGHT_DUB_REQUESTS[req_key] = future
 
     try:
-        # 1. Subtitrlarni olish
-        all_subtitles = get_video_subtitles(video_id)
+        # 1. Subtitrlarni olish (Universal til qo'llab-quvvatlovi)
+        all_subtitles = await asyncio.to_thread(get_video_subtitles, video_id, "en")
         if not all_subtitles:
             res_fail = {
                 "success": False,
@@ -486,8 +504,8 @@ async def process_video_dub(req: DubRequest):
 
         # 3. TEKSHIRUV: Ushbu oyna uchun AI segmentlari allaqachon tayyormi?
         needs_ai_upgrade = engine_choice in ["openrouter", "huggingface"]
-        upgrade_key = f"{video_id}_{voice}"
-        existing_ai_data = AI_UPGRADES.get(upgrade_key)
+        upgrade_key = f"{video_id}_{voice}_{target_lang}"
+        existing_ai_data = AI_UPGRADES.get(upgrade_key) or AI_UPGRADES.get(f"{video_id}_{voice}")
 
         ready_ai_segments = []
         if needs_ai_upgrade and existing_ai_data:
@@ -497,13 +515,12 @@ async def process_video_dub(req: DubRequest):
                 if s["end"] >= c_time and s["start"] <= window_end and s.get("source") in ["openrouter", "huggingface"]
             ]
 
-        # Agar bu oynadagi gaplarning kamida 50% allaqachon AI da tayyor bo'lsa:
-        # TO'G'RIDAN-TO'G'RI AI TIMELINE QAYTARAMIZ! Google ga qaytishga HOJAT YO'Q!
-        if needs_ai_upgrade and len(ready_ai_segments) >= max(1, int(len(window_segments) * 0.5)):
+        # Agar bu oynadagi barcha gaplar allaqachon AI da tayyor bo'lsa:
+        # TO'G'RIDAN-TO'G'RI 100% AI TIMELINE QAYTARAMIZ!
+        if needs_ai_upgrade and len(ready_ai_segments) == len(window_segments) and len(window_segments) > 0:
             timeline = ready_ai_segments
-            ai_count = sum(1 for t in timeline if t.get("source") in ["openrouter", "huggingface"])
+            ai_count = len(timeline)
             hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
-            google_count = sum(1 for t in timeline if t.get("source") == "google")
 
             result = {
                 "success": True,
@@ -514,9 +531,10 @@ async def process_video_dub(req: DubRequest):
                 "count": len(timeline),
                 "ai_count": ai_count,
                 "hf_count": hf_count,
-                "google_count": google_count,
+                "google_count": 0,
                 "translation_engine": engine_choice,
                 "translation_model": model_name,
+                "target_lang": target_lang,
                 "tts_model": voice,
                 "ai_upgrade_pending": False,
                 "target_engine": engine_choice,
@@ -540,7 +558,8 @@ async def process_video_dub(req: DubRequest):
             source_lang=effective_source_lang,
             engine="google",
             openrouter_key=openrouter_key,
-            model_name="Google Translate"
+            model_name="Google Translate",
+            target_lang=target_lang
         )
 
         warnings = []
@@ -551,6 +570,12 @@ async def process_video_dub(req: DubRequest):
         translated_segs = trans_res["segments"]
 
         for i, seg in enumerate(translated_segs):
+            # Agar ushbu gap AI_UPGRADES da allaqachon tayyor bo'lsa, uni AI da qoldiramiz (aslo Google ga qaytarmaymiz!)
+            match_ai = next((ai_s for ai_s in ready_ai_segments if abs(ai_s["start"] - seg["start"]) < 0.55), None)
+            if match_ai:
+                timeline.append(match_ai)
+                continue
+
             uz_text = seg.get("uzbek_text", "")
             source_engine = seg.get("source", "google")
             used_model = seg.get("model", "Google Translate")
@@ -574,7 +599,6 @@ async def process_video_dub(req: DubRequest):
             })
 
         # Dastlabki 1-ta audio bo'lakni tezkor sintezlash (0.2s) - foydalanuvchiga ovoz bir zumda yangrashi uchun!
-        # 2-gap va qolgan barcha gaplar fonda foydalanuvchi 1-gapni eshitayotganda sintezlanadi!
         if timeline and timeline[0].get("uzbek_text"):
             await tts_engine.generate_speech_async(
                 text=timeline[0]["uzbek_text"],
@@ -604,7 +628,8 @@ async def process_video_dub(req: DubRequest):
                     target_engine=engine_choice,
                     target_model=model_name,
                     openrouter_key=openrouter_key,
-                    source_lang=effective_source_lang
+                    source_lang=effective_source_lang,
+                    target_lang=target_lang
                 )
             )
 
@@ -622,10 +647,11 @@ async def process_video_dub(req: DubRequest):
             "ai_count": ai_count,
             "hf_count": hf_count,
             "google_count": google_count,
-            "translation_engine": trans_res["engine"],
-            "translation_model": trans_res["model"],
+            "translation_engine": "mixed" if (ai_count > 0 and google_count > 0) else (engine_choice if ai_count > 0 else trans_res["engine"]),
+            "translation_model": model_name if ai_count > 0 else trans_res["model"],
+            "target_lang": target_lang,
             "tts_model": voice,
-            "ai_upgrade_pending": needs_ai_upgrade,
+            "ai_upgrade_pending": needs_ai_upgrade and (google_count > 0),
             "target_engine": engine_choice if needs_ai_upgrade else "google",
             "target_model": model_name if needs_ai_upgrade else "Google Translate",
             "warnings": warnings,
