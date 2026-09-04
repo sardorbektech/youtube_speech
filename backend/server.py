@@ -167,39 +167,82 @@ ALLOWED_ORIGIN_PREFIXES = (
 )
 
 
-@app.middleware("http")
-async def security_origin_middleware(request: Request, call_next):
-    """Zararli saytlar orqali localhost CSRF / DNS rebinding hujumlaridan himoya."""
-    origin = request.headers.get("origin")
+class SecurityOriginMiddleware:
+    """
+    Zararli saytlar orqali localhost CSRF / DNS rebinding hujumlaridan himoya qiluvchi
+    va Chrome Private Network Access (PNA) ni to'liq qo'llab-quvvatlovchi sof ASGI middleware.
 
-    # Chrome Private Network Access (PNA) va CORS preflight OPTIONS so'rovlarini to'liq qo'llab-quvvatlash
-    if request.method == "OPTIONS":
-        res = JSONResponse(content={"ok": True})
+    MUHIM: BaseHTTPMiddleware ishlatilmaydi, chunki u audio oqimlari (range requests / partial content)
+    va mijoz aloqani uzganda (masalan videoni almashtirganda yoki seeking qilganda)
+    Starlette'da 'RuntimeError: No response returned' xatosini keltirib chiqaradi.
+    """
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        headers_dict = dict(scope.get("headers", []))
+        raw_origin = headers_dict.get(b"origin")
+        origin = raw_origin.decode("utf-8", errors="ignore") if raw_origin else None
+        method = scope.get("method", "GET")
+
+        # 1. CORS Preflight (OPTIONS) va Chrome Private Network Access (PNA) so'rovlari
+        if method == "OPTIONS":
+            resp_headers = [
+                (b"content-type", b"application/json"),
+                (b"access-control-allow-origin", origin.encode("utf-8") if origin else b"*"),
+                (b"access-control-allow-credentials", b"true"),
+                (b"access-control-allow-methods", b"GET, POST, OPTIONS, PUT, DELETE"),
+                (b"access-control-allow-headers", b"*"),
+                (b"access-control-allow-private-network", b"true"),
+                (b"content-length", b"11"),
+            ]
+            await send({"type": "http.response.start", "status": 200, "headers": resp_headers})
+            await send({"type": "http.response.body", "body": b'{"ok":true}'})
+            return
+
+        # 2. Begona / zararli saytlarni (origin) tekshirish va bloklash
         if origin:
-            res.headers["Access-Control-Allow-Origin"] = origin
-            res.headers["Access-Control-Allow-Credentials"] = "true"
-            res.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS, PUT, DELETE"
-            res.headers["Access-Control-Allow-Headers"] = "*"
-            res.headers["Access-Control-Allow-Private-Network"] = "true"
-        return res
+            is_allowed = any(origin.startswith(prefix) for prefix in ALLOWED_ORIGIN_PREFIXES)
+            if not is_allowed:
+                print(f"[Security] Bloklangan origin: {origin}")
+                body = json.dumps({"detail": f"Ruxsat berilmagan manba: {origin}"}).encode("utf-8")
+                resp_headers = [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                ]
+                await send({"type": "http.response.start", "status": 403, "headers": resp_headers})
+                await send({"type": "http.response.body", "body": body})
+                return
 
-    if origin:
-        is_allowed = any(origin.startswith(prefix) for prefix in ALLOWED_ORIGIN_PREFIXES)
-        if not is_allowed:
-            print(f"[Security] Bloklangan origin: {origin}")
-            return JSONResponse(
-                status_code=403,
-                content={"detail": f"Ruxsat berilmagan manba: {origin}"}
-            )
+        # 3. Javob sarlavhalariga PNA va CORS ruxsatlarini xavfsiz qo'shish
+        async def send_with_security_headers(message):
+            if message["type"] == "http.response.start" and origin:
+                existing_headers = list(message.get("headers", []))
+                header_names = {h[0].lower() for h in existing_headers}
+                if b"access-control-allow-origin" not in header_names:
+                    existing_headers.append((b"access-control-allow-origin", origin.encode("utf-8")))
+                if b"access-control-allow-credentials" not in header_names:
+                    existing_headers.append((b"access-control-allow-credentials", b"true"))
+                if b"access-control-allow-private-network" not in header_names:
+                    existing_headers.append((b"access-control-allow-private-network", b"true"))
+                message["headers"] = existing_headers
+            await send(message)
 
-    response = await call_next(request)
-    if origin:
-        response.headers["Access-Control-Allow-Origin"] = origin
-        response.headers["Access-Control-Allow-Credentials"] = "true"
-        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-        response.headers["Access-Control-Allow-Headers"] = "*"
-        response.headers["Access-Control-Allow-Private-Network"] = "true"
-    return response
+        try:
+            await self.app(scope, receive, send_with_security_headers)
+        except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError, OSError):
+            # Foydalanuvchi videoni almashtirganda yoki seeking qilganda brauzer ulanishni uzadi (normal holat)
+            pass
+        except BaseException as e:
+            err_str = str(e).lower()
+            if "disconnect" in err_str or "cancel" in err_str or "no response returned" in err_str:
+                pass
+            else:
+                raise
 
 
 app.add_middleware(
@@ -209,6 +252,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(SecurityOriginMiddleware)
 
 
 class DubRequest(BaseModel):
