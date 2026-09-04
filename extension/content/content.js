@@ -195,69 +195,65 @@ function bindVideoElement() {
 }
 
 function installBackgroundPlaybackKeepalive() {
-  if (document.getElementById("yt-uzbek-keepalive-script")) return;
-  const script = document.createElement("script");
-  script.id = "yt-uzbek-keepalive-script";
-  script.textContent = `
-    (function() {
-      if (window.__yt_uzbek_keepalive_installed__) return;
-      window.__yt_uzbek_keepalive_installed__ = true;
+  if (window.__yt_uzbek_keepalive_installed__) return;
+  window.__yt_uzbek_keepalive_installed__ = true;
 
-      // 1. YouTube fon rejimida (boshqa tabda) videoni to'xtatishiga yo'l qo'ymaslik
-      const cancelVisibility = function(e) {
-        e.stopImmediatePropagation();
-      };
-      window.addEventListener('visibilitychange', cancelVisibility, true);
-      document.addEventListener('visibilitychange', cancelVisibility, true);
+  // 1. YouTube fon rejimida (boshqa tabda) to'xtatishiga qarshi visibility hodisalarini ushlash
+  const cancelVisibility = function(e) {
+    e.stopImmediatePropagation();
+  };
+  window.addEventListener("visibilitychange", cancelVisibility, true);
+  document.addEventListener("visibilitychange", cancelVisibility, true);
 
-      try {
-        Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
-        Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true });
-        Object.defineProperty(document, 'webkitHidden', { get: () => false, configurable: true });
-        Object.defineProperty(document, 'webkitVisibilityState', { get: () => 'visible', configurable: true });
-      } catch (err) {}
-
-      // 2. YouTube ning "Video paused. Continue watching?" dialogini avtomatik chetlab o'tish
-      setInterval(() => {
-        try {
-          const confirmBtn = document.querySelector('yt-confirm-dialog-renderer button#confirm-button, yt-button-renderer#confirm-button button, .yt-spec-button-shape-next--call-to-action');
-          if (confirmBtn && confirmBtn.offsetParent !== null) {
-            confirmBtn.click();
-          }
-        } catch (e) {}
-      }, 1500);
-    })();
-  `;
-  (document.head || document.documentElement).appendChild(script);
+  // 2. YouTube ning "Video paused. Continue watching?" dialogini avtomatik chetlab o'tish
+  setInterval(() => {
+    try {
+      const confirmBtn = document.querySelector('yt-confirm-dialog-renderer button#confirm-button, yt-button-renderer#confirm-button button, .yt-spec-button-shape-next--call-to-action');
+      if (confirmBtn && confirmBtn.offsetParent !== null) {
+        confirmBtn.click();
+      }
+    } catch (e) {}
+  }, 2000);
 }
 
 function insertButtonAtIdealPosition(rightControls, btn) {
-  const subtitlesBtn = rightControls.querySelector(".ytp-subtitles-button");
-  const settingsBtn = rightControls.querySelector(".ytp-settings-button");
+  try {
+    const subtitlesBtn = rightControls.querySelector(".ytp-subtitles-button");
+    const settingsBtn = rightControls.querySelector(".ytp-settings-button");
 
-  // Ideal joylashuv: Subtitr [CC] tugmasidan keyin yoki Sozlamalar [⚙️] tugmasidan oldin!
-  if (subtitlesBtn && subtitlesBtn.nextSibling) {
-    rightControls.insertBefore(btn, subtitlesBtn.nextSibling);
-  } else if (settingsBtn) {
-    rightControls.insertBefore(btn, settingsBtn);
-  } else if (subtitlesBtn) {
-    rightControls.appendChild(btn);
-  } else {
-    rightControls.insertBefore(btn, rightControls.firstChild);
+    if (subtitlesBtn && subtitlesBtn.parentNode === rightControls && subtitlesBtn.nextSibling && subtitlesBtn.nextSibling.parentNode === rightControls) {
+      rightControls.insertBefore(btn, subtitlesBtn.nextSibling);
+      return;
+    }
+    if (settingsBtn && settingsBtn.parentNode === rightControls) {
+      rightControls.insertBefore(btn, settingsBtn);
+      return;
+    }
+    if (subtitlesBtn && subtitlesBtn.parentNode === rightControls) {
+      rightControls.appendChild(btn);
+      return;
+    }
+    rightControls.prepend(btn);
+  } catch (err) {
+    try {
+      rightControls.appendChild(btn);
+    } catch (e) {}
   }
 }
 
 function ensureButtonPosition() {
-  const rightControls = document.querySelector(".ytp-right-controls");
-  if (!rightControls || !playerButton || !playerButton.isConnected) return;
+  try {
+    const rightControls = document.querySelector(".ytp-right-controls");
+    if (!rightControls || !playerButton || !playerButton.isConnected) return;
 
-  const subtitlesBtn = rightControls.querySelector(".ytp-subtitles-button");
-  const settingsBtn = rightControls.querySelector(".ytp-settings-button");
-  const desiredNext = subtitlesBtn ? subtitlesBtn.nextSibling : settingsBtn;
+    const subtitlesBtn = rightControls.querySelector(".ytp-subtitles-button");
+    const settingsBtn = rightControls.querySelector(".ytp-settings-button");
+    const desiredNext = (subtitlesBtn && subtitlesBtn.parentNode === rightControls) ? subtitlesBtn.nextSibling : ((settingsBtn && settingsBtn.parentNode === rightControls) ? settingsBtn : null);
 
-  if (desiredNext && playerButton.nextSibling !== desiredNext && playerButton !== desiredNext) {
-    rightControls.insertBefore(playerButton, desiredNext);
-  }
+    if (desiredNext && desiredNext.parentNode === rightControls && playerButton.nextSibling !== desiredNext && playerButton !== desiredNext) {
+      rightControls.insertBefore(playerButton, desiredNext);
+    }
+  } catch (e) {}
 }
 
 function injectPlayerControls() {
@@ -1081,7 +1077,7 @@ function playSegment(index, seekOffset = 0) {
         onError();
       }
     }
-  }, 4000);
+  }, 8000);
 
   if (audio.readyState >= 2) {
     onCanPlay();

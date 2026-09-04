@@ -234,15 +234,11 @@ class SecurityOriginMiddleware:
 
         try:
             await self.app(scope, receive, send_with_security_headers)
-        except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError, OSError):
-            # Foydalanuvchi videoni almashtirganda yoki seeking qilganda brauzer ulanishni uzadi (normal holat)
+        except asyncio.CancelledError:
+            # Uvicorn mijoz aloqani uzganda (videoni almashtirish, seeking) taskni to'g'ri yopishi uchun CancelledError re-raise qilinadi
+            raise
+        except (ConnectionResetError, BrokenPipeError, OSError):
             pass
-        except BaseException as e:
-            err_str = str(e).lower()
-            if "disconnect" in err_str or "cancel" in err_str or "no response returned" in err_str:
-                pass
-            else:
-                raise
 
 
 app.add_middleware(
@@ -309,15 +305,21 @@ async def get_audio(filename: str):
 
     if filename in AUDIO_TEXT_MAP:
         meta = AUDIO_TEXT_MAP[filename]
-        res = await tts_engine.generate_speech_async(
-            text=meta["text"],
-            voice=meta["voice"],
-            target_duration=meta.get("duration")
-        )
-        if res and os.path.exists(res["path"]) and os.path.getsize(res["path"]) > 500:
-            return FileResponse(res["path"], media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
+        try:
+            res = await asyncio.wait_for(
+                tts_engine.generate_speech_async(
+                    text=meta["text"],
+                    voice=meta["voice"],
+                    target_duration=meta.get("duration")
+                ),
+                timeout=4.5
+            )
+            if res and os.path.exists(res["path"]) and os.path.getsize(res["path"]) > 500:
+                return FileResponse(res["path"], media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
+        except Exception as e:
+            print(f"[Audio API] On-demand sintez: {e}")
 
-    for _ in range(25):
+    for _ in range(20):
         if os.path.exists(file_path) and os.path.getsize(file_path) > 500:
             return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
         await asyncio.sleep(0.1)
@@ -344,7 +346,7 @@ async def background_synthesize_remaining(video_id: str, timeline_segments: List
     ACTIVE_JOBS.add(job_key)
 
     try:
-        batch_size = 3
+        batch_size = 2
         for i in range(start_index, len(timeline_segments), batch_size):
             if CURRENT_ACTIVE_VIDEO_ID and CURRENT_ACTIVE_VIDEO_ID != video_id:
                 print(f"[Background TTS] {video_id} to'xtatildi, yangi video: {CURRENT_ACTIVE_VIDEO_ID}")
@@ -672,28 +674,31 @@ async def process_video_dub(req: DubRequest):
             "audio_url": audio_url
         })
 
-    # Dastlabki 1-ta audio bo'lakni tezkor sintezlash (0.2s) - foydalanuvchiga ovoz bir zumda yangrashi uchun!
-    if timeline and timeline[0].get("uzbek_text"):
-        try:
-            await asyncio.wait_for(
-                tts_engine.generate_speech_async(
-                    text=timeline[0]["uzbek_text"],
-                    voice=voice,
-                    target_duration=timeline[0].get("max_window", timeline[0]["duration"])
-                ),
-                timeout=3.5
-            )
-        except Exception as e:
-            print(f"[TTS Initial Fast-Path] Ogohlantirish: {e}")
+    # Dastlabki 2-ta audio bo'lakni tezkor sintezlash - ovoz bir zumda yangrashi va 2-gapga to'xtovsiz o'tishi uchun!
+    initial_segments = timeline[:2]
+    for seg in initial_segments:
+        if seg.get("uzbek_text"):
+            try:
+                await asyncio.wait_for(
+                    tts_engine.generate_speech_async(
+                        text=seg["uzbek_text"],
+                        voice=voice,
+                        target_duration=seg.get("max_window", seg["duration"])
+                    ),
+                    timeout=3.0
+                )
+            except Exception as e:
+                print(f"[TTS Initial Fast-Path] Ogohlantirish: {e}")
 
-    # Qolgan barcha gaplarning audiosini fonda sintezlab borish
-    if len(timeline) > 1:
+    # Qolgan barcha gaplarning audiosini fonda sintezlab borish (2-gapdan boshlab)
+    next_start_idx = 2 if len(timeline) > 2 else 1
+    if len(timeline) > next_start_idx:
         asyncio.create_task(
             background_synthesize_remaining(
                 video_id=video_id,
                 timeline_segments=timeline,
                 voice=voice,
-                start_index=1
+                start_index=next_start_idx
             )
         )
 

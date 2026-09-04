@@ -8,6 +8,7 @@ O'zbek tili uchun yuqori sifatli Edge Neural TTS moduli v7.1:
 
 import asyncio
 import os
+import re
 import hashlib
 import json
 import shutil
