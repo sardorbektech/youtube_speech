@@ -66,7 +66,7 @@ def _run_ffmpeg_atempo(input_file: str, output_file: str, speed_ratio: float):
         temp_stretched
     ]
     try:
-        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5.0)
         for _ in range(5):
             try:
                 if os.path.exists(output_file):
@@ -141,7 +141,7 @@ class UzbekTTSEngine:
         try:
             # Tabiiy nutq ohangi (+0%) - so'zlar shoshilmasdan, chiroyli va ifodali aytiladi
             communicate = edge_tts.Communicate(clean_text, active_voice, rate="+0%")
-            await communicate.save(temp_path)
+            await asyncio.wait_for(communicate.save(temp_path), timeout=7.0)
 
             raw_duration = get_audio_duration(temp_path)
             if raw_duration <= 0.0:

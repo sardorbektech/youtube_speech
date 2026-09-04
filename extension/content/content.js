@@ -620,11 +620,13 @@ function resetAudioState() {
   pendingHandoffIndex = -1;
   stopAllAudios();
   hideSubtitleDisplay();
+  isLoadingWindow = false;
 }
 
 async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
   if (!videoId) return;
 
+  currentVideoId = videoId;
   const reqId = ++windowRequestId;
   isLoadingWindow = true;
 
@@ -635,11 +637,19 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
     activeFetchController = new AbortController();
 
     resetAudioState();
+    isLoadingWindow = true;
     statusMessage = "Tayyorlanmoqda...";
     const langLabels = { uz: "O'zbekcha", ru: "Ruscha", en: "Inglizcha" };
     const curLabel = langLabels[currentTargetLang] || "O'zbekcha";
     showTemporaryNotice(`⏳ ${curLabel} dublyaj yuklanmoqda...`, 2000);
   }
+
+  // 18 soniyalik qat'iy timeout (abadiy osilib qolishni 100% oldini oladi)
+  const timeoutId = setTimeout(() => {
+    if (activeFetchController && !isAppend) {
+      try { activeFetchController.abort(); } catch (e) {}
+    }
+  }, 18000);
 
   const fetchSignal = activeFetchController ? activeFetchController.signal : undefined;
 
@@ -659,14 +669,17 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       })
     });
 
-    if (reqId !== windowRequestId || videoId !== currentVideoId) return;
+    clearTimeout(timeoutId);
+
+    // Agar boshqa videoga o'tilgan bo'lsa, bu natijani tashlaymiz
+    if (videoId !== currentVideoId) return;
 
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
 
     const data = await res.json();
-    if (reqId !== windowRequestId || videoId !== currentVideoId) return;
+    if (videoId !== currentVideoId) return;
 
     if (data && data.success && data.timeline && data.timeline.length > 0) {
       windowStart = data.window_start || startTime;
@@ -725,16 +738,23 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       }
     }
   } catch (err) {
-    if (err.name === "AbortError" || videoId !== currentVideoId || reqId !== windowRequestId) {
-      return; // Yangi videoga o'tishda bekor qilingan so'rov yoki eskirgan video javobi
+    clearTimeout(timeoutId);
+    if (err.name === "AbortError" && videoId !== currentVideoId) {
+      return; // Yangi videoga o'tish sababli bekor qilingan
     }
-    if (reqId === windowRequestId && !isAppend && videoId === currentVideoId) {
-      statusMessage = "Serverga ulanmadi";
-      showTemporaryNotice("⚠️ Serverga ulanmadi! run_backend.bat ni yoqing.", 3500);
+    if (videoId === currentVideoId && !isAppend) {
+      if (err.name === "AbortError") {
+        statusMessage = "Server javob berish vaqti tugadi";
+        showTemporaryNotice("⚠️ Server javob berish vaqti tugadi (18s).", 3500);
+      } else {
+        statusMessage = "Serverga ulanmadi";
+        showTemporaryNotice("⚠️ Serverga ulanmadi! run_backend.bat ni yoqing.", 3500);
+      }
       disableDubbing();
     }
   } finally {
-    if (reqId === windowRequestId) {
+    clearTimeout(timeoutId);
+    if (reqId === windowRequestId || videoId === currentVideoId) {
       isLoadingWindow = false;
     }
   }

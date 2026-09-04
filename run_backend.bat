@@ -1,5 +1,8 @@
 @echo off
 title YouTube Uzbek Speaker - Backend Server
+chcp 65001 >nul
+set PYTHONUTF8=1
+set PYTHONIOENCODING=utf-8
 echo ====================================================
 echo   YouTube Uzbek Speaker Backend Server ishga tushmoqda
 echo   Manzil: http://127.0.0.1:8000

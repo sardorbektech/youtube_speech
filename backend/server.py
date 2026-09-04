@@ -21,8 +21,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-# Windows asyncio Proactor [WinError 10054] patch
+# Windows asyncio Proactor [WinError 10054] patch and UTF-8 console output
 if sys.platform == "win32":
+    try:
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        if hasattr(sys.stderr, "reconfigure"):
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     try:
         from asyncio.proactor_events import _ProactorBasePipeTransport
         _orig_call_connection_lost = _ProactorBasePipeTransport._call_connection_lost
@@ -615,11 +622,17 @@ async def process_video_dub(req: DubRequest):
 
     # Dastlabki 1-ta audio bo'lakni tezkor sintezlash (0.2s) - foydalanuvchiga ovoz bir zumda yangrashi uchun!
     if timeline and timeline[0].get("uzbek_text"):
-        await tts_engine.generate_speech_async(
-            text=timeline[0]["uzbek_text"],
-            voice=voice,
-            target_duration=timeline[0].get("max_window", timeline[0]["duration"])
-        )
+        try:
+            await asyncio.wait_for(
+                tts_engine.generate_speech_async(
+                    text=timeline[0]["uzbek_text"],
+                    voice=voice,
+                    target_duration=timeline[0].get("max_window", timeline[0]["duration"])
+                ),
+                timeout=3.5
+            )
+        except Exception as e:
+            print(f"[TTS Initial Fast-Path] Ogohlantirish: {e}")
 
     # Qolgan barcha gaplarning audiosini fonda sintezlab borish
     if len(timeline) > 1:
