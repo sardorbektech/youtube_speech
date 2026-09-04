@@ -130,33 +130,36 @@ class UzbekTranslator:
         delimiter = " \n ||| \n "
         combined_text = delimiter.join(text_list)
 
-        try:
-            sl = source_lang if (source_lang and source_lang != "auto") else "auto"
-            url = "https://translate.googleapis.com/translate_a/single"
-            params = {
-                "client": "gtx",
-                "sl": sl,
-                "tl": target_lang or "uz",
-                "dt": "t",
-                "q": combined_text
-            }
-            req_data = urllib.parse.urlencode(params).encode("utf-8")
-            req = urllib.request.Request(
-                url,
-                data=req_data,
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-            )
+        for attempt in range(2):
+            try:
+                sl = source_lang if (source_lang and source_lang != "auto") else "auto"
+                url = "https://translate.googleapis.com/translate_a/single"
+                params = {
+                    "client": "gtx",
+                    "sl": sl,
+                    "tl": target_lang or "uz",
+                    "dt": "t",
+                    "q": combined_text
+                }
+                req_data = urllib.parse.urlencode(params).encode("utf-8")
+                req = urllib.request.Request(
+                    url,
+                    data=req_data,
+                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+                )
 
-            with urllib.request.urlopen(req, timeout=5.0) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+                with urllib.request.urlopen(req, timeout=8.0) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
 
-            translated_full = "".join([part[0] for part in data[0] if part[0]])
-            parts = translated_full.split("|||")
+                translated_full = "".join([part[0] for part in data[0] if part[0]])
+                parts = translated_full.split("|||")
 
-            if len(parts) == len(text_list):
-                return [p.strip() for p in parts]
-        except Exception as e:
-            print(f"[Translator] Google batch xatolik: {e}")
+                if len(parts) == len(text_list):
+                    return [p.strip() for p in parts]
+            except Exception as e:
+                if attempt == 1:
+                    print(f"[Translator] Google batch xatolik: {e}")
+                time.sleep(0.3)
 
         # Fallback: yakka-yakka tarjima
         return [self.translate_single_semantic(t, source_lang, target_lang) for t in text_list]

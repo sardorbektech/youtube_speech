@@ -218,27 +218,36 @@ class SecurityOriginMiddleware:
                 await send({"type": "http.response.body", "body": body})
                 return
 
+        response_started = False
+
         # 3. Javob sarlavhalariga PNA va CORS ruxsatlarini xavfsiz qo'shish
         async def send_with_security_headers(message):
-            if message["type"] == "http.response.start" and origin:
-                existing_headers = list(message.get("headers", []))
-                header_names = {h[0].lower() for h in existing_headers}
-                if b"access-control-allow-origin" not in header_names:
-                    existing_headers.append((b"access-control-allow-origin", origin.encode("utf-8")))
-                if b"access-control-allow-credentials" not in header_names:
-                    existing_headers.append((b"access-control-allow-credentials", b"true"))
-                if b"access-control-allow-private-network" not in header_names:
-                    existing_headers.append((b"access-control-allow-private-network", b"true"))
-                message["headers"] = existing_headers
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+                if origin:
+                    existing_headers = list(message.get("headers", []))
+                    header_names = {h[0].lower() for h in existing_headers}
+                    if b"access-control-allow-origin" not in header_names:
+                        existing_headers.append((b"access-control-allow-origin", origin.encode("utf-8")))
+                    if b"access-control-allow-credentials" not in header_names:
+                        existing_headers.append((b"access-control-allow-credentials", b"true"))
+                    if b"access-control-allow-private-network" not in header_names:
+                        existing_headers.append((b"access-control-allow-private-network", b"true"))
+                    message["headers"] = existing_headers
             await send(message)
 
         try:
             await self.app(scope, receive, send_with_security_headers)
-        except asyncio.CancelledError:
-            # Uvicorn mijoz aloqani uzganda (videoni almashtirish, seeking) taskni to'g'ri yopishi uchun CancelledError re-raise qilinadi
-            raise
-        except (ConnectionResetError, BrokenPipeError, OSError):
-            pass
+        except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError, OSError):
+            # Agar mijoz aloqani uzgan bo'lsa va javob hali boshlanmagan bo'lsa,
+            # Uvicorn 500 yoki traceback chiqarmasligi uchun 204 yuborib yopamiz
+            if not response_started:
+                try:
+                    await send({"type": "http.response.start", "status": 204, "headers": [(b"content-length", b"0")]})
+                    await send({"type": "http.response.body", "body": b""})
+                except Exception:
+                    pass
 
 
 app.add_middleware(
@@ -675,25 +684,25 @@ async def process_video_dub(req: DubRequest):
             "audio_url": audio_url
         })
 
-    # Dastlabki 2-ta audio bo'lakni tezkor sintezlash - ovoz bir zumda yangrashi va 2-gapga to'xtovsiz o'tishi uchun!
-    initial_segments = timeline[:2]
-    for seg in initial_segments:
-        if seg.get("uzbek_text"):
-            try:
-                await asyncio.wait_for(
-                    tts_engine.generate_speech_async(
-                        text=seg["uzbek_text"],
-                        voice=voice,
-                        target_duration=seg.get("max_window", seg["duration"])
-                    ),
-                    timeout=5.0
-                )
-            except Exception as e:
-                err = type(e).__name__ if not str(e) else str(e)
-                print(f"[TTS Initial Fast-Path] Ogohlantirish: {err}")
+    # Dastlabki 1-ta audio bo'lakni tezkor sintezlash - birinchi ovoz kechikmasdan yangrashi uchun
+    first_synthesized = False
+    if timeline and timeline[0].get("uzbek_text"):
+        try:
+            await asyncio.wait_for(
+                tts_engine.generate_speech_async(
+                    text=timeline[0]["uzbek_text"],
+                    voice=voice,
+                    target_duration=timeline[0].get("max_window", timeline[0]["duration"])
+                ),
+                timeout=2.5
+            )
+            first_synthesized = True
+        except Exception as e:
+            err = type(e).__name__ if not str(e) else str(e)
+            print(f"[TTS Initial Fast-Path] Ogohlantirish: {err}")
 
-    # Qolgan barcha gaplarning audiosini fonda sintezlab borish (2-gapdan boshlab)
-    next_start_idx = 2 if len(timeline) > 2 else 1
+    # Qolgan barcha gaplarning audiosini fonda to'liq va ketma-ket sintezlab borish
+    next_start_idx = 1 if first_synthesized else 0
     if len(timeline) > next_start_idx:
         asyncio.create_task(
             background_synthesize_remaining(

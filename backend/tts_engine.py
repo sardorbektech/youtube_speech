@@ -112,7 +112,7 @@ class UzbekTTSEngine:
 
     def _get_semaphore(self):
         if self._sem is None:
-            self._sem = asyncio.Semaphore(1)
+            self._sem = asyncio.Semaphore(2)
         return self._sem
 
     def get_audio_filename(self, text: str, voice: str, target_duration: Optional[float] = None) -> str:
@@ -154,8 +154,8 @@ class UzbekTTSEngine:
         # 2. Agar ayni paytda boshqa so'rov ushbu faylni generatsiya qilayotgan bo'lsa, o'shani kutamiz!
         if content_hash in IN_FLIGHT_TASKS:
             try:
-                return await IN_FLIGHT_TASKS[content_hash]
-            except Exception:
+                return await asyncio.shield(IN_FLIGHT_TASKS[content_hash])
+            except (asyncio.CancelledError, Exception):
                 pass
 
         # 3. Yangi generatsiya vazifasi yaratish
