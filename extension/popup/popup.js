@@ -216,7 +216,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   async function checkServer() {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      const timeoutId = setTimeout(() => controller.abort(), 800);
       const res = await fetch(`${BACKEND_URL}/api/status`, {
         cache: "no-store",
         signal: controller.signal
@@ -405,15 +405,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     sendSettingsToTab();
   });
 
-  refreshBtn.addEventListener("click", async () => {
+  refreshBtn.addEventListener("click", () => {
     processStatus.textContent = "Tekshirilmoqda...";
     modelWarningBox.classList.add("hidden");
-    await checkServer();
-    await checkActiveTab();
+    checkServer();
+    checkActiveTab();
     loadDiagnostics();
   });
 
-  await checkServer();
-  await checkActiveTab();
-  loadDiagnostics();
+  // Parallel fonda zudlik bilan ishga tushirish (UI ni aslo kechiktirmaslik)
+  checkServer();
+  checkActiveTab();
 });

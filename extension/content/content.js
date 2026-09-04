@@ -70,6 +70,7 @@ function getVideoIdFromUrl() {
 }
 
 function init() {
+  installBackgroundPlaybackKeepalive();
   bindVideoElement();
   injectPlayerControls();
   createFloatingBox();
@@ -95,6 +96,8 @@ function init() {
     }
     if (!playerButton || !playerButton.isConnected) {
       injectPlayerControls();
+    } else {
+      ensureButtonPosition();
     }
     ensureFloatingBoxAttached();
   }, 500);
@@ -167,6 +170,72 @@ function bindVideoElement() {
   }
 }
 
+function installBackgroundPlaybackKeepalive() {
+  if (document.getElementById("yt-uzbek-keepalive-script")) return;
+  const script = document.createElement("script");
+  script.id = "yt-uzbek-keepalive-script";
+  script.textContent = `
+    (function() {
+      if (window.__yt_uzbek_keepalive_installed__) return;
+      window.__yt_uzbek_keepalive_installed__ = true;
+
+      // 1. YouTube fon rejimida (boshqa tabda) videoni to'xtatishiga yo'l qo'ymaslik
+      const cancelVisibility = function(e) {
+        e.stopImmediatePropagation();
+      };
+      window.addEventListener('visibilitychange', cancelVisibility, true);
+      document.addEventListener('visibilitychange', cancelVisibility, true);
+
+      try {
+        Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
+        Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true });
+        Object.defineProperty(document, 'webkitHidden', { get: () => false, configurable: true });
+        Object.defineProperty(document, 'webkitVisibilityState', { get: () => 'visible', configurable: true });
+      } catch (err) {}
+
+      // 2. YouTube ning "Video paused. Continue watching?" dialogini avtomatik chetlab o'tish
+      setInterval(() => {
+        try {
+          const confirmBtn = document.querySelector('yt-confirm-dialog-renderer button#confirm-button, yt-button-renderer#confirm-button button, .yt-spec-button-shape-next--call-to-action');
+          if (confirmBtn && confirmBtn.offsetParent !== null) {
+            confirmBtn.click();
+          }
+        } catch (e) {}
+      }, 1500);
+    })();
+  `;
+  (document.head || document.documentElement).appendChild(script);
+}
+
+function insertButtonAtIdealPosition(rightControls, btn) {
+  const subtitlesBtn = rightControls.querySelector(".ytp-subtitles-button");
+  const settingsBtn = rightControls.querySelector(".ytp-settings-button");
+
+  // Ideal joylashuv: Subtitr [CC] tugmasidan keyin yoki Sozlamalar [⚙️] tugmasidan oldin!
+  if (subtitlesBtn && subtitlesBtn.nextSibling) {
+    rightControls.insertBefore(btn, subtitlesBtn.nextSibling);
+  } else if (settingsBtn) {
+    rightControls.insertBefore(btn, settingsBtn);
+  } else if (subtitlesBtn) {
+    rightControls.appendChild(btn);
+  } else {
+    rightControls.insertBefore(btn, rightControls.firstChild);
+  }
+}
+
+function ensureButtonPosition() {
+  const rightControls = document.querySelector(".ytp-right-controls");
+  if (!rightControls || !playerButton || !playerButton.isConnected) return;
+
+  const subtitlesBtn = rightControls.querySelector(".ytp-subtitles-button");
+  const settingsBtn = rightControls.querySelector(".ytp-settings-button");
+  const desiredNext = subtitlesBtn ? subtitlesBtn.nextSibling : settingsBtn;
+
+  if (desiredNext && playerButton.nextSibling !== desiredNext && playerButton !== desiredNext) {
+    rightControls.insertBefore(playerButton, desiredNext);
+  }
+}
+
 function injectPlayerControls() {
   const rightControls = document.querySelector(".ytp-right-controls");
   if (!rightControls) return;
@@ -174,19 +243,20 @@ function injectPlayerControls() {
   const existingBtn = document.querySelector(".ytp-uzbek-native-btn");
   if (existingBtn && existingBtn.isConnected) {
     playerButton = existingBtn;
+    ensureButtonPosition();
     return;
   }
 
   playerButton = document.createElement("button");
   playerButton.className = "ytp-button ytp-uzbek-native-btn";
-  playerButton.title = "O'zbekcha Dublyaj (Yoqish/O'chirish)";
-  playerButton.setAttribute("aria-label", "O'zbekcha Dublyaj");
+  playerButton.title = "Dublyaj (Yoqish/O'chirish)";
+  playerButton.setAttribute("aria-label", "Dublyaj");
 
   playerButton.innerHTML = `
     <svg height="100%" version="1.1" viewBox="0 0 36 36" width="100%">
-      <path class="uz-headphone-path" d="M12 18c0-3.31 2.69-6 6-6s6 2.69 6 6v6h-3v-6c0-1.66-1.34-3-3-3s-3 1.34-3 3v6h-3v-6zm10 0v4.5c0 .83.67 1.5 1.5 1.5h1.5v-6h-3zm-9 0h-3v6h1.5c.83 0 1.5-.67 1.5-1.5V18z"/>
+      <path class="uz-headphone-path" d="M11 18c0-3.86 3.14-7 7-7s7 3.14 7 7v4.5c0 1.38-1.12 2.5-2.5 2.5h-1v-6h2v-1c0-3.03-2.47-5.5-5.5-5.5S12 14.97 12 18v1h2v6h-1c-1.38 0-2.5-1.12-2.5-2.5V18z"/>
       <text class="uz-text-label" x="18" y="30" text-anchor="middle">UZ</text>
-      <circle class="uz-status-dot" cx="26" cy="11" r="2.5" />
+      <circle class="uz-status-dot" cx="26.5" cy="11" r="2.2" />
     </svg>
   `;
 
@@ -209,7 +279,7 @@ function injectPlayerControls() {
     }
   });
 
-  rightControls.insertBefore(playerButton, rightControls.firstChild);
+  insertButtonAtIdealPosition(rightControls, playerButton);
   updateButtonState();
 }
 
@@ -258,7 +328,7 @@ function createFloatingBox() {
   floatingBox.className = "yt-uzbek-floating-box";
   floatingBox.innerHTML = `
     <div class="yt-uz-header-row">
-      <span class="uz-flag" id="yt-floating-flag">🇺🇿</span>
+      <span class="yt-lang-pill" id="yt-floating-flag">🇺🇿 UZ</span>
       <span id="yt-uz-source-badge" class="yt-uz-source-badge google">
         <span class="badge-pulse-dot"></span>
         <span id="yt-uz-source-text">🌐 Google Translate</span>
@@ -304,8 +374,8 @@ function updateSubtitleDisplay(text, source = "google", model = "") {
   const flagSpan = floatingBox.querySelector("#yt-floating-flag");
 
   if (flagSpan) {
-    const flags = { uz: "🇺🇿", ru: "🇷🇺", en: "🇬🇧" };
-    flagSpan.textContent = flags[currentTargetLang] || "🇺🇿";
+    const pills = { uz: "🇺🇿 UZ", ru: "🇷🇺 RU", en: "🇬🇧 EN" };
+    flagSpan.textContent = pills[currentTargetLang] || "🇺🇿 UZ";
   }
 
   if (textBox) textBox.textContent = text;
@@ -487,6 +557,11 @@ function resetAudioState() {
   stopAiUpgradeWatcher();
   isAiUpgradePending = false;
   stopAllAudios();
+  for (const aud of audioPool.values()) {
+    try {
+      if (aud.parentElement) aud.parentElement.removeChild(aud);
+    } catch (e) {}
+  }
   audioPool.clear();
   activeSegmentIndex = -1;
   hideSubtitleDisplay();
@@ -611,6 +686,19 @@ function disableDubbing() {
   updateButtonState();
 }
 
+let audioContainer = null;
+function ensureAudioHost() {
+  if (!audioContainer || !audioContainer.isConnected) {
+    audioContainer = document.getElementById("yt-uzbek-audio-container");
+    if (!audioContainer) {
+      audioContainer = document.createElement("div");
+      audioContainer.id = "yt-uzbek-audio-container";
+      audioContainer.style.display = "none";
+      document.body.appendChild(audioContainer);
+    }
+  }
+}
+
 function getOrCreateAudio(index) {
   if (index < 0 || index >= timeline.length) return null;
 
@@ -626,7 +714,15 @@ function getOrCreateAudio(index) {
   audio.preload = "auto";
   audio.volume = dubVolume / 100.0;
 
+  ensureAudioHost();
+  if (audioContainer) {
+    audioContainer.appendChild(audio);
+  }
+
   audio.addEventListener("error", () => {
+    try {
+      if (audio.parentElement) audio.parentElement.removeChild(audio);
+    } catch (e) {}
     audioPool.delete(index);
   }, { once: true });
 
@@ -643,6 +739,9 @@ function pruneAudioPool(currentIndex) {
           aud.pause();
           aud.src = "";
           aud.load();
+          if (aud.parentElement) {
+            aud.parentElement.removeChild(aud);
+          }
         } catch (e) {}
         audioPool.delete(idx);
       }
