@@ -222,12 +222,17 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
                 "--skip-download",
                 "--write-subs",
                 "--write-auto-subs",
-                "--sub-lang", "all,-live_chat",
+                "--sub-lang", "en.*,ru.*,uz.*,auto.*,all",
                 "--sub-format", "vtt",
+                "--no-warnings",
+                "--socket-timeout", "5",
                 "-o", output_tmpl,
                 url
             ]
-            subprocess.run(cmd, capture_output=True, text=True)
+            try:
+                subprocess.run(cmd, capture_output=True, text=True, timeout=8.0)
+            except Exception:
+                pass
             vtt_file = None
             for f in os.listdir(tmpdir):
                 if f.endswith(".vtt"):

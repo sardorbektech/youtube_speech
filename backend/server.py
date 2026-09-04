@@ -57,6 +57,7 @@ os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
 ACTIVE_JOBS: Set[str] = set()
 IN_FLIGHT_DUB_REQUESTS: Dict[str, asyncio.Future] = {}
 AUDIO_TEXT_MAP: Dict[str, Dict] = {}
+CURRENT_ACTIVE_VIDEO_ID: Optional[str] = None
 
 
 def record_audio_text(filename: str, text: str, voice: str, duration: float):
@@ -270,6 +271,9 @@ async def background_synthesize_remaining(video_id: str, timeline_segments: List
     try:
         batch_size = 3
         for i in range(start_index, len(timeline_segments), batch_size):
+            if CURRENT_ACTIVE_VIDEO_ID and CURRENT_ACTIVE_VIDEO_ID != video_id:
+                print(f"[Background TTS] {video_id} to'xtatildi, yangi video: {CURRENT_ACTIVE_VIDEO_ID}")
+                break
             batch = timeline_segments[i:i + batch_size]
             tasks = [
                 tts_engine.generate_speech_async(
@@ -337,6 +341,11 @@ async def background_continuous_ai_worker(
         print(f"[Continuous AI] {video_id} ({t_lang}) uchun uzluksiz tarjima boshlandi ({total_segs} ta gap)...")
 
         while curr_idx < total_segs:
+            # Agar foydalanuvchi boshqa videoga o'tgan bo'lsa, zudlik bilan to'xtatamiz!
+            if CURRENT_ACTIVE_VIDEO_ID and CURRENT_ACTIVE_VIDEO_ID != video_id:
+                print(f"[Continuous AI] {video_id} to'xtatildi, yangi video: {CURRENT_ACTIVE_VIDEO_ID}")
+                break
+
             # 1-partiya 5 ta gap (darhol AI ga o'tish uchun), keyingilari 8-12 tadan
             batch_size = 5 if batch_num == 0 else (8 if batch_num <= 2 else 12)
             batch = future_segments[curr_idx:curr_idx + batch_size]
@@ -466,11 +475,14 @@ async def process_video_dub(req: DubRequest):
         if not model_name or "openrouter" in model_name.lower():
             model_name = "OvozifyLabs/nllb-200-uz-en-v1"
 
+    global CURRENT_ACTIVE_VIDEO_ID
     video_id = req.video_id.strip()
+    CURRENT_ACTIVE_VIDEO_ID = video_id
+
     voice = req.voice or ("uz-UZ-SardorNeural" if target_lang == "uz" else ("ru-RU-DmitryNeural" if target_lang == "ru" else "en-US-GuyNeural"))
     c_time = max(0.0, float(req.current_time or 0.0))
-    # Tezkor (0.8s) boshlash uchun dastlabki oyna 75-90 sekund (15-20 ta gap) bo'ladi
-    w_secs = max(45.0, min(90.0, float(req.window_seconds or 90.0)))
+    # Tezkor (0.3s) boshlash uchun dastlabki oyna 45-60 sekund (8-15 ta gap) bo'ladi
+    w_secs = max(35.0, min(90.0, float(req.window_seconds or 45.0)))
 
     req_key = f"{video_id}_{voice}_{c_time}_{w_secs}_{engine_choice}_{model_name}_{target_lang}"
     if req_key in IN_FLIGHT_DUB_REQUESTS:

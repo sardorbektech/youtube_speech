@@ -75,10 +75,20 @@ function init() {
   injectPlayerControls();
   createFloatingBox();
 
-  // YouTube SPA hodisalari (Video almashtirish)
-  window.addEventListener("yt-navigate-start", onNavigateStart);
-  window.addEventListener("yt-navigate-finish", onNavigateFinish);
-  window.addEventListener("popstate", onNavigateFinish);
+  // YouTube SPA hodisalari (Video almashtirishni 100% ishonchli ushlash)
+  document.addEventListener("yt-navigate-start", onNavigateStart, true);
+  document.addEventListener("yt-navigate-finish", onNavigateFinish, true);
+  document.addEventListener("yt-page-data-updated", onNavigateFinish, true);
+  document.addEventListener("yt-action", (e) => {
+    const activeId = getVideoIdFromUrl();
+    if (activeId && activeId !== currentVideoId) {
+      onNavigateStart();
+      handleVideoChange(activeId);
+    }
+  }, true);
+  window.addEventListener("yt-navigate-start", onNavigateStart, true);
+  window.addEventListener("yt-navigate-finish", onNavigateFinish, true);
+  window.addEventListener("popstate", onNavigateFinish, true);
 
   // Sinxronizatsiya sikli (har 40 ms)
   if (syncInterval) clearInterval(syncInterval);
@@ -111,13 +121,12 @@ function init() {
 // Yangi videoga o'tish boshlanganda (eski jarayonlarni bir zumda to'xtatish)
 function onNavigateStart() {
   if (activeFetchController) {
-    activeFetchController.abort();
+    try { activeFetchController.abort(); } catch (e) {}
     activeFetchController = null;
   }
-  resetAudioState();
   windowRequestId++;
-  timeline = [];
   isLoadingWindow = false;
+  resetAudioState();
   hideSubtitleDisplay();
 }
 
@@ -130,12 +139,11 @@ function onNavigateFinish() {
 
 function handleVideoChange(newVideoId) {
   if (activeFetchController) {
-    activeFetchController.abort();
+    try { activeFetchController.abort(); } catch (e) {}
     activeFetchController = null;
   }
   currentVideoId = newVideoId;
   resetAudioState();
-  timeline = [];
   windowRequestId++;
   isLoadingWindow = false;
 
@@ -464,7 +472,7 @@ function deduplicateTimeline(list) {
   return result;
 }
 
-// Barcha chalayotgan va yuklanayotgan audiolarni zudlik bilan to'xtatish (Concurrency Lock)
+// Barcha chalayotgan va yuklanayotgan audiolarni zudlik bilan yo'q qilish (Total Teardown)
 function stopAllAudios() {
   activeAudioId++; // Yangi id eski barcha oncanplay va kechikkan startPlay larni bekor qiladi
   pendingHandoffIndex = -1;
@@ -473,9 +481,16 @@ function stopAllAudios() {
     try {
       currentAudio.onended = null;
       currentAudio.oncanplay = null;
+      currentAudio.onerror = null;
       currentAudio.pause();
       currentAudio.currentTime = 0;
       currentAudio._hasEnded = true;
+      currentAudio.removeAttribute("src");
+      currentAudio.src = "";
+      currentAudio.load();
+      if (currentAudio.parentElement) {
+        currentAudio.parentElement.removeChild(currentAudio);
+      }
     } catch (e) {}
     currentAudio = null;
   }
@@ -484,11 +499,37 @@ function stopAllAudios() {
     try {
       audio.onended = null;
       audio.oncanplay = null;
-      if (!audio.paused) {
-        audio.pause();
-        audio.currentTime = 0;
+      audio.onerror = null;
+      audio.pause();
+      audio.currentTime = 0;
+      audio._hasEnded = true;
+      audio.removeAttribute("src");
+      audio.src = "";
+      audio.load();
+      if (audio.parentElement) {
+        audio.parentElement.removeChild(audio);
       }
     } catch (e) {}
+  }
+  audioPool.clear();
+
+  // Audio container'dagi har qanday qolib ketgan audio elementlarni to'liq tozalash
+  const container = document.getElementById("yt-uzbek-audio-container");
+  if (container) {
+    const looseAudios = container.querySelectorAll("audio");
+    looseAudios.forEach(aud => {
+      try {
+        aud.onended = null;
+        aud.oncanplay = null;
+        aud.onerror = null;
+        aud.pause();
+        aud.removeAttribute("src");
+        aud.src = "";
+        aud.load();
+        if (aud.parentElement) aud.parentElement.removeChild(aud);
+      } catch (e) {}
+    });
+    container.innerHTML = "";
   }
 }
 
@@ -552,18 +593,14 @@ function applyAiUpgrade(upData) {
   }
 }
 
-// Xavfsiz audio to'xtatish
+// Xavfsiz audio to'xtatish va xotirani tozalash
 function resetAudioState() {
   stopAiUpgradeWatcher();
   isAiUpgradePending = false;
-  stopAllAudios();
-  for (const aud of audioPool.values()) {
-    try {
-      if (aud.parentElement) aud.parentElement.removeChild(aud);
-    } catch (e) {}
-  }
-  audioPool.clear();
+  timeline = [];
   activeSegmentIndex = -1;
+  pendingHandoffIndex = -1;
+  stopAllAudios();
   hideSubtitleDisplay();
 }
 
@@ -580,7 +617,6 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
     activeFetchController = new AbortController();
 
     resetAudioState();
-    timeline = [];
     statusMessage = "Tayyorlanmoqda...";
     const langLabels = { uz: "O'zbekcha", ru: "Ruscha", en: "Inglizcha" };
     const curLabel = langLabels[currentTargetLang] || "O'zbekcha";
@@ -598,7 +634,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
         video_id: videoId,
         voice: currentVoice,
         current_time: startTime,
-        window_seconds: 90,
+        window_seconds: isAppend ? 90 : 45,
         engine: currentEngine,
         openrouter_model: userOpenRouterModel || undefined,
         target_lang: currentTargetLang || "uz"
@@ -792,11 +828,20 @@ function computeSegmentTargetRate(seg, audioDuration, currentVideoTime) {
 }
 
 function checkFastSync() {
+  const activeId = getVideoIdFromUrl();
+  if (activeId !== currentVideoId) {
+    onNavigateStart();
+    if (activeId) {
+      handleVideoChange(activeId);
+    }
+    return;
+  }
+
   if (!isDubEnabled || !timeline || timeline.length === 0 || !videoElement || videoElement.paused) return;
 
   const currentTime = videoElement.currentTime;
 
-  if (windowEnd > 0 && currentTime >= (windowEnd - 60) && !isLoadingWindow) {
+  if (windowEnd > 0 && currentTime >= (windowEnd - 30) && !isLoadingWindow) {
     loadDubbingWindow(currentVideoId, windowEnd, true);
   }
 
