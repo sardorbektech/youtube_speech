@@ -569,6 +569,7 @@ function applyAiUpgrade(upData) {
           timeline[matchIdx].audio_url = upSeg.audio_url;
           timeline[matchIdx].source = upSeg.source;
           timeline[matchIdx].model = upSeg.model;
+          timeline[matchIdx]._failed = false;
 
           if (audioPool.has(matchIdx)) {
             const oldAudio = audioPool.get(matchIdx);
@@ -934,6 +935,12 @@ function checkFastSync() {
 
   if (segIndex !== -1) {
     if (segIndex !== activeSegmentIndex) {
+      if (timeline[segIndex]._failed) {
+        activeSegmentIndex = segIndex;
+        updateSubtitleDisplay(timeline[segIndex].uzbek_text, timeline[segIndex].source || "google", timeline[segIndex].model || "");
+        return;
+      }
+
       const isCurrentAudioStillSpeaking = currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && (currentAudio.duration - currentAudio.currentTime) > 0.08;
 
       if (isCurrentAudioStillSpeaking && segIndex > activeSegmentIndex) {
@@ -1060,9 +1067,8 @@ function playSegment(index, seekOffset = 0) {
     audio.onerror = null;
     if (activeAudioId !== thisAudioId || currentVideoId !== thisVideoId) return;
     console.warn(`[Dub] Audio yuklanmadi (${index}), keyingisiga o'tkazilmoqda:`, seg.audio_url);
-    activeSegmentIndex = -1;
+    seg._failed = true;
     currentAudio = null;
-    setTimeout(checkFastSync, 60);
   };
 
   audio.oncanplay = onCanPlay;

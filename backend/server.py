@@ -18,7 +18,7 @@ from typing import Optional, List, Dict, Set
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 # Windows asyncio Proactor [WinError 10054] patch and UTF-8 console output
@@ -307,77 +307,122 @@ def get_voices(lang: Optional[str] = None):
 
 @app.get("/api/audio/{filename}")
 async def get_audio(filename: str):
-    file_path = os.path.join(AUDIO_CACHE_DIR, filename)
-
-    if os.path.exists(file_path) and os.path.getsize(file_path) > 500:
-        return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
-
-    if filename in AUDIO_TEXT_MAP:
-        meta = AUDIO_TEXT_MAP[filename]
-        try:
-            res = await asyncio.wait_for(
-                tts_engine.generate_speech_async(
-                    text=meta["text"],
-                    voice=meta["voice"],
-                    target_duration=meta.get("duration")
-                ),
-                timeout=8.0
-            )
-            if res and os.path.exists(res["path"]) and os.path.getsize(res["path"]) > 1000:
-                return FileResponse(res["path"], media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
-        except Exception as e:
-            err_msg = type(e).__name__ if not str(e) else str(e)
-            print(f"[Audio API] On-demand sintez ({filename}): {err_msg}")
-
-    for _ in range(25):
-        if os.path.exists(file_path) and os.path.getsize(file_path) > 1000:
-            return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
-        await asyncio.sleep(0.1)
-
-    # Agar audio yaratilmagan bo'lsa, fayl keshini ZARARLAMASLIK uchun
-    # alohida vaqtinchalik sukunatli fayl qaytaramiz (file_path ustiga yozilmaydi)
-    fallback_silent = os.path.join(AUDIO_CACHE_DIR, "_temp_silent_fallback.mp3")
     try:
-        if not os.path.exists(fallback_silent) or os.path.getsize(fallback_silent) < 500:
-            create_silent_mp3(fallback_silent, 0.5)
-        if os.path.exists(fallback_silent):
-            return FileResponse(fallback_silent, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
-    except Exception as e:
-        print(f"[Audio API] Silent fallback xatolik: {e}")
+        file_path = os.path.join(AUDIO_CACHE_DIR, filename)
 
-    raise HTTPException(status_code=404, detail="Audio hali tayyor emas")
+        if os.path.exists(file_path) and os.path.getsize(file_path) > 500:
+            return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
+
+        if filename in AUDIO_TEXT_MAP:
+            meta = AUDIO_TEXT_MAP[filename]
+            try:
+                res = await asyncio.wait_for(
+                    tts_engine.generate_speech_async(
+                        text=meta["text"],
+                        voice=meta["voice"],
+                        target_duration=meta.get("duration")
+                    ),
+                    timeout=8.0
+                )
+                if res and os.path.exists(res["path"]) and os.path.getsize(res["path"]) > 1000:
+                    return FileResponse(res["path"], media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
+            except Exception as e:
+                err_msg = type(e).__name__ if not str(e) else str(e)
+                print(f"[Audio API] On-demand sintez ({filename}): {err_msg}")
+
+        for _ in range(25):
+            if os.path.exists(file_path) and os.path.getsize(file_path) > 1000:
+                return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
+            await asyncio.sleep(0.1)
+
+        # Agar audio yaratilmagan bo'lsa, fayl keshini ZARARLAMASLIK uchun
+        # alohida vaqtinchalik sukunatli fayl qaytaramiz (file_path ustiga yozilmaydi)
+        fallback_silent = os.path.join(AUDIO_CACHE_DIR, "_temp_silent_fallback.mp3")
+        try:
+            if not os.path.exists(fallback_silent) or os.path.getsize(fallback_silent) < 500:
+                create_silent_mp3(fallback_silent, 0.5)
+            if os.path.exists(fallback_silent):
+                return FileResponse(fallback_silent, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
+        except Exception as e:
+            print(f"[Audio API] Silent fallback xatolik: {e}")
+
+        raise HTTPException(status_code=404, detail="Audio hali tayyor emas")
+    except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError):
+        return Response(status_code=204)
 
 
 AI_UPGRADES: Dict[str, Dict[str, any]] = {}
 
+TTS_QUEUE: asyncio.Queue = asyncio.Queue()
+TTS_WORKER_TASK = None
+ENQUEUED_AUDIO_KEYS: Set[str] = set()
 
-async def background_synthesize_remaining(video_id: str, timeline_segments: List[Dict], voice: str, start_index: int):
-    """Qolgan barcha gaplarning audiosini fonda xavfsiz va navbatma-navbat sintezlash."""
-    job_key = f"{video_id}_{voice}_{start_index}"
-    if job_key in ACTIVE_JOBS:
-        return
-    ACTIVE_JOBS.add(job_key)
 
-    try:
-        for i in range(start_index, len(timeline_segments)):
+async def tts_queue_worker():
+    """Fonda barcha gaplarni ketma-ket sintezlovchi mustaqil ishchi."""
+    while True:
+        try:
+            item = await TTS_QUEUE.get()
+            if not item:
+                TTS_QUEUE.task_done()
+                continue
+
+            video_id = item["video_id"]
             if CURRENT_ACTIVE_VIDEO_ID and CURRENT_ACTIVE_VIDEO_ID != video_id:
-                print(f"[Background TTS] {video_id} to'xtatildi, yangi video: {CURRENT_ACTIVE_VIDEO_ID}")
-                break
-            seg = timeline_segments[i]
-            if seg.get("uzbek_text"):
+                TTS_QUEUE.task_done()
+                continue
+
+            filename = item["filename"]
+            final_path = os.path.join(AUDIO_CACHE_DIR, filename)
+            if not os.path.exists(final_path) or os.path.getsize(final_path) < 1000:
                 try:
                     await tts_engine.generate_speech_async(
-                        text=seg["uzbek_text"],
-                        voice=voice,
-                        target_duration=seg.get("max_window", seg.get("duration", 3.0))
+                        text=item["text"],
+                        voice=item["voice"],
+                        target_duration=item.get("duration")
                     )
                 except Exception as e:
-                    print(f"[Background TTS] Gap {i} xatosi: {e}")
+                    print(f"[TTS Queue] Sintez xatosi ({filename}): {e}")
+
+            TTS_QUEUE.task_done()
             await asyncio.sleep(0.02)
-    except Exception as e:
-        print(f"[Background TTS] Xatolik: {e}")
-    finally:
-        ACTIVE_JOBS.discard(job_key)
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            print(f"[TTS Queue Worker] Kutilmagan xatolik: {e}")
+            await asyncio.sleep(0.1)
+
+
+def enqueue_segments_for_tts(video_id: str, segments: List[Dict], voice: str):
+    """Segmentlarni fonda sintezlash navbatiga qo'shish."""
+    global TTS_WORKER_TASK
+    if TTS_WORKER_TASK is None or TTS_WORKER_TASK.done():
+        TTS_WORKER_TASK = asyncio.create_task(tts_queue_worker())
+
+    for seg in segments:
+        text = seg.get("uzbek_text", "").strip()
+        if not text:
+            continue
+        max_win = seg.get("max_window", seg.get("duration", 3.0))
+        filename = tts_engine.get_audio_filename(text, voice, max_win)
+        key = f"{video_id}_{filename}"
+        if key not in ENQUEUED_AUDIO_KEYS:
+            ENQUEUED_AUDIO_KEYS.add(key)
+            filepath = os.path.join(AUDIO_CACHE_DIR, filename)
+            if not os.path.exists(filepath) or os.path.getsize(filepath) < 1000:
+                TTS_QUEUE.put_nowait({
+                    "video_id": video_id,
+                    "filename": filename,
+                    "text": text,
+                    "voice": voice,
+                    "duration": max_win
+                })
+
+
+async def background_synthesize_remaining(video_id: str, timeline_segments: List[Dict], voice: str, start_index: int = 0):
+    """Qolgan barcha gaplarning audiosini navbat orqali to'liq sintezlash."""
+    segs = timeline_segments[start_index:] if start_index > 0 else timeline_segments
+    enqueue_segments_for_tts(video_id, segs, voice)
 
 
 ACTIVE_AI_WORKERS: Set[str] = set()
@@ -506,11 +551,8 @@ async def background_continuous_ai_worker(
             AI_UPGRADES[upgrade_key]["timestamp"] = time.time()
             print(f"[Continuous AI] {video_id} {batch_num}-partiya ({len(upgraded_batch)} ta gap) tayyor! Jami {len(cur_timeline)} ta AI gap keshda.")
 
-            # Qolgan audio fayllarni ham fonda sintezlab boramiz
-            if len(upgraded_batch) > tts_count:
-                asyncio.create_task(
-                    background_synthesize_remaining(video_id, upgraded_batch, voice, tts_count)
-                )
+            # Barcha audio fayllarni navbat orqali fonda to'liq sintezlash (barcha gaplar kafolatlanadi)
+            enqueue_segments_for_tts(video_id, upgraded_batch, voice)
 
             await asyncio.sleep(0.05)
 
@@ -628,6 +670,7 @@ async def process_video_dub(req: DubRequest):
             "warnings": [],
             "timeline": timeline
         }
+        enqueue_segments_for_tts(video_id, timeline, voice)
         return result
 
     # Manba tilini aniqlash (har qanday til: ingliz, rus, turk, nemis, ispan, arab va b.)
@@ -704,14 +747,7 @@ async def process_video_dub(req: DubRequest):
     # Qolgan barcha gaplarning audiosini fonda to'liq va ketma-ket sintezlab borish
     next_start_idx = 1 if first_synthesized else 0
     if len(timeline) > next_start_idx:
-        asyncio.create_task(
-            background_synthesize_remaining(
-                video_id=video_id,
-                timeline_segments=timeline,
-                voice=voice,
-                start_index=next_start_idx
-            )
-        )
+        enqueue_segments_for_tts(video_id, timeline[next_start_idx:], voice)
 
     # 5. 2-BOSQICH: Agar AI tanlangan bo'lsa, butun videoni uzluksiz fonda AI ga tarjima qilamiz!
     if needs_ai_upgrade:

@@ -155,8 +155,10 @@ class UzbekTTSEngine:
         if content_hash in IN_FLIGHT_TASKS:
             try:
                 return await asyncio.shield(IN_FLIGHT_TASKS[content_hash])
-            except (asyncio.CancelledError, Exception):
-                pass
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                return None
 
         # 3. Yangi generatsiya vazifasi yaratish
         loop = asyncio.get_running_loop()
@@ -256,6 +258,8 @@ class UzbekTTSEngine:
                 future.set_result(None)
             return None
         finally:
+            if not future.done():
+                future.set_result(None)
             IN_FLIGHT_TASKS.pop(content_hash, None)
 
 
