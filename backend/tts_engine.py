@@ -54,8 +54,8 @@ def get_audio_duration(file_path: str) -> float:
 
 
 def _run_ffmpeg_atempo(input_file: str, output_file: str, speed_ratio: float):
-    """FFmpeg ni alohida oqimda ishga tushirish (sinxrondir, ammo asyncio.to_thread orqali chaqiriladi)."""
-    ratio = min(max(speed_ratio, 0.8), 1.45)
+    """FFmpeg ni alohida oqimda ishga tushirish (ovoz balandligi/pitch buzilmaydi)."""
+    ratio = min(max(speed_ratio, 0.92), 1.35)
     temp_stretched = output_file + f".tmp_{int(time.time()*1000)}.mp3"
     cmd = [
         "ffmpeg",
@@ -88,6 +88,13 @@ class UzbekTTSEngine:
     def __init__(self):
         self.default_voice = "uz-UZ-SardorNeural"
 
+    def get_audio_filename(self, text: str, voice: str, target_duration: Optional[float] = None) -> str:
+        clean_text = text.strip()
+        active_voice = voice if voice in SUPPORTED_VOICES else self.default_voice
+        dur_tag = f"_w{round(target_duration * 2) / 2:.1f}" if (target_duration and target_duration > 0.5) else ""
+        content_hash = hashlib.md5(f"{clean_text}_{active_voice}{dur_tag}".encode("utf-8")).hexdigest()
+        return f"{content_hash}.mp3"
+
     async def generate_speech_async(
         self,
         text: str,
@@ -100,18 +107,20 @@ class UzbekTTSEngine:
 
         active_voice = voice if voice in SUPPORTED_VOICES else self.default_voice
 
-        # Kesh nomi
-        content_hash = hashlib.md5(f"{clean_text}_{active_voice}".encode("utf-8")).hexdigest()
-        final_filename = f"{content_hash}.mp3"
+        # Kesh kaliti va fayl nomi
+        final_filename = self.get_audio_filename(clean_text, active_voice, target_duration)
+        content_hash = final_filename.replace(".mp3", "")
         final_path = os.path.join(AUDIO_CACHE_DIR, final_filename)
 
         # 1. Agar keshda allaqachon mavjud bo'lsa
         if os.path.exists(final_path) and os.path.getsize(final_path) > 1000:
             duration = get_audio_duration(final_path)
+            if duration <= 0.0:
+                duration = max(0.5, len(clean_text) * 0.075)
             return {
                 "filename": final_filename,
                 "path": final_path,
-                "duration": duration,
+                "duration": round(duration, 2),
                 "cached": True
             }
 
@@ -135,10 +144,13 @@ class UzbekTTSEngine:
             await communicate.save(temp_path)
 
             raw_duration = get_audio_duration(temp_path)
+            if raw_duration <= 0.0:
+                raw_duration = max(0.5, len(clean_text) * 0.075)
 
-            # Vaqt bo'yicha video bilan sinxronlash (inson qulog'i tushunadigan tabiiy maksimal 1.38x)
-            if target_duration and target_duration > 0.5 and raw_duration > (target_duration * 1.06):
-                speed_ratio = min(1.38, raw_duration / target_duration)
+            # Speech Alignment & Duration Fitting
+            # Agar audio original speaker oynasidan oshib ketgan bo'lsa:
+            if target_duration and target_duration > 0.5 and raw_duration > (target_duration * 1.04):
+                speed_ratio = min(1.35, raw_duration / target_duration)
                 await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
                 try:
                     if os.path.exists(temp_path):
@@ -146,6 +158,20 @@ class UzbekTTSEngine:
                 except Exception:
                     pass
                 final_dur = get_audio_duration(final_path)
+                if final_dur <= 0.0:
+                    final_dur = round(raw_duration / speed_ratio, 2)
+            elif target_duration and target_duration > 2.0 and raw_duration < (target_duration * 0.72):
+                # Juda tez gapirilgan bo'lsa, mayin xotirjamlashtiramiz (0.92x)
+                speed_ratio = max(0.92, raw_duration / target_duration)
+                await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
+                try:
+                    if os.path.exists(temp_path):
+                        os.remove(temp_path)
+                except Exception:
+                    pass
+                final_dur = get_audio_duration(final_path)
+                if final_dur <= 0.0:
+                    final_dur = round(raw_duration / speed_ratio, 2)
             else:
                 try:
                     os.replace(temp_path, final_path)
@@ -163,7 +189,7 @@ class UzbekTTSEngine:
             result = {
                 "filename": final_filename,
                 "path": final_path,
-                "duration": final_dur,
+                "duration": round(final_dur, 2),
                 "cached": False
             }
             if not future.done():

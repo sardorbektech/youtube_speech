@@ -755,6 +755,42 @@ function preloadUpcoming(index) {
   pruneAudioPool(index);
 }
 
+/**
+ * Speech Alignment: Har bir segment uchun uning audio davomiyligi,
+ * mavjud oynasi (seg.max_window) va joriy ijro vaqtiga qarab optimal tezlikni hisoblaydi.
+ */
+function computeSegmentTargetRate(seg, audioDuration, currentVideoTime) {
+  const baseDur = seg.duration || 3.0;
+  const maxWindow = seg.max_window || (baseDur + (seg.pause_after || 0.0));
+  const audioDur = (audioDuration && !isNaN(audioDuration) && audioDuration > 0.1) ? audioDuration : baseDur;
+  
+  const elapsedDelay = Math.max(0, currentVideoTime - seg.start);
+  const remainingWindow = Math.max(0.4, maxWindow - elapsedDelay);
+
+  // 1. Agar audio mavjud oynadan (max_window) oshib ketgan bo'lsa:
+  // Keyingi suxandonga xalal bermaslik uchun vaqtiga moslab tezlashtiramiz (maksimal 1.35x)
+  if (audioDur > (remainingWindow - 0.1)) {
+    const neededRate = audioDur / Math.max(0.3, remainingWindow - 0.08);
+    return Math.min(1.35, Math.max(1.0, neededRate));
+  }
+
+  // 2. Agar audio asl gapdan (seg.duration) biroz uzunroq bo'lsa, ammo max_window ichiga bemalol sig'sa:
+  // Suxandon shoshilmasdan, mayin ohangda aytishi uchun 1.0x dan 1.08x gacha mayin moslaymiz
+  if (audioDur > baseDur) {
+    const gentleRate = audioDur / (baseDur + Math.min(0.4, (maxWindow - baseDur) * 0.5));
+    return Math.min(1.10, Math.max(1.0, gentleRate));
+  }
+
+  // 3. Agar audio asl gapdan juda qisqa bo'lsa (masalan aktyor 5s gapirgan, tarjima 2s):
+  // Odam hali gapirayotganda ovoz to'xtab qolmasligi uchun mayin 0.94x ga tushirib tabiiylashtiramiz
+  if (audioDur < (baseDur * 0.75) && baseDur > 2.0) {
+    const gentleCadence = audioDur / (baseDur * 0.88);
+    return Math.max(0.94, Math.min(1.0, gentleCadence));
+  }
+
+  return 1.0;
+}
+
 function checkFastSync() {
   if (!isDubEnabled || !timeline || timeline.length === 0 || !videoElement || videoElement.paused) return;
 
@@ -764,52 +800,66 @@ function checkFastSync() {
     loadDubbingWindow(currentVideoId, windowEnd, true);
   }
 
-  // 1. DASTLABKI HIMOYASI: Dinamik Tezlashuv (Dynamic Catch-Up Rate)
-  // Ohang yo'g'onlashmasligi / buzilmasligi uchun:
-  // Har doim preservesPitch = true va tezlik faqat 1.0x - 1.22x oralig'ida
-  if (currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && currentAudio.duration > 0) {
+  const baseVideoRate = videoElement ? videoElement.playbackRate : 1.0;
+
+  // 1. Jonli Drift Korreksiyasi (Har 40ms da tekshiriladi)
+  // Ovoz balandligi (pitch) mutlaqo buzilmasligi uchun preservesPitch = true
+  if (currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && currentAudio.duration > 0 && activeSegmentIndex >= 0) {
     currentAudio.preservesPitch = true;
-    const remainAudio = currentAudio.duration - currentAudio.currentTime;
-    const nextSeg = (activeSegmentIndex >= 0 && activeSegmentIndex + 1 < timeline.length) ? timeline[activeSegmentIndex + 1] : null;
+    currentAudio.mozPreservesPitch = true;
+    currentAudio.webkitPreservesPitch = true;
 
-    if (nextSeg && remainAudio > 0.15) {
-      const timeUntilNextSeg = nextSeg.start - currentTime;
-      const baseVideoRate = videoElement ? videoElement.playbackRate : 1.0;
+    const curSeg = timeline[activeSegmentIndex];
+    if (curSeg) {
+      const segRate = curSeg._calibratedRate || 1.0;
+      const elapsedInSegment = Math.max(0, currentTime - curSeg.start);
+      const expectedAudioTime = elapsedInSegment * segRate;
+      const liveDrift = expectedAudioTime - currentAudio.currentTime;
 
-      if (timeUntilNextSeg > 0.05 && remainAudio > timeUntilNextSeg) {
-        const neededMultiplier = remainAudio / Math.max(0.1, timeUntilNextSeg);
-        const targetRate = Math.min(1.22, Math.max(1.0, neededMultiplier)) * baseVideoRate;
-        currentAudio.playbackRate = targetRate;
-      } else if (timeUntilNextSeg > remainAudio + 0.2) {
-        currentAudio.playbackRate = baseVideoRate;
+      if (liveDrift > 0.20) {
+        // Audio video ortidan qolmoqda: yetkazib olish uchun 1.15x tezlashadi
+        currentAudio.playbackRate = Math.min(1.35, segRate * 1.15) * baseVideoRate;
+      } else if (liveDrift < -0.20) {
+        // Audio oldinga o'tib ketyapti: sekinlashadi
+        currentAudio.playbackRate = Math.max(0.92, segRate * 0.90) * baseVideoRate;
+      } else {
+        // Sinxron: mo'ljallangan kalibrlangan tezlikda davom etadi
+        currentAudio.playbackRate = segRate * baseVideoRate;
       }
     }
   }
 
-  const syncTime = currentTime + 0.08;
+  const syncTime = currentTime + 0.05;
 
-  // Segmentni topish
+  // Segmentni aniqlash
   const segIndex = timeline.findIndex(seg => {
-    return syncTime >= seg.start && syncTime < seg.end;
+    return syncTime >= seg.start && syncTime < (seg.start + (seg.max_window || seg.duration));
   });
 
   if (segIndex !== -1) {
     if (segIndex !== activeSegmentIndex) {
-      // 2. ASOSIY HIMOYASI: Gap Daxlsizligi Kafolati (Sentence Integrity)
-      // Bir odamning gapi tugamasdan boshqa odamning gapiga aslo o'tib ketmaslik!
       const isCurrentAudioStillSpeaking = currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && (currentAudio.duration - currentAudio.currentTime) > 0.08;
 
       if (isCurrentAudioStillSpeaking && segIndex > activeSegmentIndex) {
-        const remainAudio = currentAudio.duration - currentAudio.currentTime;
-        const baseVideoRate = videoElement ? videoElement.playbackRate : 1.0;
+        const curSegRate = (currentAudio.playbackRate > 0) ? currentAudio.playbackRate : 1.0;
+        const remainSecs = (currentAudio.duration - currentAudio.currentTime) / curSegRate;
 
-        // Keyingi odamning navbati keldi: avvalgi odamning gapini kesib tashlamaymiz!
-        // Tezlikni mayin oshirib (1.15x dan 1.38x gacha) yetkazib olamiz va onended orqali keyingi gapga ravon o'tamiz.
+        // Agar avvalgi suxandonning faqat oxirgi nafasi / 0.18s gacha dumi qolgan bo'lsa:
+        // Keyingi odamning vaqtiga aslo xalal bermaymiz, silliq tugatib keyingi gapga o'tamiz!
+        if (remainSecs <= 0.18) {
+          stopAllAudios();
+          const offset = Math.max(0, currentTime - timeline[segIndex].start);
+          playSegment(segIndex, offset);
+          return;
+        }
+
+        // Agar hali gap tugamagan bo'lsa (Gap Daxlsizligi Kafolati):
+        // Avvalgi gapni 1.25x - 1.35x ga mayin tezlashtirib darhol tugatamiz va onended orqali keyingisiga o'tamiz
         currentAudio.preservesPitch = true;
-        const speedBoost = Math.min(1.38, Math.max(1.15, 1.05 + (remainAudio * 0.15))) * baseVideoRate;
-        currentAudio.playbackRate = speedBoost;
+        const catchupRate = Math.min(1.35, Math.max(1.15, 1.05 + (remainSecs * 0.2))) * baseVideoRate;
+        currentAudio.playbackRate = catchupRate;
         pendingHandoffIndex = segIndex;
-        return; // GAP ASLO KESILMAYDI! Avvalgi gap to'liq aytilgach, onended keyingi gapni darhol boshlaydi!
+        return;
       }
 
       pendingHandoffIndex = -1;
@@ -819,11 +869,12 @@ function checkFastSync() {
       currentAudio.play().catch(() => {});
     }
   } else {
-    // Gaplar oralig'ida (qo'shiqlardagi instrumental qismlar)
+    // Gaplar oralig'ida (musiqa, nafas olish yoki sukunat)
     if (activeSegmentIndex !== -1) {
       const seg = timeline[activeSegmentIndex];
       const isStillSpeaking = currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded;
-      if (!isStillSpeaking && currentTime >= (seg.end + 0.3)) {
+      const segEndBoundary = seg.start + (seg.max_window || seg.duration);
+      if (!isStillSpeaking && currentTime >= (segEndBoundary - 0.05)) {
         activeSegmentIndex = -1;
         hideSubtitleDisplay();
       }
@@ -849,8 +900,9 @@ function playSegment(index, seekOffset = 0) {
 
   audio._hasEnded = false;
   audio.preservesPitch = true;
+  audio.mozPreservesPitch = true;
+  audio.webkitPreservesPitch = true;
   audio.volume = dubVolume / 100.0;
-  audio.playbackRate = videoElement ? videoElement.playbackRate : 1.0;
 
   audio.onended = () => {
     audio._hasEnded = true;
@@ -858,7 +910,8 @@ function playSegment(index, seekOffset = 0) {
     if (pendingHandoffIndex !== -1 && pendingHandoffIndex > index) {
       const nextIdx = pendingHandoffIndex;
       pendingHandoffIndex = -1;
-      playSegment(nextIdx, 0);
+      const nextOffset = videoElement ? Math.max(0, videoElement.currentTime - timeline[nextIdx].start) : 0;
+      playSegment(nextIdx, nextOffset);
     }
   };
 
@@ -869,8 +922,21 @@ function playSegment(index, seekOffset = 0) {
     if (activeAudioId !== thisAudioId || !isDubEnabled || (videoElement && videoElement.paused)) {
       return;
     }
+    const baseVideoRate = videoElement ? videoElement.playbackRate : 1.0;
+    const curVTime = videoElement ? videoElement.currentTime : seg.start;
+    const audioDur = (audio.duration && !isNaN(audio.duration) && audio.duration > 0.1) ? audio.duration : seg.duration;
+
+    // Speech Alignment: Original speaker timeline'iga moslashgan kalibrlangan tezlik
+    const calibratedRate = computeSegmentTargetRate(seg, audioDur, curVTime);
+    seg._calibratedRate = calibratedRate;
+
+    audio.preservesPitch = true;
+    audio.mozPreservesPitch = true;
+    audio.webkitPreservesPitch = true;
+    audio.playbackRate = calibratedRate * baseVideoRate;
+
     if (seekOffset > 0.15) {
-      try { audio.currentTime = seekOffset; } catch (e) {}
+      try { audio.currentTime = seekOffset * calibratedRate; } catch (e) {}
     } else {
       try { audio.currentTime = 0; } catch (e) {}
     }
@@ -939,8 +1005,10 @@ function onSeeked() {
 }
 
 function onRateChange() {
-  if (videoElement && currentAudio) {
-    currentAudio.playbackRate = videoElement.playbackRate;
+  if (videoElement && currentAudio && activeSegmentIndex >= 0) {
+    const seg = timeline[activeSegmentIndex];
+    const segRate = (seg && seg._calibratedRate) ? seg._calibratedRate : 1.0;
+    currentAudio.playbackRate = segRate * videoElement.playbackRate;
   }
 }
 

@@ -39,3 +39,9 @@ def test_semantic_grouping_respects_pauses():
     assert len(grouped) == 2, "Segments across 1.5s gap should NEVER be merged into a single segment!"
     assert grouped[0]["start"] == 0.0
     assert grouped[1]["start"] == 2.5
+    # Speech Alignment metrics check
+    assert grouped[0]["pause_after"] == 1.5
+    assert grouped[0]["max_window"] == 2.5
+    assert grouped[1]["pause_after"] == 0.0
+    assert grouped[1]["max_window"] == 1.5
+

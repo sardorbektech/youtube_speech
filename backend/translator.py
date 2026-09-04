@@ -263,30 +263,33 @@ class UzbekTranslator:
             system_prompt = (
                 "Вы профессиональный переводчик дубляжа кино и видео. "
                 "Переведите субтитры на живой, естественный и выразительный РУССКИЙ ЯЗЫК. "
+                "Для идеального дубляжа соблюдайте естественный темп и хронометраж: переводите емко и без лишнего многословия. "
                 "СТРОГОЕ ТРЕБОВАНИЕ: Весь вывод должен быть строго на РУССКОМ языке. "
                 "Отвечайте ТОЛЬКО в формате JSON массива, например: [\"перевод 1\", \"перевод 2\"]. "
                 "Без лишних комментариев."
             )
-            user_inst = f"Переведите следующие фразы на русский язык и верните в виде JSON массива:\n"
+            user_inst = f"Переведите следующие фразы на русский язык для дубляжа и верните в виде JSON массива:\n"
         elif target_lang == "en":
             system_prompt = (
                 "You are a professional movie and video dubbing translator. "
                 "Translate the subtitles into natural, fluent and expressive ENGLISH. "
+                "For speech alignment and timing, keep translations concise and rhythmically matched to natural speaking duration. "
                 "STRICT REQUIREMENT: All output must be strictly in ENGLISH. "
                 "Respond ONLY with a valid JSON array of strings, e.g. [\"translation 1\", \"translation 2\"]. "
                 "No extra commentary."
             )
-            user_inst = f"Translate the following phrases into English and return as a JSON array:\n"
+            user_inst = f"Translate the following phrases into concise English for dubbing and return as a JSON array:\n"
         else:
             system_prompt = (
                 "Siz dunyoning har qanday tilidagi (ingliz, rus, turk, nemis, ispan, arab, xitoy va h.k.) "
                 "video subtitrlarini jonli, tabiiy va mazmuniy O'ZBEK TILIGA (lotin alifbosida) o'giruvchi professional dublyaj mutaxassisiz. "
+                "MUHIM: Dublyaj video vaqtiga va suxandon nutqiga aniq mos kelishi uchun tarjimani ixcham, ravon va ritmik qiling. Ortiqcha cho'zilgan gaplardan qoching. "
                 "QAT'IY TALAB: Barcha natijalar 100% faqat O'ZBEK tilida bo'lishi shart! "
                 "Hech qachon asl tildagi matnni yoki o'zbekcha bo'lmagan so'zlarni qaytarmang. "
                 "Faqat va faqat JSON massiv formatida javob bering, masalan: [\"o'zbekcha tarjima 1\", \"o'zbekcha tarjima 2\"]. "
                 "Hech qanday qo'shimcha izoh yoki so'z yozmang."
             )
-            user_inst = f"Quyidagi gaplarni faqat va faqat o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n"
+            user_inst = f"Quyidagi gaplarni dublyaj vaqtiga moslab, faqat o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n"
 
         user_content = json.dumps(text_list, ensure_ascii=False)
         payload = {
@@ -397,6 +400,8 @@ class UzbekTranslator:
                         "start": seg["start"],
                         "end": seg["end"],
                         "duration": seg["duration"],
+                        "pause_after": seg.get("pause_after", 0.0),
+                        "max_window": seg.get("max_window", seg["duration"]),
                         "original_text": orig,
                         "uzbek_text": uz_text,
                         "source": src,
@@ -410,6 +415,8 @@ class UzbekTranslator:
                 "start": seg["start"],
                 "end": seg["end"],
                 "duration": seg["duration"],
+                "pause_after": seg.get("pause_after", 0.0),
+                "max_window": seg.get("max_window", seg["duration"]),
                 "original_text": orig,
                 "uzbek_text": "",
                 "source": "",

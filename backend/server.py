@@ -275,7 +275,7 @@ async def background_synthesize_remaining(video_id: str, timeline_segments: List
                 tts_engine.generate_speech_async(
                     text=seg["uzbek_text"],
                     voice=voice,
-                    target_duration=seg["duration"]
+                    target_duration=seg.get("max_window", seg.get("duration", 3.0))
                 )
                 for seg in batch
                 if seg.get("uzbek_text")
@@ -361,16 +361,18 @@ async def background_continuous_ai_worker(
                 src = seg.get("source", target_engine)
                 mod = seg.get("model", target_model)
 
-                content_hash = hashlib.md5(f"{uz_text}_{voice}".encode("utf-8")).hexdigest()
-                filename = f"{content_hash}.mp3"
+                uz_max_window = seg.get("max_window", seg.get("duration", 3.0))
+                filename = tts_engine.get_audio_filename(uz_text, voice, uz_max_window)
                 audio_url = f"/api/audio/{filename}"
 
-                record_audio_text(filename, uz_text, voice, seg["duration"])
+                record_audio_text(filename, uz_text, voice, uz_max_window)
 
                 upgraded_batch.append({
                     "start": seg["start"],
                     "end": seg["end"],
                     "duration": seg["duration"],
+                    "pause_after": seg.get("pause_after", 0.0),
+                    "max_window": uz_max_window,
                     "original_text": seg.get("original_text", ""),
                     "uzbek_text": uz_text,
                     "source": src,
@@ -384,7 +386,7 @@ async def background_continuous_ai_worker(
                 tts_engine.generate_speech_async(
                     text=upgraded_batch[j]["uzbek_text"],
                     voice=voice,
-                    target_duration=upgraded_batch[j]["duration"]
+                    target_duration=upgraded_batch[j].get("max_window", upgraded_batch[j]["duration"])
                 )
                 for j in range(tts_count)
             ]
@@ -579,18 +581,20 @@ async def process_video_dub(req: DubRequest):
             uz_text = seg.get("uzbek_text", "")
             source_engine = seg.get("source", "google")
             used_model = seg.get("model", "Google Translate")
+            uz_max_window = seg.get("max_window", seg.get("duration", 3.0))
 
-            content_hash = hashlib.md5(f"{uz_text}_{voice}".encode("utf-8")).hexdigest()
-            filename = f"{content_hash}.mp3"
+            filename = tts_engine.get_audio_filename(uz_text, voice, uz_max_window)
             audio_url = f"/api/audio/{filename}"
 
-            record_audio_text(filename, uz_text, voice, seg["duration"])
+            record_audio_text(filename, uz_text, voice, uz_max_window)
 
             timeline.append({
                 "index": i,
                 "start": seg["start"],
                 "end": seg["end"],
                 "duration": seg["duration"],
+                "pause_after": seg.get("pause_after", 0.0),
+                "max_window": uz_max_window,
                 "original_text": seg["original_text"],
                 "uzbek_text": uz_text,
                 "source": source_engine,
@@ -603,7 +607,7 @@ async def process_video_dub(req: DubRequest):
             await tts_engine.generate_speech_async(
                 text=timeline[0]["uzbek_text"],
                 voice=voice,
-                target_duration=timeline[0]["duration"]
+                target_duration=timeline[0].get("max_window", timeline[0]["duration"])
             )
 
         # Qolgan barcha gaplarning audiosini fonda sintezlab borish

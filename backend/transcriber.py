@@ -147,12 +147,24 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
             'text': ' '.join(c_words)
         })
 
-    # Nol-overlap
+    # Nol-overlap va vaqt aniqligi
     for i in range(len(sentences) - 1):
         if sentences[i]['end'] > sentences[i + 1]['start']:
             sentences[i]['end'] = sentences[i + 1]['start']
             segments_dur = max(0.5, sentences[i]['end'] - sentences[i]['start'])
             sentences[i]['duration'] = round(segments_dur, 2)
+
+    # 3. Nutq moslashuvi (Speech Alignment) va pauzalarni hisoblash
+    for i in range(len(sentences)):
+        dur = round(max(0.5, sentences[i]['end'] - sentences[i]['start']), 2)
+        sentences[i]['duration'] = dur
+        if i + 1 < len(sentences):
+            pause_after = round(max(0.0, sentences[i + 1]['start'] - sentences[i]['end']), 2)
+        else:
+            pause_after = 0.0
+        sentences[i]['pause_after'] = pause_after
+        # max_window - keyingi suxandon boshlanguniga qadar mavjud maksimal oyna
+        sentences[i]['max_window'] = round(dur + pause_after, 2)
 
     return sentences
 
