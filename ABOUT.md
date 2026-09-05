@@ -11,7 +11,7 @@ YouTube platformasidagi istalgan videoni (ma'ruzalar, intervyular, podkastlar, h
 
 ### 1.2. Asosiy Imkoniyatlari
 - **Ko'p Tilli Dublyaj (Multilingual Target Support):**
-  - 🇺🇿 **O'zbekcha (`uz`)**: `uz-UZ-SardorNeural` (Erkak), `uz-UZ-MadinaNeural` (Ayol) hamda oflayn `sayro_local` (Sayro TTS).
+  - 🇺🇿 **O'zbekcha (`uz`)**: `uz-UZ-SardorNeural` (Erkak), `uz-UZ-MadinaNeural` (Ayol).
   - 🇺🇿 **Qoraqalpoqcha (`kaa`)**: Qoraqalpoq tili uchun maxsus moslashtirilgan ovoz va tarjima.
   - 🇷🇺 **Ruscha (`ru`)**: `ru-RU-DmitryNeural` (Erkak), `ru-RU-SvetlanaNeural` (Ayol).
   - 🇬🇧 **Inglizcha (`en`)**: `en-US-GuyNeural` (Erkak), `en-US-JennyNeural` (Ayol).
@@ -113,8 +113,8 @@ Tizim ikkita asosiy qismdan iborat:
 |                                            | translated_segments                        |
 |                                            v                                            |
 |  +-----------------------------------------------------------------------------------+  |
-|  | [3] TTS ENGINE (tts_engine.py / sayro_tts.py)                                     |  |
-|  |     - Microsoft Edge Neural TTS (uz, kaa, ru, en) / Mahalliy Sayro TTS           |  |
+|  | [3] TTS ENGINE (tts_engine.py)                                                    |  |
+|  |     - Microsoft Edge Neural TTS (uz, kaa, ru, en)                                 |  |
 |  |     - O'zbek tili normalizatori (uzbek_normalizer.py)                             |  |
 |  |     - FFmpeg atempo dinamik tezlashtirish (pitch saqlangan holda 1.40x gacha)     |  |
 |  |     - IN_FLIGHT_TASKS qulfi (WinError 32 ga qarshi) + TTS_QUEUE Worker            |  |
@@ -150,7 +150,6 @@ YouTube Speaker/
 │   ├── transcriber.py               # Subtitrlar, podkast suxandon ajratish, deduplikatsiya
 │   ├── translator.py                # Google, Lokal Hugging Face va OpenRouter AI gibrid tarjimoni
 │   ├── tts_engine.py                # Edge Neural TTS, FFmpeg atempo, in-flight qulflar
-│   ├── sayro_tts.py                 # Oflayn Sayro Uzbek TTS dvijoki
 │   └── uzbek_normalizer.py          # O'zbek tili fonetikasi, sonlar va takrorlarni tozalovchi
 │
 ├── cache/                           # Avtomatik yaratiluvchi va LRU orqali tozalanuvchi keshlar
@@ -176,14 +175,13 @@ YouTube Speaker/
 │       └── icon128.png
 │
 ├── models/                          # Mahalliy neyron modellar papkasi
-│   ├── OvozifyLabs/                 # NLLB-200 o'zbekcha tarjima modeli
-│   └── sayro/                       # Sayro TTS modeli fayllari
+│   └── OvozifyLabs/                 # NLLB-200 o'zbekcha tarjima modeli
 │
-├── tests/                           # Modulli unit testlar to'plami (38 ta pytest)
+├── tests/                           # Modulli unit testlar to'plami (37 ta pytest)
 │   ├── __init__.py
 │   ├── test_transcriber.py          # Podkast suxandon ajratish, normalizatsiya va deduplikatsiya
 │   ├── test_translator.py           # Google, HF, OpenRouter, kontekst va JSON tartib testlari
-│   ├── test_tts.py                  # TTS ovozlar, Edge normalizatori, Sayro va takror tozalash
+│   ├── test_tts.py                  # TTS ovozlar, Edge normalizatori va takror tozalash
 │   └── test_server.py               # Server endpointlari, video sarlavhasi va Origin xavfsizligi
 │
 ├── .env                             # Maxfiy kalitlar (OPENROUTER_API_KEY) — Gitga kirmaydi
@@ -270,7 +268,6 @@ YouTube Speaker/
   - `uz`: `uz-UZ-SardorNeural`, `uz-UZ-MadinaNeural`.
   - `ru`: `ru-RU-DmitryNeural`, `ru-RU-SvetlanaNeural`.
   - `en`: `en-US-GuyNeural`, `en-US-JennyNeural`.
-  - `sayro_local`: Mahalliy Sayro Uzbek TTS modeli.
 - **Dublikat Generatsiya Qulfi (`IN_FLIGHT_TASKS`):**
   Bir vaqtda bir xil matn va ovoz uchun TTS so'rovi kelsa, ikkinchi so'rov qayta sintez qilmasdan birinchisining natijasini kutib oladi. Bu Windows tizimidagi fayl bloklanishi (`WinError 32`) va 0 baytli fayllarni yo'qotadi.
 - **Dinamik `atempo` Tezlashtirish:**
@@ -280,8 +277,7 @@ YouTube Speaker/
 
 ---
 
-### 4.5. `backend/sayro_tts.py` va `backend/uzbek_normalizer.py`
-- **Sayro TTS:** Internet talab qilmaydigan mahalliy o'zbekcha nutq sintezi dvijoki.
+### 4.5. `backend/uzbek_normalizer.py` — O'zbek Tili Fonetik Normalizatori
 - **O'zbek Tili Normalizatori:**
   - Apostroflar va tutuq belgilarini standartlashtirish (`o'`, `oʻ`, `g'`, `gʻ`).
   - Raqamlarni, sanalarni, yillarni va o'lchov birliklarini matnga aylantirish.
@@ -416,7 +412,7 @@ Fonda `background_continuous_ai_worker` tomonidan tarjima qilingan AI segmentlar
 
 ## 7. Sifat Kafolati (Unit Testlar va CI/CD)
 
-Loyihada **38 ta to'liq avtomatlashtirilgan unit va integratsion testlar** mavjud bo'lib, ular `pytest` orqali 100% muvaffaqiyatli o'tadi:
+Loyihada **37 ta to'liq avtomatlashtirilgan unit va integratsion testlar** mavjud bo'lib, ular `pytest` orqali 100% muvaffaqiyatli o'tadi:
 
 1. **`tests/test_server.py` (5 ta test):**
    - Server maqomi va sog'lig'i (`test_server_status`).
@@ -447,12 +443,11 @@ Loyihada **38 ta to'liq avtomatlashtirilgan unit va integratsion testlar** mavju
    - Ichki qo'shtirnoqlarga chidamlilik.
    - OpenRouter HTTP 429 Retry mock testi.
    - Video sarlavhasi va Edge TTS qoidalarining promptga inyeksiyasi.
-4. **`tests/test_tts.py` (6 ta test):**
+4. **`tests/test_tts.py` (5 ta test):**
    - Ovozlar konfiguratsiyasi to'g'riligi.
    - Bo'sh matn tekshiruvi.
    - Edge TTS o'zbekcha normalizatori va tutuq belgilari.
    - Umumiy o'zbek normalizatori (sonlar va harflar).
-   - Sayro modeli mavjudligi va strukturasi.
    - Takroriy iboralarni tozalovchi `clean_repeated_phrases` testi.
 5. **CI/CD:**
    - `.github/workflows/ci.yml`: GitHub Actions orqali har bir yangilanishda avtomatik testlash.

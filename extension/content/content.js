@@ -1345,8 +1345,7 @@ function playSegment(index, seekOffset = 0) {
   audio.oncanplay = onCanPlay;
   audio.onerror = onError;
 
-  const isSayroVoice = currentVoice && currentVoice.startsWith("sayro");
-  const waitTimeoutMs = isSayroVoice ? 90000 : 9000;
+  const waitTimeoutMs = 9000;
   loadTimeout = setTimeout(() => {
     if (!canPlayFired) {
       if (audio.readyState >= 2) {

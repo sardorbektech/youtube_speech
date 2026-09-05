@@ -835,11 +835,9 @@ async def process_video_dub(req: DubRequest):
         s["index"] = idx
     timeline = deduped_timeline
 
-    # Dastlabki 1-ta audio bo'lakni tezkor sintezlash - faqat Edge TTS uchun (0.5s da tayyor bo'ladi)
-    # Sayro kabi og'ir lokal modellar uchun /api/dub bloklanmaydi (brauzer darhol timeline ni olib ishlashi kerak)
+    # Dastlabki 1-ta audio bo'lakni tezkor sintezlash (0.5s da tayyor bo'ladi)
     first_synthesized = False
-    is_sayro_voice = bool(voice and voice.startswith("sayro"))
-    if not is_sayro_voice and timeline and timeline[0].get("uzbek_text"):
+    if timeline and timeline[0].get("uzbek_text"):
         try:
             await asyncio.wait_for(
                 tts_engine.generate_speech_async(

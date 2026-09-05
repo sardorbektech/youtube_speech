@@ -56,12 +56,6 @@ def test_uzbek_normalizer():
     assert "ʻ" in norm_apo or "'" in norm_apo
 
 
-def test_sayro_model_is_downloaded():
-    from backend.sayro_tts import is_sayro_downloaded
-    # Checking function executes without error
-    _ = is_sayro_downloaded()
-
-
 def test_clean_repeated_phrases():
     from backend.uzbek_normalizer import clean_repeated_phrases
     # 1. Oral repetition of phrases

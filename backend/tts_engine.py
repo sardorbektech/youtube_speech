@@ -29,11 +29,6 @@ VOICES = [
     {"id": "uz-UZ-SardorNeural", "name": "Sardor (Edge TTS - Erkak)", "gender": "Male", "lang": "kaa", "engine": "edge", "default": True},
     {"id": "uz-UZ-MadinaNeural", "name": "Madina (Edge TTS - Ayol)", "gender": "Female", "lang": "kaa", "engine": "edge", "default": False},
 
-    # 2-variant: Sayro AI (Hozircha foydalanuvchi talabiga binoan vaqtincha izohga olingan)
-    # {"id": "sayro-neutral", "name": "Sayro AI (Vazmin / Tabiiy)", "gender": "Neutral", "lang": "uz", "engine": "sayro", "default": False},
-    # {"id": "sayro-happy", "name": "Sayro AI (Quvnoq / Xushmuomala)", "gender": "Happy", "lang": "uz", "engine": "sayro", "default": False},
-    # {"id": "sayro-excited", "name": "Sayro AI (To'lqinlangan / Jonli)", "gender": "Excited", "lang": "uz", "engine": "sayro", "default": False},
-    # {"id": "sayro-neutral", "name": "Sayro AI (Vazmin / Tabiiy)", "gender": "Neutral", "lang": "kaa", "engine": "sayro", "default": False},
 
     # Rus tili
     {"id": "ru-RU-DmitryNeural", "name": "Dmitriy (Edge TTS - Erkak)", "gender": "Male", "lang": "ru", "engine": "edge", "default": True},
