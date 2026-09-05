@@ -303,7 +303,8 @@ class UzbekTranslator:
                     HF_TOKENIZER = AutoTokenizer.from_pretrained(
                         load_source,
                         src_lang=src_code,
-                        local_files_only=is_local
+                        local_files_only=is_local,
+                        extra_special_tokens={}
                     )
                     HF_MODEL = AutoModelForSeq2SeqLM.from_pretrained(
                         load_source,
