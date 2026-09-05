@@ -363,35 +363,207 @@ input:checked + .slider:before {
   color: #64748b;
 }
 
-/* Status Card */
+/* ====================================================
+   Jonli Faollik Paneli (Activity Card)
+==================================================== */
 .status-card {
   background: #0b1120;
   border-color: #1e293b;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.status-header {
+.activity-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  padding-bottom: 6px;
+}
+
+.activity-video-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
 }
 
-.status-indicator-icon {
-  font-size: 12px;
+.video-icon {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+#video-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #cbd5e1;
+}
+
+.activity-live-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-dot-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 12px;
+}
+
+.live-indicator-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #64748b;
+  transition: all 0.3s ease;
+}
+
+.live-indicator-dot.idle {
+  background: #64748b;
+}
+
+.live-indicator-dot.preparing {
+  background: #f59e0b;
+  box-shadow: 0 0 8px #f59e0b;
+  animation: dotPulse 0.9s infinite ease-in-out;
+}
+
+.live-indicator-dot.speaking {
+  background: #10b981;
+  box-shadow: 0 0 10px #10b981;
+  animation: dotPulse 0.6s infinite ease-in-out;
+}
+
+.live-indicator-dot.waiting {
+  background: #0ea5e9;
+  box-shadow: 0 0 6px #0ea5e9;
+}
+
+.live-indicator-dot.ready {
+  background: #10b981;
+  box-shadow: 0 0 6px #10b981;
+}
+
+.live-indicator-dot.paused {
+  background: #94a3b8;
+}
+
+.live-indicator-dot.offline {
+  background: #ef4444;
+}
+
+@keyframes dotPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.7); opacity: 0.4; }
+}
+
+/* Soundwave Equalizer for Popup */
+.popup-soundwave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+
+.popup-soundwave span {
+  display: block;
+  width: 2px;
+  background: #38bdf8;
+  border-radius: 2px;
+  animation: popupWaveBar 0.7s ease-in-out infinite alternate;
+}
+
+.popup-soundwave span:nth-child(1) { height: 4px; animation-delay: 0.0s; }
+.popup-soundwave span:nth-child(2) { height: 11px; animation-delay: 0.18s; }
+.popup-soundwave span:nth-child(3) { height: 6px; animation-delay: 0.36s; }
+.popup-soundwave span:nth-child(4) { height: 12px; animation-delay: 0.12s; }
+.popup-soundwave span:nth-child(5) { height: 5px; animation-delay: 0.28s; }
+
+@keyframes popupWaveBar {
+  0% { height: 3px; }
+  100% { height: 12px; }
 }
 
 .process-status {
   font-size: 11.5px;
   font-weight: 600;
   color: #38bdf8;
+  letter-spacing: -0.1px;
 }
 
-.video-info {
-  font-size: 10.5px;
-  color: #94a3b8;
-  white-space: nowrap;
+/* Dublyaj Jarayoni va Progress Bar */
+.dub-progress-container {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.dub-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.progress-meta-text {
+  font-size: 10px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.dub-progress-track {
+  width: 100%;
+  height: 5px;
+  background: rgba(30, 41, 59, 0.8);
+  border-radius: 3px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.dub-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+
+.dub-progress-bar.preparing {
+  background: linear-gradient(90deg, #d97706, #f59e0b);
+  animation: barIndeterminate 1.5s infinite linear;
+  background-size: 200% 100%;
+}
+
+@keyframes barIndeterminate {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+.next-speech-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  color: #94a3b8;
+  margin-top: 2px;
+  padding-top: 3px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.05);
+}
+
+.next-speech-val {
+  color: #38bdf8;
+  font-weight: 600;
 }
 
 /* Server Warning */

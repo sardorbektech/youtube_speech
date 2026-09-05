@@ -385,12 +385,121 @@ function injectPlayerControls() {
   updateButtonState();
 }
 
+let statusPill = null;
+let statusPillTimer = null;
+
+function ensureStatusPillAttached() {
+  const moviePlayer = document.getElementById("movie_player") || document.querySelector(".html5-video-player");
+  if (!statusPill) {
+    const existing = document.querySelector(".yt-uzbek-status-pill");
+    if (existing) {
+      statusPill = existing;
+    } else {
+      createStatusPill();
+    }
+  }
+  if (moviePlayer && statusPill && statusPill.parentElement !== moviePlayer) {
+    moviePlayer.appendChild(statusPill);
+  }
+}
+
+function createStatusPill() {
+  let existing = document.querySelector(".yt-uzbek-status-pill");
+  const moviePlayer = document.getElementById("movie_player") || document.querySelector(".html5-video-player");
+  if (existing) {
+    statusPill = existing;
+    return;
+  }
+
+  statusPill = document.createElement("div");
+  statusPill.className = "yt-uzbek-status-pill";
+  statusPill.innerHTML = `
+    <div class="uz-pill-icon-box" id="uz-pill-icon">
+      <span class="uz-status-dot-pulse"></span>
+    </div>
+    <span class="uz-pill-text" id="uz-pill-text">Dublyaj</span>
+  `;
+
+  if (moviePlayer) {
+    moviePlayer.appendChild(statusPill);
+  } else {
+    document.body.appendChild(statusPill);
+  }
+}
+
+function setPlayerStatus(state, message, autoHideMs = 0) {
+  ensureStatusPillAttached();
+  if (!statusPill) return;
+
+  const iconBox = statusPill.querySelector("#uz-pill-icon");
+  const textBox = statusPill.querySelector("#uz-pill-text");
+
+  if (statusPillTimer) {
+    clearTimeout(statusPillTimer);
+    statusPillTimer = null;
+  }
+
+  if (state === "off" || !isDubEnabled) {
+    statusPill.classList.remove("visible");
+    if (playerButton) {
+      playerButton.classList.remove("active", "preparing", "speaking");
+      playerButton.title = "Dublyaj (O'chirilgan • Yoqish uchun bosing)";
+    }
+    return;
+  }
+
+  // Set classes
+  statusPill.className = `yt-uzbek-status-pill visible ${state}`;
+  if (textBox) textBox.textContent = message;
+
+  if (iconBox) {
+    if (state === "preparing") {
+      iconBox.innerHTML = '<span class="uz-spinner"></span>';
+    } else if (state === "speaking") {
+      iconBox.innerHTML = '<div class="uz-soundwave"><span></span><span></span><span></span><span></span><span></span></div>';
+    } else if (state === "ai" || state === "ai_upgrade") {
+      iconBox.innerHTML = '<span class="uz-status-dot-pulse purple"></span>';
+    } else if (state === "paused") {
+      iconBox.innerHTML = '<span>⏸️</span>';
+    } else {
+      iconBox.innerHTML = '<span class="uz-status-dot-pulse"></span>';
+    }
+  }
+
+  // Update native button state
+  if (playerButton) {
+    playerButton.classList.add("active");
+    playerButton.classList.remove("preparing", "speaking");
+    if (state === "preparing") {
+      playerButton.classList.add("preparing");
+      playerButton.title = `⏳ ${message}`;
+    } else if (state === "speaking") {
+      playerButton.classList.add("speaking");
+      playerButton.title = `🎙️ ${message}`;
+    } else {
+      playerButton.title = `✅ ${message}`;
+    }
+    const label = playerButton.querySelector(".uz-text-label");
+    if (label) {
+      label.textContent = (currentTargetLang || "uz").toUpperCase();
+    }
+  }
+
+  if (autoHideMs > 0) {
+    statusPillTimer = setTimeout(() => {
+      if (statusPill && !statusPill.classList.contains("preparing") && !statusPill.classList.contains("speaking")) {
+        statusPill.classList.remove("visible");
+      }
+    }, autoHideMs);
+  }
+}
+
 function updateButtonState() {
   if (playerButton) {
     if (isDubEnabled) {
       playerButton.classList.add("active");
     } else {
-      playerButton.classList.remove("active");
+      playerButton.classList.remove("active", "preparing", "speaking");
     }
     const label = playerButton.querySelector(".uz-text-label");
     if (label) {
@@ -714,6 +823,7 @@ function applyAiUpgrade(upData) {
   if (upgradedCount > 0 && lastAiCount >= 3) {
     const badgeName = upData.engine === "huggingface" ? `🤗 HF: ${shortTarget}` : `🤖 AI: ${shortTarget}`;
     showTemporaryNotice(`✨ Dublyaj yuqori sifatli AI ga o'tdi! [${badgeName}]`, 3500);
+    setPlayerStatus("ai", `✨ AI yangilandi: ${lastAiCount} ta gap tayyor!`, 3500);
     logDiagnostic("INFO", `Timeline AI ga muvaffaqiyatli almashtirildi: ${upgradedCount} ta gap`);
   }
 }
@@ -754,6 +864,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
     const langLabels = { uz: "O'zbekcha", kaa: "Qoraqalpoqcha", ru: "Ruscha", en: "Inglizcha" };
     const curLabel = langLabels[currentTargetLang] || "O'zbekcha";
     showTemporaryNotice(`⏳ ${curLabel} dublyaj yuklanmoqda...`, 2000);
+    setPlayerStatus("preparing", `⏳ ${curLabel} dublyaj tayyorlanmoqda...`);
   }
 
   // 45 soniyalik timeout (tarjima yoki og'ir modellar javob berishini kutish uchun)
@@ -838,11 +949,14 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
             const mins = Math.floor(timeline[0].start / 60);
             const secs = Math.floor(timeline[0].start % 60).toString().padStart(2, "0");
             showTemporaryNotice(`⏳ Nutq ${mins}:${secs} da boshlanadi (Fonda AI yuklanmoqda...)`, 3500);
+            setPlayerStatus("waiting", `🎙️ Dublyaj faol • Nutq ${mins}:${secs} da`);
           } else {
             showTemporaryNotice("⚡ Ovoz 0.8s da boshlandi (Fonda AI yuklanmoqda...)", 2500);
+            setPlayerStatus("ready", "⚡ Dublyaj tayyor (AI fonda yuklanmoqda)", 3000);
           }
         } else if (lastWarnings.length > 0) {
           showTemporaryNotice(`⚠️ ${lastWarnings[0]}`, 4500);
+          setPlayerStatus("ready", `⚠️ ${lastWarnings[0]}`, 4000);
         } else {
           isAiUpgradePending = false;
           stopAiUpgradeWatcher();
@@ -850,11 +964,13 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
             const mins = Math.floor(timeline[0].start / 60);
             const secs = Math.floor(timeline[0].start % 60).toString().padStart(2, "0");
             showTemporaryNotice(`⏳ Nutq ${mins}:${secs} da boshlanadi...`, 3500);
+            setPlayerStatus("waiting", `🎙️ Dublyaj tayyor • Nutq ${mins}:${secs} da`);
           } else {
             const badge = lastAiCount > 0 ? `[🤖 AI: ${lastTranslationModel}]` : "[🌐 Google Translate]";
             const langLabels = { uz: "O'zbekcha", kaa: "Qoraqalpoqcha", ru: "Ruscha", en: "Inglizcha" };
             const lLabel = langLabels[currentTargetLang] || "O'zbekcha";
             showTemporaryNotice(`✅ ${lLabel} ovoz tayyor! ${badge}`, 2000);
+            setPlayerStatus("ready", `✅ ${lLabel} dublyaj tayyor (${timeline.length} ta gap)`, 3500);
           }
         }
         checkFastSync();
@@ -866,6 +982,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       if (!isAppend && videoId === currentVideoId) {
         statusMessage = (data && data.error) ? data.error : "Dublyaj yaratib bo'lmadi";
         showTemporaryNotice(`⚠️ ${statusMessage}`, 4000);
+        setPlayerStatus("off", "");
         disableDubbing();
       }
     }
@@ -882,6 +999,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
         statusMessage = "Serverga ulanmadi";
         showTemporaryNotice("⚠️ Serverga ulanmadi! run_backend.bat ni yoqing.", 3500);
       }
+      setPlayerStatus("off", "");
       disableDubbing();
     }
   } finally {
@@ -899,6 +1017,7 @@ function disableDubbing() {
   }
   resetAudioState();
   updateButtonState();
+  setPlayerStatus("off", "");
 }
 
 let audioContainer = null;
@@ -1182,7 +1301,17 @@ function playSegment(index, seekOffset = 0) {
       if (nextSeg && curVT >= (nextSeg.start - 0.05)) {
         const nextOffset = Math.max(0, curVT - nextSeg.start);
         playSegment(nextIdx, nextOffset);
+        return;
       }
+    }
+
+    const nextUpcoming = timeline.slice(index + 1).find(s => s.start > (videoElement ? videoElement.currentTime : 0));
+    if (nextUpcoming) {
+      const m = Math.floor(nextUpcoming.start / 60);
+      const s = Math.floor(nextUpcoming.start % 60).toString().padStart(2, '0');
+      setPlayerStatus("waiting", `🎙️ Keyingi gap: ${m}:${s}`);
+    } else {
+      setPlayerStatus("ready", "🎙️ Dublyaj faol", 3500);
     }
   };
 
@@ -1214,6 +1343,7 @@ function playSegment(index, seekOffset = 0) {
       try { audio.currentTime = 0; } catch (e) {}
     }
     audio.play().catch(() => {});
+    setPlayerStatus("speaking", `🎙️ Suxandon gapirmoqda (${index + 1}/${timeline.length})`);
   };
 
   let canPlayFired = false;
@@ -1277,7 +1407,16 @@ function onPlay() {
   if (isDubEnabled) {
     if (currentAudio && currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded) {
       currentAudio.play().catch(() => {});
+      setPlayerStatus("speaking", `🎙️ Suxandon gapirmoqda (${activeSegmentIndex + 1}/${timeline.length})`);
     } else {
+      const nextUpcoming = timeline.find(s => s.start > (videoElement ? videoElement.currentTime : 0));
+      if (nextUpcoming) {
+        const m = Math.floor(nextUpcoming.start / 60);
+        const s = Math.floor(nextUpcoming.start % 60).toString().padStart(2, '0');
+        setPlayerStatus("waiting", `🎙️ Dublyaj faol • Keyingi gap: ${m}:${s}`);
+      } else if (timeline.length > 0) {
+        setPlayerStatus("ready", "🎙️ Dublyaj faol", 3000);
+      }
       checkFastSync();
     }
   }
@@ -1300,6 +1439,9 @@ function onPause() {
 
   if (currentAudio && !currentAudio.paused) {
     currentAudio.pause();
+  }
+  if (isDubEnabled) {
+    setPlayerStatus("paused", "⏸️ Video to'xtatildi", 2500);
   }
 }
 
@@ -1348,6 +1490,13 @@ function logDiagnostic(level, message) {
   } catch (e) {}
 }
 
+function getNextSpeechTime() {
+  if (!timeline || timeline.length === 0 || !videoElement) return null;
+  const curT = videoElement.currentTime;
+  const nextSeg = timeline.find(s => s.start > (curT + 0.1));
+  return nextSeg ? nextSeg.start : null;
+}
+
 // Popup va Background bilan aloqa
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "TOGGLE_DUBBING") {
@@ -1370,12 +1519,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     sendResponse({ enabled: isDubEnabled });
     return true;
   } else if (request.action === "GET_STATUS") {
+    const isSpeaking = !!(currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded);
+    const nextTime = getNextSpeechTime();
+    let currentSubtitleText = "";
+    if (activeSegmentIndex >= 0 && activeSegmentIndex < timeline.length) {
+      currentSubtitleText = timeline[activeSegmentIndex].uzbek_text || "";
+    }
+
     sendResponse({
       dubEnabled: isDubEnabled,
       targetLang: currentTargetLang,
       voice: currentVoice,
       statusText: statusMessage,
       videoId: currentVideoId || getVideoIdFromUrl(),
+      videoTitle: getVideoTitle(),
       translationEngine: lastTranslationEngine,
       translationModel: lastTranslationModel,
       isAiUpgradePending: isAiUpgradePending,
@@ -1383,7 +1540,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       targetModel: userOpenRouterModel,
       aiCount: lastAiCount,
       googleCount: lastGoogleCount,
-      warnings: lastWarnings
+      warnings: lastWarnings,
+      isLoading: isLoadingWindow,
+      isSpeaking: isSpeaking,
+      activeSegmentIndex: activeSegmentIndex,
+      totalSegments: timeline.length,
+      nextSpeechTime: nextTime,
+      currentSubtitleText: currentSubtitleText,
+      isVideoPaused: !!(videoElement && videoElement.paused)
     });
   } else if (request.action === "UPDATE_CONFIG") {
     const wasEnabled = isDubEnabled;

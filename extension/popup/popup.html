@@ -165,13 +165,39 @@
       </label>
     </div>
 
-    <!-- Holat paneli -->
-    <div class="card status-card">
-      <div class="status-header">
-        <span class="status-indicator-icon">⚡</span>
+    <!-- Jonli Dublyaj Faollik Paneli -->
+    <div class="card status-card" id="activity-card">
+      <div class="activity-top-row">
+        <div class="activity-video-title" id="video-info" title="Video nomi">
+          <span class="video-icon">🎬</span>
+          <span id="video-title-text">YouTube sahifasi ochilmagan</span>
+        </div>
+      </div>
+      
+      <div class="activity-live-status">
+        <div class="live-dot-wrap">
+          <div id="live-indicator-dot" class="live-indicator-dot idle"></div>
+          <div id="popup-soundwave" class="popup-soundwave hidden">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
         <span id="process-status" class="process-status">Kutilmoqda...</span>
       </div>
-      <div id="video-info" class="video-info">YouTube sahifasi ochilmagan</div>
+
+      <!-- Dublyaj Jarayoni va Gaplar Ko'rsatkichi -->
+      <div id="dub-progress-container" class="dub-progress-container">
+        <div class="dub-progress-meta">
+          <span id="progress-meta-left" class="progress-meta-text">0 / 0 ta gap</span>
+          <span id="progress-meta-right" class="progress-meta-text">0%</span>
+        </div>
+        <div class="dub-progress-track">
+          <div id="dub-progress-bar" class="dub-progress-bar" style="width: 0%;"></div>
+        </div>
+        <div id="next-speech-row" class="next-speech-row hidden">
+          <span class="next-speech-label">⏱️ Keyingi nutq:</span>
+          <span id="next-speech-time" class="next-speech-val">--:--</span>
+        </div>
+      </div>
     </div>
 
     <!-- Diagnostika va Xatolar Jurnali -->

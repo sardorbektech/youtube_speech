@@ -66,6 +66,35 @@
   filter: drop-shadow(0 0 5px #10b981);
 }
 
+/* Tayyorlanmoqda (Yuklanmoqda) holati */
+.ytp-uzbek-native-btn.preparing .uz-status-dot {
+  fill: #f59e0b;
+  filter: drop-shadow(0 0 6px #f59e0b);
+  animation: btnPreparingPulse 0.9s infinite ease-in-out;
+}
+
+/* Suxandon gapirayotgan (Ovoz yangrayotgan) holati */
+.ytp-uzbek-native-btn.speaking .uz-status-dot {
+  fill: #10b981;
+  filter: drop-shadow(0 0 7px #10b981);
+  animation: btnSpeakingPulse 0.6s infinite ease-in-out;
+}
+
+.ytp-uzbek-native-btn.speaking .uz-headphone-path {
+  fill: #38bdf8;
+  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.95));
+}
+
+@keyframes btnPreparingPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.65); }
+}
+
+@keyframes btnSpeakingPulse {
+  0%, 100% { opacity: 1; filter: drop-shadow(0 0 8px #10b981); }
+  50% { opacity: 0.6; filter: drop-shadow(0 0 2px #10b981); }
+}
+
 /* ====================================================
    Floating Subtitr va Manba Paneli (Glassmorphism)
 ==================================================== */
@@ -205,4 +234,161 @@
   line-height: 1.45;
   color: #f8fafc;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+/* ====================================================
+   Floating Dubbing Activity Pill (Yuqori Chap HUD)
+==================================================== */
+.yt-uzbek-status-pill {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 20px;
+  padding: 6px 13px;
+  color: #f8fafc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  z-index: 63;
+  pointer-events: auto;
+  cursor: default;
+  user-select: none;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.2s ease, border-color 0.2s ease;
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+.yt-uzbek-status-pill.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.yt-uzbek-status-pill:hover {
+  background: rgba(15, 23, 42, 0.96);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.ytp-fullscreen .yt-uzbek-status-pill {
+  top: 26px;
+  left: 26px;
+}
+
+/* Pill Ikonchasi */
+.uz-pill-icon-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Tayyorlanmoqda (Yuklanmoqda) Uslubi */
+.yt-uzbek-status-pill.preparing {
+  border-color: rgba(245, 158, 11, 0.6);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), 0 0 12px rgba(245, 158, 11, 0.25);
+}
+
+.yt-uzbek-status-pill.preparing .uz-pill-text {
+  color: #fef08a;
+}
+
+/* Suxandon gapirayotgan holat */
+.yt-uzbek-status-pill.speaking {
+  border-color: rgba(56, 189, 248, 0.6);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), 0 0 14px rgba(56, 189, 248, 0.3);
+}
+
+.yt-uzbek-status-pill.speaking .uz-pill-text {
+  color: #7dd3fc;
+}
+
+/* Tayyor / Kutilmoqda holati */
+.yt-uzbek-status-pill.ready,
+.yt-uzbek-status-pill.waiting {
+  border-color: rgba(16, 185, 129, 0.5);
+}
+
+.yt-uzbek-status-pill.ready .uz-pill-text,
+.yt-uzbek-status-pill.waiting .uz-pill-text {
+  color: #6ee7b7;
+}
+
+/* AI yangilanish holati */
+.yt-uzbek-status-pill.ai {
+  border-color: rgba(168, 85, 247, 0.6);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), 0 0 14px rgba(168, 85, 247, 0.3);
+}
+
+.yt-uzbek-status-pill.ai .uz-pill-text {
+  color: #d8b4fe;
+}
+
+/* ====================================================
+   Ovoz To'lqini (Soundwave Equalizer) va Spinner
+==================================================== */
+.uz-soundwave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+
+.uz-soundwave span {
+  display: block;
+  width: 2.5px;
+  background: #38bdf8;
+  border-radius: 2px;
+  animation: uzWaveBar 0.7s ease-in-out infinite alternate;
+}
+
+.uz-soundwave span:nth-child(1) { height: 4px; animation-delay: 0.0s; }
+.uz-soundwave span:nth-child(2) { height: 11px; animation-delay: 0.18s; }
+.uz-soundwave span:nth-child(3) { height: 6px; animation-delay: 0.36s; }
+.uz-soundwave span:nth-child(4) { height: 12px; animation-delay: 0.12s; }
+.uz-soundwave span:nth-child(5) { height: 5px; animation-delay: 0.28s; }
+
+@keyframes uzWaveBar {
+  0% { height: 3px; }
+  100% { height: 12px; }
+}
+
+.uz-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(245, 158, 11, 0.25);
+  border-top-color: #f59e0b;
+  border-radius: 50%;
+  animation: uzSpin 0.75s linear infinite;
+  display: inline-block;
+}
+
+@keyframes uzSpin {
+  to { transform: rotate(360deg); }
+}
+
+.uz-status-dot-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 6px #10b981;
+}
+
+.uz-status-dot-pulse.amber {
+  background: #f59e0b;
+  box-shadow: 0 0 6px #f59e0b;
+  animation: btnPreparingPulse 0.9s infinite ease-in-out;
+}
+
+.uz-status-dot-pulse.purple {
+  background: #a855f7;
+  box-shadow: 0 0 6px #a855f7;
 }

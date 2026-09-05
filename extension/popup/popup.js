@@ -51,6 +51,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   const serverWarning = document.getElementById("server-warning");
   const processStatus = document.getElementById("process-status");
   const videoInfo = document.getElementById("video-info");
+  const videoTitleText = document.getElementById("video-title-text");
+  const liveDot = document.getElementById("live-indicator-dot");
+  const soundwave = document.getElementById("popup-soundwave");
+  const progressMetaLeft = document.getElementById("progress-meta-left");
+  const progressMetaRight = document.getElementById("progress-meta-right");
+  const progressBar = document.getElementById("dub-progress-bar");
+  const nextSpeechRow = document.getElementById("next-speech-row");
+  const nextSpeechTime = document.getElementById("next-speech-time");
   const refreshBtn = document.getElementById("refresh-btn");
 
   const diagnosticsToggle = document.getElementById("diagnostics-toggle");
@@ -264,21 +272,33 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab || !tab.url) {
-        videoInfo.textContent = "Sahifa ochilmagan";
+        if (videoTitleText) videoTitleText.textContent = "Sahifa ochilmagan";
+        if (liveDot) liveDot.className = "live-indicator-dot idle";
+        if (soundwave) soundwave.classList.add("hidden");
         processStatus.textContent = "Kutilmoqda";
+        if (progressBar) progressBar.style.width = "0%";
+        if (progressMetaLeft) progressMetaLeft.textContent = "Dublyaj faol emas";
+        if (progressMetaRight) progressMetaRight.textContent = "";
+        if (nextSpeechRow) nextSpeechRow.classList.add("hidden");
         return;
       }
 
       if (!tab.url.includes("youtube.com/watch")) {
-        videoInfo.textContent = "YouTube video sahifasi emas";
+        if (videoTitleText) videoTitleText.textContent = "YouTube video sahifasi emas";
+        if (liveDot) liveDot.className = "live-indicator-dot idle";
+        if (soundwave) soundwave.classList.add("hidden");
         processStatus.textContent = "Videoni oching";
+        if (progressBar) progressBar.style.width = "0%";
+        if (progressMetaLeft) progressMetaLeft.textContent = "YouTube sahifasi emas";
+        if (progressMetaRight) progressMetaRight.textContent = "";
+        if (nextSpeechRow) nextSpeechRow.classList.add("hidden");
         return;
       }
 
       const urlObj = new URL(tab.url);
       const videoId = urlObj.searchParams.get("v");
-      if (videoId) {
-        videoInfo.textContent = `Video ID: ${videoId}`;
+      if (videoId && (!videoTitleText || !videoTitleText.textContent || videoTitleText.textContent === "YouTube sahifasi ochilmagan")) {
+        videoTitleText.textContent = `Video ID: ${videoId}`;
       }
 
       chrome.tabs.sendMessage(tab.id, { action: "GET_STATUS" }, async (response) => {
@@ -297,11 +317,100 @@ document.addEventListener("DOMContentLoaded", async () => {
             processStatus.textContent = "Sahifani yangilang (F5)";
           }
         } else {
-          processStatus.textContent = response.statusText || "Tayyor";
+          // Video nomi
+          if (response.videoTitle && response.videoTitle.trim()) {
+            if (videoTitleText) videoTitleText.textContent = response.videoTitle.trim();
+            if (videoInfo) videoInfo.title = response.videoTitle.trim();
+          } else if (videoId) {
+            if (videoTitleText) videoTitleText.textContent = `Video ID: ${videoId}`;
+          }
+
+          const isEnabled = !!response.dubEnabled;
           if (response.dubEnabled !== undefined) {
             dubToggle.checked = response.dubEnabled;
             toggleDesc.textContent = response.dubEnabled ? "Faol (Yoqilgan)" : "O'chirilgan";
           }
+
+          // Activity, Soundwave va Progress Bar holatlari
+          if (!isEnabled) {
+            if (liveDot) {
+              liveDot.className = "live-indicator-dot idle";
+              liveDot.classList.remove("hidden");
+            }
+            if (soundwave) soundwave.classList.add("hidden");
+            processStatus.textContent = "Dublyaj o'chirilgan";
+            if (progressBar) {
+              progressBar.style.width = "0%";
+              progressBar.classList.remove("preparing");
+            }
+            if (progressMetaLeft) progressMetaLeft.textContent = "Dublyaj o'chirilgan";
+            if (progressMetaRight) progressMetaRight.textContent = "";
+            if (nextSpeechRow) nextSpeechRow.classList.add("hidden");
+          } else if (response.isLoading) {
+            if (liveDot) {
+              liveDot.className = "live-indicator-dot preparing";
+              liveDot.classList.remove("hidden");
+            }
+            if (soundwave) soundwave.classList.add("hidden");
+            processStatus.textContent = "⏳ Dublyaj tayyorlanmoqda...";
+            if (progressBar) {
+              progressBar.style.width = "80%";
+              progressBar.classList.add("preparing");
+            }
+            if (progressMetaLeft) progressMetaLeft.textContent = "Tarjima va audio yuklanmoqda...";
+            if (progressMetaRight) progressMetaRight.textContent = "⏳";
+            if (nextSpeechRow) nextSpeechRow.classList.add("hidden");
+          } else if (response.isSpeaking) {
+            if (liveDot) liveDot.classList.add("hidden");
+            if (soundwave) soundwave.classList.remove("hidden");
+            const curIdx = (response.activeSegmentIndex >= 0 ? response.activeSegmentIndex + 1 : 1);
+            const tot = response.totalSegments || 1;
+            processStatus.textContent = "🎙️ Suxandon gapirmoqda";
+            const pct = Math.min(100, Math.round((curIdx / tot) * 100));
+            if (progressBar) {
+              progressBar.style.width = `${pct}%`;
+              progressBar.classList.remove("preparing");
+            }
+            if (progressMetaLeft) progressMetaLeft.textContent = `Ijro: ${curIdx} / ${tot} ta gap`;
+            if (progressMetaRight) progressMetaRight.textContent = `${pct}%`;
+            if (nextSpeechRow) nextSpeechRow.classList.add("hidden");
+          } else if (response.isVideoPaused) {
+            if (liveDot) {
+              liveDot.className = "live-indicator-dot paused";
+              liveDot.classList.remove("hidden");
+            }
+            if (soundwave) soundwave.classList.add("hidden");
+            processStatus.textContent = "⏸️ Video to'xtatilgan";
+            if (progressBar) progressBar.classList.remove("preparing");
+            if (nextSpeechRow) nextSpeechRow.classList.add("hidden");
+          } else {
+            // Tayyor, navbatdagi gapni kutmoqda
+            if (liveDot) {
+              liveDot.className = "live-indicator-dot waiting";
+              liveDot.classList.remove("hidden");
+            }
+            if (soundwave) soundwave.classList.add("hidden");
+            const tot = response.totalSegments || 0;
+            const curIdx = Math.max(0, response.activeSegmentIndex + 1);
+            const pct = tot > 0 ? Math.min(100, Math.round((curIdx / tot) * 100)) : 0;
+            if (progressBar) {
+              progressBar.style.width = `${pct}%`;
+              progressBar.classList.remove("preparing");
+            }
+            if (response.nextSpeechTime) {
+              const m = Math.floor(response.nextSpeechTime / 60);
+              const s = Math.floor(response.nextSpeechTime % 60).toString().padStart(2, "0");
+              processStatus.textContent = `🎙️ Dublyaj tayyor • Nutq ${m}:${s} da`;
+              if (nextSpeechRow) nextSpeechRow.classList.remove("hidden");
+              if (nextSpeechTime) nextSpeechTime.textContent = `${m}:${s}`;
+            } else {
+              processStatus.textContent = response.statusText || "✅ Dublyaj tayyor";
+              if (nextSpeechRow) nextSpeechRow.classList.add("hidden");
+            }
+            if (progressMetaLeft) progressMetaLeft.textContent = tot > 0 ? `Tayyorlangan: ${tot} ta gap` : "Tayyor";
+            if (progressMetaRight) progressMetaRight.textContent = tot > 0 ? `${pct}%` : "";
+          }
+
           const isPending = !!response.isAiUpgradePending;
           const eng = response.translationEngine || getEffectiveEngine();
           const mod = response.translationModel || getEffectiveModel();
@@ -438,4 +547,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Parallel fonda zudlik bilan ishga tushirish (UI ni aslo kechiktirmaslik)
   checkServer();
   checkActiveTab();
+
+  // Jonli avtomatik yangilash sikli (Popup ochiq bo'lganda har 700 ms)
+  setInterval(() => {
+    checkActiveTab();
+  }, 700);
 });
