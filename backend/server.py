@@ -770,6 +770,25 @@ async def process_video_dub(req: DubRequest):
             "audio_url": audio_url
         })
 
+    # Backend darajasida timeline dublikatlarini qat'iy tozalash
+    deduped_timeline = []
+    for s in timeline:
+        if not deduped_timeline:
+            deduped_timeline.append(s)
+            continue
+        prev = deduped_timeline[-1]
+        is_same_text = s.get("uzbek_text", "").strip().lower() == prev.get("uzbek_text", "").strip().lower()
+        is_same_orig = s.get("original_text", "").strip().lower() == prev.get("original_text", "").strip().lower()
+        is_close_time = abs(s["start"] - prev["start"]) < 0.65
+        if is_close_time or is_same_text or is_same_orig:
+            if s.get("source") in ["openrouter", "huggingface"] and prev.get("source") == "google":
+                deduped_timeline[-1] = s
+            continue
+        deduped_timeline.append(s)
+    for idx, s in enumerate(deduped_timeline):
+        s["index"] = idx
+    timeline = deduped_timeline
+
     # Dastlabki 1-ta audio bo'lakni tezkor sintezlash - faqat Edge TTS uchun (0.5s da tayyor bo'ladi)
     # Sayro kabi og'ir lokal modellar uchun /api/dub bloklanmaydi (brauzer darhol timeline ni olib ishlashi kerak)
     first_synthesized = False

@@ -42,6 +42,7 @@ let lastPlayedSegIndex = -1;
 let lastPlayedText = "";
 let lastPlayedWallTime = 0;
 let lastPlayedVideoTime = 0;
+const playedSegmentKeys = new Set();
 
 let videoElement = null;
 let playerButton = null;
@@ -593,7 +594,14 @@ function applyAiUpgrade(upData) {
   }
 
   // Qat'iy deduplikatsiya
+  const currentSeg = (activeSegmentIndex >= 0 && activeSegmentIndex < timeline.length) ? timeline[activeSegmentIndex] : null;
   timeline = deduplicateTimeline(timeline);
+  if (currentSeg) {
+    const realIdx = timeline.findIndex(s => Math.abs(s.start - currentSeg.start) < 0.2);
+    if (realIdx !== -1) {
+      activeSegmentIndex = realIdx;
+    }
+  }
 
   // Agar timelinedagi barcha gaplar AI bo'lsa, kutish holatini o'chiramiz
   const remainingGoogle = timeline.filter(s => s.source === "google").length;
@@ -626,6 +634,7 @@ function resetAudioState() {
   lastPlayedText = "";
   lastPlayedWallTime = 0;
   lastPlayedVideoTime = 0;
+  playedSegmentKeys.clear();
   stopAllAudios();
   hideSubtitleDisplay();
   isLoadingWindow = false;
@@ -710,7 +719,14 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
             timeline[matchIdx] = seg;
           }
         }
+        const currentSeg = (activeSegmentIndex >= 0 && activeSegmentIndex < timeline.length) ? timeline[activeSegmentIndex] : null;
         timeline = deduplicateTimeline(timeline);
+        if (currentSeg) {
+          const realIdx = timeline.findIndex(s => Math.abs(s.start - currentSeg.start) < 0.2);
+          if (realIdx !== -1) {
+            activeSegmentIndex = realIdx;
+          }
+        }
 
         if (currentEngine === "huggingface" || currentEngine === "openrouter") {
           startAiUpgradeWatcher(videoId, currentVoice);
@@ -904,6 +920,15 @@ function checkFastSync() {
 
   const currentTime = videoElement.currentTime;
 
+  // Agar video boshidan qayta boshlangan bo'lsa (loop yoki restart)
+  if (currentTime < 1.5 && lastPlayedVideoTime > 6.0) {
+    playedSegmentKeys.clear();
+    lastPlayedSegIndex = -1;
+    lastPlayedText = "";
+    lastPlayedWallTime = 0;
+    lastPlayedVideoTime = 0;
+  }
+
   if (windowEnd > 0 && currentTime >= (windowEnd - 30) && !isLoadingWindow) {
     loadDubbingWindow(currentVideoId, windowEnd, true);
   }
@@ -945,7 +970,15 @@ function checkFastSync() {
   });
 
   if (segIndex !== -1) {
+    const curSeg = timeline[segIndex];
+    const segKey = `${Math.round(curSeg.start * 10)}_${Math.round(curSeg.end * 10)}`;
+
     if (segIndex !== activeSegmentIndex) {
+      // Bir marta ijro etilgan gap normal oqimda hech qachon qayta boshlanmaydi
+      if (playedSegmentKeys.has(segKey)) {
+        return;
+      }
+
       if (timeline[segIndex]._failed) {
         activeSegmentIndex = segIndex;
         updateSubtitleDisplay(timeline[segIndex].uzbek_text, timeline[segIndex].source || "google", timeline[segIndex].model || "");
@@ -987,8 +1020,8 @@ function checkFastSync() {
     if (activeSegmentIndex !== -1) {
       const seg = timeline[activeSegmentIndex];
       const isStillSpeaking = currentAudio && !currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded;
-      const segEndBoundary = seg.start + (seg.max_window || seg.duration);
-      if (!isStillSpeaking && currentTime >= (segEndBoundary - 0.05)) {
+      const segEndBoundary = seg ? (seg.start + (seg.max_window || seg.duration)) : 0;
+      if (!isStillSpeaking && currentTime >= segEndBoundary) {
         activeSegmentIndex = -1;
         hideSubtitleDisplay();
       }
@@ -1000,18 +1033,21 @@ function playSegment(index, seekOffset = 0) {
   const seg = timeline[index];
   if (!seg) return;
 
-  const curVTime = videoElement ? videoElement.currentTime : 0;
-  const now = Date.now();
-
-  // Matnni ketma-ket 2 martta qayta aytishdan qat'iy himoya:
-  const textMatches = seg.uzbek_text && (seg.uzbek_text === lastPlayedText);
-  if ((lastPlayedSegIndex === index || textMatches) && Math.abs(curVTime - lastPlayedVideoTime) < 1.2 && (now - lastPlayedWallTime) < 2500) {
+  const segKey = `${Math.round(seg.start * 10)}_${Math.round(seg.end * 10)}`;
+  if (playedSegmentKeys.has(segKey)) {
     return;
   }
 
+  const curVTime = videoElement ? videoElement.currentTime : 0;
+  const isSameText = seg.uzbek_text && lastPlayedText && (seg.uzbek_text.trim().toLowerCase() === lastPlayedText.trim().toLowerCase());
+  if (isSameText && Math.abs(curVTime - lastPlayedVideoTime) < 3.0) {
+    return;
+  }
+
+  playedSegmentKeys.add(segKey);
   lastPlayedSegIndex = index;
   lastPlayedText = seg.uzbek_text || "";
-  lastPlayedWallTime = now;
+  lastPlayedWallTime = Date.now();
   lastPlayedVideoTime = curVTime;
 
   const thisVideoId = currentVideoId;
@@ -1161,6 +1197,7 @@ function onSeeking() {
     lastPlayedText = "";
     lastPlayedWallTime = 0;
     lastPlayedVideoTime = 0;
+    playedSegmentKeys.clear();
     stopAudio();
   }
 }
