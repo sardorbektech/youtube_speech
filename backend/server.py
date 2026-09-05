@@ -317,13 +317,16 @@ async def get_audio(filename: str):
         if filename in AUDIO_TEXT_MAP:
             meta = AUDIO_TEXT_MAP[filename]
             try:
+                # Sayro lokal modeli birinchi marta xotiraga yuklanishi va CPU sintezi uchun yetarli vaqt
+                is_sayro = meta.get("voice", "").startswith("sayro")
+                audio_timeout = 35.0 if is_sayro else 10.0
                 res = await asyncio.wait_for(
                     tts_engine.generate_speech_async(
                         text=meta["text"],
                         voice=meta["voice"],
                         target_duration=meta.get("duration")
                     ),
-                    timeout=8.0
+                    timeout=audio_timeout
                 )
                 if res and os.path.exists(res["path"]) and os.path.getsize(res["path"]) > 1000:
                     return FileResponse(res["path"], media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
@@ -756,6 +759,8 @@ async def process_video_dub(req: DubRequest):
     # Dastlabki 1-ta audio bo'lakni tezkor sintezlash - birinchi ovoz kechikmasdan yangrashi uchun
     first_synthesized = False
     if timeline and timeline[0].get("uzbek_text"):
+        is_sayro_voice = bool(voice and voice.startswith("sayro"))
+        fast_path_timeout = 30.0 if is_sayro_voice else 3.5
         try:
             await asyncio.wait_for(
                 tts_engine.generate_speech_async(
@@ -763,7 +768,7 @@ async def process_video_dub(req: DubRequest):
                     voice=voice,
                     target_duration=timeline[0].get("max_window", timeline[0]["duration"])
                 ),
-                timeout=2.5
+                timeout=fast_path_timeout
             )
             first_synthesized = True
         except Exception as e:

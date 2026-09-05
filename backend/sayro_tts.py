@@ -7,12 +7,22 @@ Sayro: Uzbek Text-to-Speech (Qwen3-TTS Fine-tuned 1.7B) moduli v1.0.
 """
 
 import os
+import sys
 import time
+import types
+import threading
 import asyncio
 import torch
 import soundfile as sf
 from typing import Optional, Dict, Tuple
 from dotenv import load_dotenv
+
+# Agar tizimda sox bo'lmasa, qwen_tts ning keraksiz ogohlantirishini to'xtatish
+if "sox" not in sys.modules:
+    dummy_sox = types.ModuleType("sox")
+    dummy_sox.Transformer = type("Transformer", (), {})
+    dummy_sox.Combiner = type("Combiner", (), {})
+    sys.modules["sox"] = dummy_sox
 
 from .uzbek_normalizer import clean_uzbek_text
 
@@ -22,7 +32,8 @@ SAYRO_MODEL_DIR = os.path.join(MODELS_DIR, "sayro-tts-1.7B")
 SAYRO_REPO_ID = "uzlm/sayro-tts-1.7B"
 
 SAYRO_MODEL = None
-SAYRO_LOCK = asyncio.Lock()
+_MODEL_LOAD_LOCK = threading.Lock()
+_INFERENCE_LOCK = threading.Lock()
 
 
 def get_hf_token() -> Optional[str]:
@@ -62,36 +73,44 @@ def download_sayro_model():
 
 
 def get_sayro_model():
-    """Qwen3TTSModel nusxasini yuklash (Singleton)."""
+    """Qwen3TTSModel nusxasini yuklash (Singleton, Thread-Safe)."""
     global SAYRO_MODEL
     if SAYRO_MODEL is not None:
         return SAYRO_MODEL
 
-    from qwen_tts.inference.qwen3_tts_model import Qwen3TTSModel
+    with _MODEL_LOAD_LOCK:
+        if SAYRO_MODEL is not None:
+            return SAYRO_MODEL
 
-    model_path = SAYRO_MODEL_DIR if is_sayro_downloaded() else download_sayro_model()
+        from qwen_tts.inference.qwen3_tts_model import Qwen3TTSModel
 
-    token = get_hf_token()
-    if token:
-        os.environ["HF_TOKEN"] = token
+        model_path = SAYRO_MODEL_DIR if is_sayro_downloaded() else download_sayro_model()
 
-    device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    # CPU da float32 barqaror, CUDA bo'lsa bfloat16
-    dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float32
+        token = get_hf_token()
+        if token:
+            os.environ["HF_TOKEN"] = token
 
-    print(f"[Sayro TTS] Model xotiraga yuklanmoqda ({device}, {dtype})...")
-    start_t = time.time()
-    SAYRO_MODEL = Qwen3TTSModel.from_pretrained(
-        model_path,
-        device_map=device,
-        dtype=dtype
-    )
-    print(f"[Sayro TTS] Model muvaffaqiyatli yuklandi ({time.time() - start_t:.2f}s).")
-    return SAYRO_MODEL
+        device = "cuda:0" if torch.cuda.is_available() else "cpu"
+        # CPU da float32 barqaror, CUDA bo'lsa bfloat16
+        dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float32
+
+        if not torch.cuda.is_available():
+            cpu_cores = os.cpu_count() or 4
+            torch.set_num_threads(max(1, min(cpu_cores, 8)))
+
+        print(f"[Sayro TTS] Model xotiraga yuklanmoqda ({device}, {dtype})...")
+        start_t = time.time()
+        SAYRO_MODEL = Qwen3TTSModel.from_pretrained(
+            model_path,
+            device_map=device,
+            dtype=dtype
+        )
+        print(f"[Sayro TTS] Model muvaffaqiyatli yuklandi ({time.time() - start_t:.2f}s).")
+        return SAYRO_MODEL
 
 
 def synthesize_sayro_sync(text: str, voice_id: str, output_path: str) -> Tuple[bool, float]:
-    """Sayro modeli orqali sinxron audio sintezlash."""
+    """Sayro modeli orqali sinxron audio sintezlash (Thread-Safe)."""
     clean = clean_uzbek_text(text)
     if not clean:
         return False, 0.0
@@ -106,12 +125,13 @@ def synthesize_sayro_sync(text: str, voice_id: str, output_path: str) -> Tuple[b
 
     model = get_sayro_model()
 
-    with torch.inference_mode():
-        wavs, sr = model.generate_custom_voice(
-            text=[clean],
-            speaker=["sayro"],
-            instruct=[instruct_text]
-        )
+    with _INFERENCE_LOCK:
+        with torch.inference_mode():
+            wavs, sr = model.generate_custom_voice(
+                text=[clean],
+                speaker=["sayro"],
+                instruct=[instruct_text]
+            )
 
     if wavs is None or len(wavs) == 0:
         return False, 0.0
