@@ -18,10 +18,13 @@ from typing import List, Dict, Optional, Tuple
 
 CACHE_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cache", "translations.json"))
 
-# Hugging Face model global keshi (lazy-loaded)
+import threading
+
+# Hugging Face model global keshi va oqimlararo himoyalash qulfi (Thread Safety Lock)
 HF_TOKENIZER = None
 HF_MODEL = None
 HF_LOADED_MODEL_NAME = None
+HF_TRANSLATION_LOCK = threading.Lock()
 
 
 def parse_llm_json_response(content: str, expected_count: int) -> Optional[List[str]]:
@@ -263,67 +266,80 @@ class UzbekTranslator:
             return [t.strip() for t in text_list], None
 
         try:
-            actual_model = model_name
-            if "dilmash" in model_name.lower() or "tahrirchi" in model_name.lower():
-                if "raw" in model_name.lower():
-                    actual_model = "tahrirchi/dilmash-raw"
-                elif "til" in model_name.lower():
-                    actual_model = "tahrirchi/dilmash-TIL"
+            with HF_TRANSLATION_LOCK:
+                actual_model = model_name
+                if "dilmash" in model_name.lower() or "tahrirchi" in model_name.lower():
+                    if "raw" in model_name.lower():
+                        actual_model = "tahrirchi/dilmash-raw"
+                    elif "til" in model_name.lower():
+                        actual_model = "tahrirchi/dilmash-TIL"
+                    else:
+                        actual_model = "tahrirchi/dilmash"
+                elif "ovozify" in model_name.lower() or ("nllb" in model_name.lower() and "dilmash" not in model_name.lower()):
+                    actual_model = "OvozifyLabs/nllb-200-uz-en-v1"
+
+                # 1. Mahalliy models/ papkasidan qidirish
+                local_target_dir = os.path.join(LOCAL_MODELS_DIR, actual_model.replace("/", os.sep))
+                load_source = actual_model
+                is_local = False
+                if os.path.exists(local_target_dir) and (os.path.exists(os.path.join(local_target_dir, "model.safetensors")) or os.path.exists(os.path.join(local_target_dir, "pytorch_model.bin"))):
+                    load_source = local_target_dir
+                    is_local = True
+                    print(f"[Translator] Hugging Face modeli mahalliy papkadan yuklanmoqda: {load_source}...")
                 else:
-                    actual_model = "tahrirchi/dilmash"
-            elif "ovozify" in model_name.lower() or ("nllb" in model_name.lower() and "dilmash" not in model_name.lower()):
-                actual_model = "OvozifyLabs/nllb-200-uz-en-v1"
+                    print(f"[Translator] Hugging Face modeli yuklanmoqda: {load_source}...")
 
-            # 1. Mahalliy models/ papkasidan qidirish
-            local_target_dir = os.path.join(LOCAL_MODELS_DIR, actual_model.replace("/", os.sep))
-            load_source = actual_model
-            if os.path.exists(local_target_dir) and (os.path.exists(os.path.join(local_target_dir, "model.safetensors")) or os.path.exists(os.path.join(local_target_dir, "pytorch_model.bin"))):
-                load_source = local_target_dir
-                print(f"[Translator] Hugging Face modeli mahalliy papkadan yuklanmoqda: {load_source}...")
-            else:
-                print(f"[Translator] Hugging Face modeli yuklanmoqda: {load_source}...")
+                s_lang = (source_lang or "auto").strip().lower()
+                src_code = NLLB_LANG_MAP.get(s_lang) or NLLB_LANG_MAP.get(s_lang[:2], "eng_Latn")
 
-            s_lang = (source_lang or "auto").strip().lower()
-            src_code = NLLB_LANG_MAP.get(s_lang) or NLLB_LANG_MAP.get(s_lang[:2], "eng_Latn")
+                t_lang = (target_lang or "uz").strip().lower()
+                target_code = NLLB_LANG_MAP.get(t_lang) or NLLB_LANG_MAP.get(t_lang[:2], "uzn_Latn")
 
-            t_lang = (target_lang or "uz").strip().lower()
-            target_code = NLLB_LANG_MAP.get(t_lang) or NLLB_LANG_MAP.get(t_lang[:2], "uzn_Latn")
+                if HF_TOKENIZER is None or HF_MODEL is None or HF_LOADED_MODEL_NAME != actual_model:
+                    from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+                    import torch
 
-            if HF_TOKENIZER is None or HF_MODEL is None or HF_LOADED_MODEL_NAME != actual_model:
-                from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+                    device = "cuda" if torch.cuda.is_available() else "cpu"
+                    HF_TOKENIZER = AutoTokenizer.from_pretrained(
+                        load_source,
+                        src_lang=src_code,
+                        local_files_only=is_local
+                    )
+                    HF_MODEL = AutoModelForSeq2SeqLM.from_pretrained(
+                        load_source,
+                        local_files_only=is_local
+                    ).to(device)
+                    HF_LOADED_MODEL_NAME = actual_model
+                    print(f"[Translator] Hugging Face modeli muvaffaqiyatli yuklandi ({actual_model}, til: {src_code} -> {target_code}).")
+                else:
+                    HF_TOKENIZER.src_lang = src_code
+
                 import torch
+                device = HF_MODEL.device
+                cleaned_texts = [str(t).strip() if (t is not None and str(t).strip()) else "..." for t in text_list]
+                inputs = HF_TOKENIZER(cleaned_texts, return_tensors="pt", padding=True, truncation=True, max_length=512).to(device)
 
-                device = "cuda" if torch.cuda.is_available() else "cpu"
-                HF_TOKENIZER = AutoTokenizer.from_pretrained(load_source, src_lang=src_code)
-                HF_MODEL = AutoModelForSeq2SeqLM.from_pretrained(load_source).to(device)
-                HF_LOADED_MODEL_NAME = actual_model
-                print(f"[Translator] Hugging Face modeli muvaffaqiyatli yuklandi ({actual_model}, til: {src_code} -> {target_code}).")
-            else:
-                HF_TOKENIZER.src_lang = src_code
+                forced_bos_token_id = None
+                if hasattr(HF_TOKENIZER, "convert_tokens_to_ids"):
+                    forced_bos_token_id = HF_TOKENIZER.convert_tokens_to_ids(target_code)
+                if (forced_bos_token_id is None or forced_bos_token_id == getattr(HF_TOKENIZER, "unk_token_id", None)) and hasattr(HF_TOKENIZER, "lang_code_to_id"):
+                    forced_bos_token_id = HF_TOKENIZER.lang_code_to_id.get(target_code)
 
-            import torch
-            device = HF_MODEL.device
-            inputs = HF_TOKENIZER(text_list, return_tensors="pt", padding=True, truncation=True, max_length=512).to(device)
+                gen_kwargs = {"max_length": 512}
+                if forced_bos_token_id is not None:
+                    gen_kwargs["forced_bos_token_id"] = forced_bos_token_id
 
-            forced_bos_token_id = None
-            if hasattr(HF_TOKENIZER, "convert_tokens_to_ids"):
-                forced_bos_token_id = HF_TOKENIZER.convert_tokens_to_ids(target_code)
-            if (forced_bos_token_id is None or forced_bos_token_id == getattr(HF_TOKENIZER, "unk_token_id", None)) and hasattr(HF_TOKENIZER, "lang_code_to_id"):
-                forced_bos_token_id = HF_TOKENIZER.lang_code_to_id.get(target_code)
+                with torch.no_grad():
+                    translated_tokens = HF_MODEL.generate(
+                        **inputs,
+                        **gen_kwargs
+                    )
 
-            gen_kwargs = {"max_length": 512}
-            if forced_bos_token_id is not None:
-                gen_kwargs["forced_bos_token_id"] = forced_bos_token_id
-
-            with torch.no_grad():
-                translated_tokens = HF_MODEL.generate(
-                    **inputs,
-                    **gen_kwargs
-                )
-
-            translations = HF_TOKENIZER.batch_decode(translated_tokens, skip_special_tokens=True)
-            return [t.strip() for t in translations], None
+                translations = HF_TOKENIZER.batch_decode(translated_tokens, skip_special_tokens=True)
+                return [t.strip() for t in translations], None
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             err_msg = f"Hugging Face xatosi ({model_name}): {str(e)}"
             print(f"[Translator] {err_msg}")
             return None, err_msg
@@ -584,6 +600,11 @@ class UzbekTranslator:
         # 2. Agar foydalanuvchi Hugging Face modelini tanlagan bo'lsa
         if use_hf:
             hf_res, hf_err = self.translate_with_huggingface(needed_texts, chosen_model, source_lang, t_lang)
+            # Agar birinchi urinishda xatolik bo'lsa, 1 marta qayta urinib ko'ramiz
+            if (not hf_res or len(hf_res) != len(needed_texts)) and hf_err:
+                time.sleep(0.4)
+                hf_res, hf_err = self.translate_with_huggingface(needed_texts, chosen_model, source_lang, t_lang)
+
             if hf_res and len(hf_res) == len(needed_texts):
                 for orig, tr, idx in zip(needed_texts, hf_res, needed_indices):
                     results[idx]["uzbek_text"] = tr
@@ -603,8 +624,19 @@ class UzbekTranslator:
                     "warning": None
                 }
             else:
-                warning_msg = f"Hugging Face AI ({chosen_model}) ishlamadi: {hf_err}! Google Translate ga o'tildi."
+                # FOYDALANUVCHI TALABI: Hugging Face tanlanganda ASLO Google Translate ga o'tmaslik!
+                warning_msg = f"Hugging Face AI ({chosen_model}) xatosi: {hf_err}"
                 print(f"[Translator] {warning_msg}")
+                for orig, idx in zip(needed_texts, needed_indices):
+                    results[idx]["uzbek_text"] = orig
+                    results[idx]["source"] = "huggingface"
+                    results[idx]["model"] = chosen_model
+                return {
+                    "segments": results,
+                    "engine": "huggingface",
+                    "model": chosen_model,
+                    "warning": warning_msg
+                }
 
         # 3. Agar foydalanuvchi OpenRouter ni qo'lda tanlagan bo'lsa
         elif use_openrouter:

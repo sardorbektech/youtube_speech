@@ -64,6 +64,7 @@ os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
 ACTIVE_JOBS: Set[str] = set()
 AUDIO_TEXT_MAP: Dict[str, Dict] = {}
 CURRENT_ACTIVE_VIDEO_ID: Optional[str] = None
+ACTIVE_AI_TASKS: Dict[str, asyncio.Task] = {}
 
 
 def record_audio_text(filename: str, text: str, voice: str, duration: float):
@@ -480,8 +481,8 @@ async def background_continuous_ai_worker(
                 print(f"[Continuous AI] {video_id} to'xtatildi, yangi video: {CURRENT_ACTIVE_VIDEO_ID}")
                 break
 
-            # Partiya o'lchami: OpenRouter uchun 8-10 ta gap (rate limitdan himoya)
-            batch_size = 8 if target_engine == "openrouter" else 12
+            # Partiya o'lchami: Hugging Face CPU uchun 6 ta gap (tez va yengil), OpenRouter uchun 8 ta gap
+            batch_size = 8 if target_engine == "openrouter" else (6 if target_engine == "huggingface" else 12)
             batch = future_segments[curr_idx:curr_idx + batch_size]
 
             try:
@@ -567,10 +568,14 @@ async def background_continuous_ai_worker(
             await asyncio.sleep(sleep_time)
 
         print(f"[Continuous AI] {video_id} uchun barcha {total_segs} ta gap AI orqali to'liq tayyor bo'ldi!")
+    except asyncio.CancelledError:
+        print(f"[Continuous AI] {video_id} fon vazifasi bekor qilindi (boshqa video ochildi).")
+        return
     except Exception as e:
         print(f"[Continuous AI] Xatolik: {e}")
     finally:
         ACTIVE_AI_WORKERS.discard(worker_key)
+        ACTIVE_AI_TASKS.pop(video_id, None)
 
 
 @app.get("/api/dub/upgrades")
@@ -623,8 +628,18 @@ async def process_video_dub(req: DubRequest):
         elif not model_name or "openrouter" in model_name.lower():
             model_name = "OvozifyLabs/nllb-200-uz-en-v1"
 
-    global CURRENT_ACTIVE_VIDEO_ID
+    global CURRENT_ACTIVE_VIDEO_ID, ACTIVE_AI_TASKS
     video_id = req.video_id.strip()
+
+    # Boshqa videoga o'tilganda avvalgi videoning barcha AI jarayonlarini darhol to'xtatish
+    if CURRENT_ACTIVE_VIDEO_ID and CURRENT_ACTIVE_VIDEO_ID != video_id:
+        print(f"[Server] Yangi video ochildi ({video_id}). Avvalgi video ({CURRENT_ACTIVE_VIDEO_ID}) AI vazifalari to'xtatilmoqda...")
+        for old_vid, old_task in list(ACTIVE_AI_TASKS.items()):
+            if not old_task.done():
+                old_task.cancel()
+        ACTIVE_AI_TASKS.clear()
+        ACTIVE_AI_WORKERS.clear()
+
     CURRENT_ACTIVE_VIDEO_ID = video_id
 
     voice = req.voice or (
@@ -707,7 +722,8 @@ async def process_video_dub(req: DubRequest):
     init_engine = engine_choice if needs_ai_upgrade else "google"
     init_model = model_name if needs_ai_upgrade else "Google Translate"
 
-    trans_res = translator.translate_segments(
+    trans_res = await asyncio.to_thread(
+        translator.translate_segments,
         window_segments,
         source_lang=effective_source_lang,
         engine=init_engine,
@@ -780,7 +796,7 @@ async def process_video_dub(req: DubRequest):
 
     # 5. 2-BOSQICH: Agar AI tanlangan bo'lsa, butun videoni uzluksiz fonda AI ga tarjima qilamiz!
     if needs_ai_upgrade:
-        asyncio.create_task(
+        task = asyncio.create_task(
             background_continuous_ai_worker(
                 video_id=video_id,
                 all_segments=all_subtitles,
@@ -793,6 +809,7 @@ async def process_video_dub(req: DubRequest):
                 target_lang=target_lang
             )
         )
+        ACTIVE_AI_TASKS[video_id] = task
 
     ai_count = sum(1 for t in timeline if t.get("source") in ["openrouter", "huggingface"])
     hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")

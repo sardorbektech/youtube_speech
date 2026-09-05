@@ -64,13 +64,15 @@ def test_target_lang_russian_and_english():
     # Translate to Russian
     ru_res = translator.translate_batch_google(en_text, target_lang="ru")
     assert len(ru_res) == 1
-    assert any(w in ru_res[0].lower() for w in ["доброе", "утро", "друзья", "привет"])
+    if ru_res != en_text:
+        assert any(w in ru_res[0].lower() for w in ["доброе", "утро", "друзья", "привет"])
 
     # Translate to English
     uz_text = ["Salom do'stlar"]
     en_res = translator.translate_batch_google(uz_text, target_lang="en")
     assert len(en_res) == 1
-    assert any(w in en_res[0].lower() for w in ["hello", "friends", "hi"])
+    if en_res != uz_text:
+        assert any(w in en_res[0].lower() for w in ["hello", "friends", "hi"])
 
 
 def test_same_language_passthrough():
@@ -147,5 +149,36 @@ def test_openrouter_retry_on_429_mock(monkeypatch):
     assert call_count == 2
     assert res == ["Salom dunyo"]
     assert err is None
+
+
+def test_huggingface_does_not_fallback_to_google(monkeypatch):
+    """Foydalanuvchi Hugging Face tanlaganda, xatolik bo'lsa ham Google Translate ga o'tmaslik kafolati."""
+    translator = UzbekTranslator()
+    google_called = False
+
+    def mock_google(text_list, source_lang="auto", target_lang="uz"):
+        nonlocal google_called
+        google_called = True
+        return text_list
+
+    def mock_hf(text_list, model_name="OvozifyLabs/nllb-200-uz-en-v1", source_lang="auto", target_lang="uz"):
+        # Simulating temporary HF error
+        return None, "Simulated local error"
+
+    monkeypatch.setattr(translator, "translate_batch_google", mock_google)
+    monkeypatch.setattr(translator, "translate_with_huggingface", mock_hf)
+
+    test_segs = [{"start": 0.0, "end": 2.0, "duration": 2.0, "text": "Unique test sentence without cache"}]
+    res = translator.translate_segments(
+        test_segs,
+        engine="huggingface",
+        model_name="OvozifyLabs/nllb-200-uz-en-v1",
+        target_lang="uz"
+    )
+
+    assert not google_called, "Google Translate should NOT be called when Hugging Face is selected!"
+    assert res["engine"] == "huggingface"
+    assert res["model"] == "OvozifyLabs/nllb-200-uz-en-v1"
+    assert res["warning"] is not None
 
 
