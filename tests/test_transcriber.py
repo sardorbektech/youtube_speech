@@ -89,4 +89,52 @@ def test_tail_to_head_overlap_trimming():
     assert not grouped[1]["text"].lower().startswith("step")
 
 
+def test_podcast_speaker_turn_with_chevrons():
+    snippets = [
+        {"start": 10.0, "duration": 2.2, "text": "What do you think about AI?"},
+        {"start": 12.3, "duration": 2.5, "text": ">> I think it will change everything."}
+    ]
+    grouped = clean_and_semantic_group(snippets)
+    assert len(grouped) == 2, "Speaker turn with >> must create a separate segment!"
+    assert grouped[0]["start"] == 10.0
+    assert grouped[0]["text"] == "What do you think about AI?"
+    assert grouped[1]["start"] == 12.3
+    # Chevrons must be cleanly stripped from final spoken text
+    assert grouped[1]["text"] == "I think it will change everything."
+
+
+def test_podcast_speaker_turn_with_dialogue_dashes():
+    snippets = [
+        {"start": 5.0, "duration": 1.8, "text": "- Did you see the results?"},
+        {"start": 6.9, "duration": 2.2, "text": "- Yes they look amazing."}
+    ]
+    grouped = clean_and_semantic_group(snippets)
+    assert len(grouped) == 2, "Dialogue dash must create separate segments for each speaker!"
+    assert grouped[0]["text"] == "Did you see the results?"
+    assert grouped[1]["text"] == "Yes they look amazing."
+
+
+def test_podcast_conversational_turn_on_question_mark():
+    snippets = [
+        {"start": 0.0, "duration": 2.0, "text": "Can you explain that in detail?"},
+        {"start": 2.2, "duration": 2.5, "text": "Sure let me break it down."}
+    ]
+    grouped = clean_and_semantic_group(snippets)
+    assert len(grouped) == 2, "Question followed by short pause in conversation must split!"
+    assert grouped[0]["text"] == "Can you explain that in detail?"
+    assert grouped[1]["text"] == "Sure let me break it down."
+
+
+def test_multi_speaker_within_single_snippet():
+    snippets = [
+        {"start": 10.0, "duration": 4.0, "text": "Are you ready? >> Yes I am."}
+    ]
+    grouped = clean_and_semantic_group(snippets)
+    assert len(grouped) == 2, "Multi-speaker single line must be split into two separate timed segments!"
+    assert grouped[0]["text"] == "Are you ready?"
+    assert grouped[1]["text"] == "Yes I am."
+    assert grouped[0]["start"] < grouped[1]["start"]
+
+
+
 

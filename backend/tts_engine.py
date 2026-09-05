@@ -211,7 +211,7 @@ class UzbekTTSEngine:
 
                     # Speech Alignment & Duration Fitting
                     if target_duration and target_duration > 0.5 and raw_duration > (target_duration * 1.04):
-                        speed_ratio = min(1.35, raw_duration / target_duration)
+                        speed_ratio = min(1.40, raw_duration / target_duration)
                         await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
                         try:
                             if os.path.exists(temp_path):

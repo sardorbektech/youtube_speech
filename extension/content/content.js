@@ -823,7 +823,6 @@ function applyAiUpgrade(upData) {
   if (upgradedCount > 0 && lastAiCount >= 3) {
     const badgeName = upData.engine === "huggingface" ? `🤗 HF: ${shortTarget}` : `🤖 AI: ${shortTarget}`;
     showTemporaryNotice(`✨ Dublyaj yuqori sifatli AI ga o'tdi! [${badgeName}]`, 3500);
-    setPlayerStatus("ai", `✨ AI yangilandi: ${lastAiCount} ta gap tayyor!`, 3500);
     logDiagnostic("INFO", `Timeline AI ga muvaffaqiyatli almashtirildi: ${upgradedCount} ta gap`);
   }
 }
@@ -942,36 +941,25 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
         if (videoId !== currentVideoId) return;
         timeline = deduplicateTimeline(data.timeline);
 
+        // Boshlang'ich 4 ta audio faylni darhol xotiraga yuklash (0.0s kechikish kafolati)
+        for (let i = 0; i < Math.min(4, timeline.length); i++) {
+          getOrCreateAudio(i);
+        }
+
         if (data.ai_upgrade_pending) {
           isAiUpgradePending = true;
           startAiUpgradeWatcher(videoId, currentVoice);
-          if (timeline.length > 0 && timeline[0].start > 3.0) {
-            const mins = Math.floor(timeline[0].start / 60);
-            const secs = Math.floor(timeline[0].start % 60).toString().padStart(2, "0");
-            showTemporaryNotice(`⏳ Nutq ${mins}:${secs} da boshlanadi (Fonda AI yuklanmoqda...)`, 3500);
-            setPlayerStatus("waiting", `🎙️ Dublyaj faol • Nutq ${mins}:${secs} da`);
-          } else {
-            showTemporaryNotice("⚡ Ovoz 0.8s da boshlandi (Fonda AI yuklanmoqda...)", 2500);
-            setPlayerStatus("ready", "⚡ Dublyaj tayyor (AI fonda yuklanmoqda)", 3000);
-          }
+          setPlayerStatus("ready", "✅ Dublyaj tayyor", 2500);
         } else if (lastWarnings.length > 0) {
-          showTemporaryNotice(`⚠️ ${lastWarnings[0]}`, 4500);
-          setPlayerStatus("ready", `⚠️ ${lastWarnings[0]}`, 4000);
+          showTemporaryNotice(`⚠️ ${lastWarnings[0]}`, 3500);
+          setPlayerStatus("ready", "✅ Dublyaj tayyor", 2500);
         } else {
           isAiUpgradePending = false;
           stopAiUpgradeWatcher();
-          if (timeline.length > 0 && timeline[0].start > 3.0) {
-            const mins = Math.floor(timeline[0].start / 60);
-            const secs = Math.floor(timeline[0].start % 60).toString().padStart(2, "0");
-            showTemporaryNotice(`⏳ Nutq ${mins}:${secs} da boshlanadi...`, 3500);
-            setPlayerStatus("waiting", `🎙️ Dublyaj tayyor • Nutq ${mins}:${secs} da`);
-          } else {
-            const badge = lastAiCount > 0 ? `[🤖 AI: ${lastTranslationModel}]` : "[🌐 Google Translate]";
-            const langLabels = { uz: "O'zbekcha", kaa: "Qoraqalpoqcha", ru: "Ruscha", en: "Inglizcha" };
-            const lLabel = langLabels[currentTargetLang] || "O'zbekcha";
-            showTemporaryNotice(`✅ ${lLabel} ovoz tayyor! ${badge}`, 2000);
-            setPlayerStatus("ready", `✅ ${lLabel} dublyaj tayyor (${timeline.length} ta gap)`, 3500);
-          }
+          const langLabels = { uz: "O'zbekcha", kaa: "Qoraqalpoqcha", ru: "Ruscha", en: "Inglizcha" };
+          const lLabel = langLabels[currentTargetLang] || "O'zbekcha";
+          showTemporaryNotice(`✅ ${lLabel} ovoz tayyor!`, 2000);
+          setPlayerStatus("ready", `✅ ${lLabel} dublyaj tayyor`, 2500);
         }
         checkFastSync();
       }
@@ -1086,6 +1074,7 @@ function pruneAudioPool(currentIndex) {
 function preloadUpcoming(index) {
   getOrCreateAudio(index + 1);
   getOrCreateAudio(index + 2);
+  getOrCreateAudio(index + 3);
   pruneAudioPool(index);
 }
 
@@ -1099,27 +1088,25 @@ function computeSegmentTargetRate(seg, audioDuration, currentVideoTime) {
   const audioDur = (audioDuration && !isNaN(audioDuration) && audioDuration > 0.1) ? audioDuration : baseDur;
   
   const elapsedDelay = Math.max(0, currentVideoTime - seg.start);
-  const remainingWindow = Math.max(0.4, maxWindow - elapsedDelay);
+  const remainingWindow = Math.max(0.35, maxWindow - elapsedDelay);
 
   // 1. Agar audio mavjud oynadan (max_window) oshib ketgan bo'lsa:
-  // Keyingi suxandonga xalal bermaslik uchun vaqtiga moslab tezlashtiramiz (maksimal 1.35x)
-  if (audioDur > (remainingWindow - 0.1)) {
-    const neededRate = audioDur / Math.max(0.3, remainingWindow - 0.08);
-    return Math.min(1.35, Math.max(1.0, neededRate));
+  // Keyingi so'zlovchining vaqtiga xalal bermaslik uchun vaqtiga moslab tezlashtiramiz (maksimal 1.40x)
+  if (audioDur > (remainingWindow - 0.05)) {
+    const neededRate = audioDur / Math.max(0.25, remainingWindow - 0.04);
+    return Math.min(1.40, Math.max(1.0, neededRate));
   }
 
-  // 2. Agar audio asl gapdan (seg.duration) biroz uzunroq bo'lsa, ammo max_window ichiga bemalol sig'sa:
-  // Suxandon shoshilmasdan, mayin ohangda aytishi uchun 1.0x dan 1.08x gacha mayin moslaymiz
+  // 2. Agar audio asl gapdan biroz uzunroq bo'lsa, ammo max_window ichiga bemalol sig'sa:
   if (audioDur > baseDur) {
-    const gentleRate = audioDur / (baseDur + Math.min(0.4, (maxWindow - baseDur) * 0.5));
-    return Math.min(1.10, Math.max(1.0, gentleRate));
+    const gentleRate = audioDur / (baseDur + Math.min(0.3, (maxWindow - baseDur) * 0.4));
+    return Math.min(1.12, Math.max(1.0, gentleRate));
   }
 
-  // 3. Agar audio asl gapdan juda qisqa bo'lsa (masalan aktyor 5s gapirgan, tarjima 2s):
-  // Odam hali gapirayotganda ovoz to'xtab qolmasligi uchun mayin 0.94x ga tushirib tabiiylashtiramiz
-  if (audioDur < (baseDur * 0.75) && baseDur > 2.0) {
+  // 3. Agar audio asl gapdan juda qisqa bo'lsa:
+  if (audioDur < (baseDur * 0.72) && baseDur > 2.0) {
     const gentleCadence = audioDur / (baseDur * 0.88);
-    return Math.max(0.94, Math.min(1.0, gentleCadence));
+    return Math.max(0.95, Math.min(1.0, gentleCadence));
   }
 
   return 1.0;
@@ -1210,27 +1197,25 @@ function checkFastSync() {
         const curSegRate = (currentAudio.playbackRate > 0) ? currentAudio.playbackRate : 1.0;
         const remainSecs = (currentAudio.duration - currentAudio.currentTime) / curSegRate;
 
-        // Agar avvalgi suxandonning faqat oxirgi nafasi / 0.18s gacha dumi qolgan bo'lsa:
-        // Keyingi odamning vaqtiga aslo xalal bermaymiz, silliq tugatib keyingi gapga o'tamiz!
-        if (remainSecs <= 0.18) {
+        // Agar avvalgi suxandonning faqat oxirgi nafasi / 0.35s gacha dumi qolgan bo'lsa:
+        // Keyingi odamning nutqini o'z vaqtida (lipsync buzilmasdan) boshlash uchun
+        // avvalgi audioni darhol to'xtatamiz va yangi odamni 0-sekunddan to'liq boshlaymiz!
+        if (remainSecs <= 0.35) {
           stopCurrentAudio();
-          const offset = Math.max(0, currentTime - timeline[segIndex].start);
-          playSegment(segIndex, offset);
+          playSegment(segIndex, 0);
           return;
         }
 
-        // Agar hali gap tugamagan bo'lsa (Gap Daxlsizligi Kafolati):
-        // Avvalgi gapni 1.25x - 1.35x ga mayin tezlashtirib darhol tugatamiz va onended orqali keyingisiga o'tamiz
+        // Agar hali tugamagan bo'lsa (Gap Daxlsizligi Kafolati):
         currentAudio.preservesPitch = true;
-        const catchupRate = Math.min(1.35, Math.max(1.15, 1.05 + (remainSecs * 0.2))) * baseVideoRate;
+        const catchupRate = Math.min(1.40, Math.max(1.18, 1.08 + (remainSecs * 0.25))) * baseVideoRate;
         currentAudio.playbackRate = catchupRate;
         pendingHandoffIndex = segIndex;
         return;
       }
 
       pendingHandoffIndex = -1;
-      const offset = Math.max(0, currentTime - timeline[segIndex].start);
-      playSegment(segIndex, offset);
+      playSegment(segIndex, 0);
     } else if (currentAudio && currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded && !videoElement.paused) {
       currentAudio.play().catch(() => {});
     }
@@ -1296,22 +1281,10 @@ function playSegment(index, seekOffset = 0) {
       pendingHandoffIndex = -1;
       const nextSeg = timeline[nextIdx];
       const curVT = videoElement ? videoElement.currentTime : 0;
-      // Dublyaj gapdan oldinga o'tib ketmasligi uchun:
-      // Faqatgina video vaqti haqiqatda keyingi gap boshlanishiga yetgan bo'lsagina boshlaymiz!
-      if (nextSeg && curVT >= (nextSeg.start - 0.05)) {
-        const nextOffset = Math.max(0, curVT - nextSeg.start);
-        playSegment(nextIdx, nextOffset);
+      if (nextSeg && curVT >= (nextSeg.start - 0.15)) {
+        playSegment(nextIdx, 0);
         return;
       }
-    }
-
-    const nextUpcoming = timeline.slice(index + 1).find(s => s.start > (videoElement ? videoElement.currentTime : 0));
-    if (nextUpcoming) {
-      const m = Math.floor(nextUpcoming.start / 60);
-      const s = Math.floor(nextUpcoming.start % 60).toString().padStart(2, '0');
-      setPlayerStatus("waiting", `🎙️ Keyingi gap: ${m}:${s}`);
-    } else {
-      setPlayerStatus("ready", "🎙️ Dublyaj faol", 3500);
     }
   };
 
@@ -1335,15 +1308,14 @@ function playSegment(index, seekOffset = 0) {
     audio.webkitPreservesPitch = true;
     audio.playbackRate = calibratedRate * baseVideoRate;
 
-    // Faqatgina foydalanuvchi timeline bo'yicha uzoqroq sakragan (scrubbing > 0.75s) bo'lsagina audio ichiga seek qilamiz.
-    // Normal ijroda (0-0.75s orasida) birinchi so'z chala aytilishi yoki duduqlanishining oldini olish uchun har doim 0 dan boshlaymiz!
-    if (seekOffset > 0.75) {
+    // Har doim audio boshidan (0 dan) chalish orqali birinchi so'zlar yutilishining oldini olamiz
+    // Faqatgina foydalanuvchi timeline bo'yicha katta sakrash (scrubbing > 2.5s) qilgandagina seek qilamiz
+    if (seekOffset > 2.5) {
       try { audio.currentTime = seekOffset * calibratedRate; } catch (e) {}
     } else {
       try { audio.currentTime = 0; } catch (e) {}
     }
     audio.play().catch(() => {});
-    setPlayerStatus("speaking", `🎙️ Suxandon gapirmoqda (${index + 1}/${timeline.length})`);
   };
 
   let canPlayFired = false;
@@ -1407,16 +1379,7 @@ function onPlay() {
   if (isDubEnabled) {
     if (currentAudio && currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded) {
       currentAudio.play().catch(() => {});
-      setPlayerStatus("speaking", `🎙️ Suxandon gapirmoqda (${activeSegmentIndex + 1}/${timeline.length})`);
     } else {
-      const nextUpcoming = timeline.find(s => s.start > (videoElement ? videoElement.currentTime : 0));
-      if (nextUpcoming) {
-        const m = Math.floor(nextUpcoming.start / 60);
-        const s = Math.floor(nextUpcoming.start % 60).toString().padStart(2, '0');
-        setPlayerStatus("waiting", `🎙️ Dublyaj faol • Keyingi gap: ${m}:${s}`);
-      } else if (timeline.length > 0) {
-        setPlayerStatus("ready", "🎙️ Dublyaj faol", 3000);
-      }
       checkFastSync();
     }
   }
@@ -1439,9 +1402,6 @@ function onPause() {
 
   if (currentAudio && !currentAudio.paused) {
     currentAudio.pause();
-  }
-  if (isDubEnabled) {
-    setPlayerStatus("paused", "⏸️ Video to'xtatildi", 2500);
   }
 }
 

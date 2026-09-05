@@ -59,12 +59,62 @@ def remove_internal_stutters(text: str) -> str:
     return re.sub(r'\s+', ' ', text).strip()
 
 
-def clean_and_normalize_text(text: str) -> str:
+def split_multi_speaker_snippets(snippets: List[Dict]) -> List[Dict]:
+    """
+    Agar bitta subtitr snippetining ichida bir nechta so'zlovchilar
+    (masalan: 'Are you sure? >> Yes.' yoki '- First speaker. - Second speaker.')
+    bo'lsa, ularni alohida vaqt oralig'idagi snippetlarga ajratadi.
+    """
+    if not snippets:
+        return []
+    result = []
+    # Qator ichida yangi so'zlovchi belgisi (>> yoki dialog chizig'i -)
+    speaker_split_pat = re.compile(r'(?<=\S)\s*(?:(?:\r?\n)?>>+(?:\s*)|(?:\r?\n)[-–—]\s+)')
+
+    for s in snippets:
+        raw_t = s.get('text', '').strip()
+        if not raw_t:
+            continue
+        st = round(float(s.get('start', 0.0)), 2)
+        dur = round(float(s.get('duration', 2.0)), 2)
+
+        parts = [p.strip() for p in speaker_split_pat.split(raw_t) if p.strip()]
+        if len(parts) > 1 and dur >= 1.4:
+            total_chars = sum(len(p) for p in parts)
+            curr_st = st
+            for idx, p in enumerate(parts):
+                ratio = len(p) / max(1, total_chars)
+                part_dur = round(max(0.5, dur * ratio), 2)
+                part_text = p if (p.startswith(">>") or p.startswith("-")) else f">> {p}"
+                result.append({
+                    'start': curr_st,
+                    'duration': part_dur,
+                    'end': round(curr_st + part_dur, 2),
+                    'text': part_text
+                })
+                curr_st = round(curr_st + part_dur, 2)
+        else:
+            result.append(s)
+    return result
+
+
+def strip_speaker_markers(text: str) -> str:
+    """Yakuniy TTS va tarjimadan oldin so'zlovchi belgilarini tozalash."""
+    if not text:
+        return ""
+    t = text.strip()
+    t = re.sub(r'^(?:>>+|[-–—]\s+)+', '', t).strip()
+    t = re.sub(r'^(?:Speaker\s*\d+|Host|Guest|Interviewer|Interviewee):\s*', '', t, flags=re.IGNORECASE).strip()
+    return t
+
+
+def clean_and_normalize_text(text: str, preserve_speaker_turn: bool = False) -> str:
     """Matnni tozalash va iboralarni ma'nosiga qarab moslashtirish."""
     text = re.sub(r'\[.*?\]', '', text)  # [Music], [Applause]
     text = re.sub(r'\(.*?\)', '', text)
     text = text.replace('&gt;', '>').replace('&lt;', '<').replace('&amp;', '&').replace('&quot;', '"').replace('&#39;', "'")
-    text = re.sub(r'>>+', '', text)
+    if not preserve_speaker_turn:
+        text = re.sub(r'>>+', '', text)
     text = re.sub(r'[♪♫]+', '', text)
     text = text.replace('\u200b', '')
     text = text.replace('\n', ' ')
@@ -76,22 +126,31 @@ def clean_and_normalize_text(text: str) -> str:
     return remove_internal_stutters(text)
 
 
-def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min_dur: float = 1.8) -> List[Dict]:
+def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 6.0, min_dur: float = 1.4) -> List[Dict]:
     """
-    Subtitrlarni ustma-ustlikdan, takroriy (dublikat) gaplardan va rolling-window
-    teleprompter qaytariqlaridan to'liq tozalab, mazmunli to'liq fikrlarga birlashtiradi.
-    MUHIM: Nutq oraliqlaridagi pauzalarni (gap >= 0.65s) qat'iy saqlaydi, shunda
-    tarjima asl odamdan oldinga o'tib ketmaydi va sukunat joylari buzilmaydi.
+    Subtitrlarni ustma-ustlikdan, takroriy gaplardan va rolling-window qaytariqlaridan
+    to'liq tozalab, mazmunli to'liq fikrlarga birlashtiradi.
+    PODCAST VA KO'P SO'ZLOVCHILAR (Intervyular):
+    - So'zlovchilar almashinuvi (>>, -, dialog belgilari, Speaker:) da qat'iy yangi segment boshlaydi.
+    - Savollar (?) va 0.38s dan ortiq sukunatlarni alohida odam nutqi sifatida ajratadi.
+    - Odamlarning gaplari bir-biriga qo'shilib ketmaydi va har bir odamning gapi o'z vaqtida aytiladi.
     """
     if not raw_snippets:
         return []
 
-    # 1. Dastlabki tozalash va yaroqsiz belgilarni tashlash
+    # 1. Bitta qatordagi bir nechta so'zlovchilarni alohida vaqtli snippetlarga ajratish
+    expanded_snippets = split_multi_speaker_snippets(raw_snippets)
+
+    # 2. Dastlabki tozalash va so'zlovchi belgilarini saqlagan holda normallashtirish
     cleaned_items = []
-    for c in raw_snippets:
-        t = clean_and_normalize_text(c.get('text', ''))
+    for c in expanded_snippets:
+        orig_text = c.get('text', '')
+        has_speaker_marker = bool(re.match(r'^(?:>>|[-–—]\s+|[A-Z][a-zA-Z0-9\s]{1,15}:)', orig_text.strip()))
+        t = clean_and_normalize_text(orig_text, preserve_speaker_turn=True)
         if not t or not re.search(r'[\w\u0400-\u04FF]', t):
             continue
+        if has_speaker_marker and not t.startswith(">>") and not re.match(r'^[-–—]', t):
+            t = f">> {t}"
         st = round(float(c.get('start', 0.0)), 2)
         dur = round(float(c.get('duration', 2.0)), 2)
         en = round(st + dur, 2)
@@ -100,7 +159,7 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
     if not cleaned_items:
         return []
 
-    # 2. Snippet darajasidagi dublikatlarni tozalash (Broadcast/VTT roll-up deduplication)
+    # 3. Snippet darajasidagi dublikatlarni tozalash (Broadcast/VTT roll-up deduplication)
     deduped = []
     for item in cleaned_items:
         if not deduped:
@@ -108,20 +167,25 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
             continue
         prev = deduped[-1]
 
+        # Yangi so'zlovchi boshlangan bo'lsa (>> yoki dialog -), avvalgi odamning gapi bilan aslo birlashtirmaymiz!
+        if item['text'].startswith(">>") or re.match(r'^[-–—]\s+', item['text']):
+            deduped.append(item)
+            continue
+
         # A) Aniq bir xil matn takrori (vaqtini uzaytiramiz)
         if item['text'].lower() == prev['text'].lower():
             prev['end'] = max(prev['end'], item['end'])
             prev['duration'] = round(prev['end'] - prev['start'], 2)
             continue
 
-        # B) Rolling caption: prev item ning boshlanishi bo'lsa (masalan prev="Drive", item="Drive Jimmy!")
+        # B) Rolling caption: prev item ning boshlanishi bo'lsa
         if item['text'].lower().startswith(prev['text'].lower()) and (item['start'] - prev['start'] < 3.5):
             item['start'] = prev['start']
             item['duration'] = round(item['end'] - item['start'], 2)
             deduped[-1] = item
             continue
 
-        # C) Rolling caption: item prev ning boshlanishi bo'lsa (masalan prev="Drive Jimmy!", item="Drive")
+        # C) Rolling caption: item prev ning boshlanishi bo'lsa
         if prev['text'].lower().startswith(item['text'].lower()) and (item['start'] - prev['start'] < 3.5):
             prev['end'] = max(prev['end'], item['end'])
             prev['duration'] = round(prev['end'] - prev['start'], 2)
@@ -146,7 +210,7 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
 
         deduped.append(item)
 
-    # 3. Mazmuniy va pauzaga sezgir guruhlash
+    # 4. Mazmuniy, so'zlovchiga va pauzaga sezgir guruhlash
     sentences = []
     c_start = None
     c_end = None
@@ -160,28 +224,47 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
             continue
 
         text_lower = item['text'].lower()
+        is_speaker_turn = (
+            item['text'].startswith(">>")
+            or bool(re.match(r'^[-–—]\s+[A-Za-z\u0400-\u04FF]', item['text']))
+            or bool(re.match(r'^(?:[A-Z][a-zA-Z0-9\s]{1,15}|Speaker\s*\d+|Host|Guest):\s*', item['text']))
+        )
         starts_new_clause = any(text_lower.startswith(starter) for starter in TRANSITION_STARTERS)
-        ends_with_punct = bool(re.search(r'[.!?]$', c_words[-1]))
+        ends_with_q = bool(re.search(r'\?\s*$', c_words[-1]))
+        ends_with_punct = bool(re.search(r'[.!?]\s*$', c_words[-1]))
         gap = item['start'] - c_end
         current_dur = c_end - c_start
 
         should_split = False
-        # Agar asl nutqda 0.65 soniyadan ortiq pauza/sukunat bo'lsa, tarjima oldinga o'tib ketmasligi uchun ajratamiz
-        if gap >= 0.65:
+        # 1. Boshqa odam gap boshlagan bo'lsa (Speaker change) - 100% ajratish
+        if is_speaker_turn:
             should_split = True
+        # 2. Ustma-ust intervyu nutqi (yangi odam gapni bo'lib boshlagan)
+        elif gap < -0.15:
+            should_split = True
+        # 3. Savol tugagan bo'lsa (intervyuda savol-javob almashinuvi)
+        elif ends_with_q and gap >= 0.18:
+            should_split = True
+        # 4. Nuqta/undov bilan tugagan to'liq gap (>= 1.2s)
         elif ends_with_punct and current_dur >= 1.2:
             should_split = True
+        # 5. Dialog va suhbatdagi tabiiy pauza (>= 0.38s)
+        elif gap >= 0.38 and current_dur >= 1.4:
+            should_split = True
+        elif gap >= 0.65:
+            should_split = True
+        # 6. Gap davomiyligi (podkastlar uchun 5.5-6.0 soniyadan oshmasligi kerak)
         elif current_dur >= min_dur:
             if starts_new_clause or current_dur >= max_dur:
                 should_split = True
 
         if should_split:
-            full_txt = remove_internal_stutters(' '.join(c_words).strip())
-            if not sentences or sentences[-1]['text'].lower() != full_txt.lower():
+            full_txt = strip_speaker_markers(remove_internal_stutters(' '.join(c_words).strip()))
+            if full_txt and (not sentences or sentences[-1]['text'].lower() != full_txt.lower()):
                 sentences.append({
                     'start': round(c_start, 2),
                     'end': round(c_end, 2),
-                    'duration': round(max(0.6, c_end - c_start), 2),
+                    'duration': round(max(0.4, c_end - c_start), 2),
                     'text': full_txt
                 })
             c_start = item['start']
@@ -192,16 +275,16 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
             c_end = max(c_end, item['end'])
 
     if c_words:
-        full_txt = remove_internal_stutters(' '.join(c_words).strip())
-        if not sentences or sentences[-1]['text'].lower() != full_txt.lower():
+        full_txt = strip_speaker_markers(remove_internal_stutters(' '.join(c_words).strip()))
+        if full_txt and (not sentences or sentences[-1]['text'].lower() != full_txt.lower()):
             sentences.append({
                 'start': round(c_start, 2),
                 'end': round(c_end, 2),
-                'duration': round(max(0.6, c_end - c_start), 2),
+                'duration': round(max(0.4, c_end - c_start), 2),
                 'text': full_txt
             })
 
-    # 4. Gap darajasidagi qat'iy deduplikatsiya
+    # 5. Gap darajasidagi qat'iy deduplikatsiya
     clean_sentences = []
     for s in sentences:
         if not clean_sentences:
@@ -232,15 +315,16 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
 
         clean_sentences.append(s)
 
-    # 5. Nol-overlap va vaqt aniqligi
+    # 6. Vaqt bo'yicha qat'iy tartiblash va nol-overlap
+    clean_sentences.sort(key=lambda s: s['start'])
     for i in range(len(clean_sentences) - 1):
         if clean_sentences[i]['end'] > clean_sentences[i + 1]['start']:
             clean_sentences[i]['end'] = clean_sentences[i + 1]['start']
-            clean_sentences[i]['duration'] = round(max(0.5, clean_sentences[i]['end'] - clean_sentences[i]['start']), 2)
+        clean_sentences[i]['duration'] = round(max(0.4, clean_sentences[i]['end'] - clean_sentences[i]['start']), 2)
 
-    # 6. Nutq moslashuvi (Speech Alignment) va pauzalarni hisoblash
+    # 7. Nutq moslashuvi (Speech Alignment) va pauzalarni hisoblash
     for i in range(len(clean_sentences)):
-        dur = round(max(0.5, clean_sentences[i]['end'] - clean_sentences[i]['start']), 2)
+        dur = round(max(0.4, clean_sentences[i]['end'] - clean_sentences[i]['start']), 2)
         clean_sentences[i]['duration'] = dur
         if i + 1 < len(clean_sentences):
             pause_after = round(max(0.0, clean_sentences[i + 1]['start'] - clean_sentences[i]['end']), 2)
