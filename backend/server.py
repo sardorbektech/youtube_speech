@@ -6,7 +6,7 @@ FastAPI backend serveri v7.3 (Ishonchli Mahsulot):
 - So'rovlar deduplikatsiyasi va fon vazifalarining xavfsiz boshqaruvi.
 - Faqat http://127.0.0.1:8000 da ishlaydi.
 """
-
+import re
 import sys
 import os
 import json
