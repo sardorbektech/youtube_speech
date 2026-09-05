@@ -641,12 +641,12 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
     showTemporaryNotice(`⏳ ${curLabel} dublyaj yuklanmoqda...`, 2000);
   }
 
-  // 18 soniyalik qat'iy timeout (abadiy osilib qolishni 100% oldini oladi)
+  // 45 soniyalik timeout (tarjima yoki og'ir modellar javob berishini kutish uchun)
   const timeoutId = setTimeout(() => {
     if (activeFetchController && !isAppend) {
       try { activeFetchController.abort(); } catch (e) {}
     }
-  }, 18000);
+  }, 45000);
 
   const fetchSignal = activeFetchController ? activeFetchController.signal : undefined;
 
@@ -754,7 +754,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
     if (videoId === currentVideoId && !isAppend) {
       if (err.name === "AbortError") {
         statusMessage = "Server javob berish vaqti tugadi";
-        showTemporaryNotice("⚠️ Server javob berish vaqti tugadi (18s).", 3500);
+        showTemporaryNotice("⚠️ Server javob berish vaqti tugadi.", 3500);
       } else {
         statusMessage = "Serverga ulanmadi";
         showTemporaryNotice("⚠️ Serverga ulanmadi! run_backend.bat ni yoqing.", 3500);
@@ -1071,9 +1071,8 @@ function playSegment(index, seekOffset = 0) {
     currentAudio = null;
   };
 
-  audio.oncanplay = onCanPlay;
-  audio.onerror = onError;
-
+  const isSayroVoice = currentVoice && currentVoice.startsWith("sayro");
+  const waitTimeoutMs = isSayroVoice ? 90000 : 9000;
   loadTimeout = setTimeout(() => {
     if (!canPlayFired) {
       if (audio.readyState >= 2) {
@@ -1083,7 +1082,7 @@ function playSegment(index, seekOffset = 0) {
         onError();
       }
     }
-  }, 8000);
+  }, waitTimeoutMs);
 
   if (audio.readyState >= 2) {
     onCanPlay();

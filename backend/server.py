@@ -317,9 +317,9 @@ async def get_audio(filename: str):
         if filename in AUDIO_TEXT_MAP:
             meta = AUDIO_TEXT_MAP[filename]
             try:
-                # Sayro lokal modeli birinchi marta xotiraga yuklanishi va CPU sintezi uchun yetarli vaqt
+                # Sayro lokal modeli CPU da 40-75s olishi mumkin
                 is_sayro = meta.get("voice", "").startswith("sayro")
-                audio_timeout = 35.0 if is_sayro else 10.0
+                audio_timeout = 90.0 if is_sayro else 10.0
                 res = await asyncio.wait_for(
                     tts_engine.generate_speech_async(
                         text=meta["text"],
@@ -334,10 +334,13 @@ async def get_audio(filename: str):
                 err_msg = type(e).__name__ if not str(e) else str(e)
                 print(f"[Audio API] On-demand sintez ({filename}): {err_msg}")
 
-        for _ in range(25):
+        # Agar fayl fondagi tts_queue tomonidan generatsiya qilinayotgan bo'lsa, kutib turamiz
+        is_sayro_file = meta.get("voice", "").startswith("sayro") if filename in AUDIO_TEXT_MAP else False
+        wait_cycles = 80 if is_sayro_file else 25
+        for _ in range(wait_cycles):
             if os.path.exists(file_path) and os.path.getsize(file_path) > 1000:
                 return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(0.3 if is_sayro_file else 0.1)
 
         # Agar audio yaratilmagan bo'lsa, fayl keshini ZARARLAMASLIK uchun
         # alohida vaqtinchalik sukunatli fayl qaytaramiz (file_path ustiga yozilmaydi)
@@ -756,11 +759,11 @@ async def process_video_dub(req: DubRequest):
             "audio_url": audio_url
         })
 
-    # Dastlabki 1-ta audio bo'lakni tezkor sintezlash - birinchi ovoz kechikmasdan yangrashi uchun
+    # Dastlabki 1-ta audio bo'lakni tezkor sintezlash - faqat Edge TTS uchun (0.5s da tayyor bo'ladi)
+    # Sayro kabi og'ir lokal modellar uchun /api/dub bloklanmaydi (brauzer darhol timeline ni olib ishlashi kerak)
     first_synthesized = False
-    if timeline and timeline[0].get("uzbek_text"):
-        is_sayro_voice = bool(voice and voice.startswith("sayro"))
-        fast_path_timeout = 30.0 if is_sayro_voice else 3.5
+    is_sayro_voice = bool(voice and voice.startswith("sayro"))
+    if not is_sayro_voice and timeline and timeline[0].get("uzbek_text"):
         try:
             await asyncio.wait_for(
                 tts_engine.generate_speech_async(
@@ -768,7 +771,7 @@ async def process_video_dub(req: DubRequest):
                     voice=voice,
                     target_duration=timeline[0].get("max_window", timeline[0]["duration"])
                 ),
-                timeout=fast_path_timeout
+                timeout=3.5
             )
             first_synthesized = True
         except Exception as e:
