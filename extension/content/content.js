@@ -913,12 +913,12 @@ function checkFastSync() {
       const expectedAudioTime = elapsedInSegment * segRate;
       const liveDrift = expectedAudioTime - currentAudio.currentTime;
 
-      if (liveDrift > 0.20) {
-        // Audio video ortidan qolmoqda: yetkazib olish uchun 1.15x tezlashadi
-        currentAudio.playbackRate = Math.min(1.35, segRate * 1.15) * baseVideoRate;
-      } else if (liveDrift < -0.20) {
-        // Audio oldinga o'tib ketyapti: sekinlashadi
-        currentAudio.playbackRate = Math.max(0.92, segRate * 0.90) * baseVideoRate;
+      if (liveDrift > 0.18) {
+        // Audio video ortidan qolmoqda: yetkazib olish uchun tezlashadi
+        currentAudio.playbackRate = Math.min(1.25, segRate * 1.15) * baseVideoRate;
+      } else if (liveDrift < -0.15) {
+        // Audio oldinga o'tib ketyapti: sekinlashadi va video yetib olishini kutadi
+        currentAudio.playbackRate = Math.max(0.85, segRate * 0.85) * baseVideoRate;
       } else {
         // Sinxron: mo'ljallangan kalibrlangan tezlikda davom etadi
         currentAudio.playbackRate = segRate * baseVideoRate;
@@ -1014,8 +1014,14 @@ function playSegment(index, seekOffset = 0) {
     if (pendingHandoffIndex !== -1 && pendingHandoffIndex > index) {
       const nextIdx = pendingHandoffIndex;
       pendingHandoffIndex = -1;
-      const nextOffset = videoElement ? Math.max(0, videoElement.currentTime - timeline[nextIdx].start) : 0;
-      playSegment(nextIdx, nextOffset);
+      const nextSeg = timeline[nextIdx];
+      const curVTime = videoElement ? videoElement.currentTime : 0;
+      // Dublyaj gapdan oldinga o'tib ketmasligi uchun:
+      // Faqatgina video vaqti haqiqatda keyingi gap boshlanishiga yetgan bo'lsagina boshlaymiz!
+      if (nextSeg && curVTime >= (nextSeg.start - 0.05)) {
+        const nextOffset = Math.max(0, curVTime - nextSeg.start);
+        playSegment(nextIdx, nextOffset);
+      }
     }
   };
 

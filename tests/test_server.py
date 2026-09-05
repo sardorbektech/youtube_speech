@@ -23,11 +23,11 @@ def test_server_voices():
     voices = res.json()
     assert len(voices) >= 6
 
-    # Uzbek voices (Edge TTS + Sayro AI)
+    # Uzbek voices (Edge TTS)
     res_uz = client.get("/api/voices?lang=uz")
     assert res_uz.status_code == 200
-    assert len(res_uz.json()) == 5
-    assert all(v["id"].startswith(("uz-", "sayro-")) for v in res_uz.json())
+    assert len(res_uz.json()) == 2
+    assert all(v["id"].startswith("uz-") for v in res_uz.json())
 
     # Russian voices
     res_ru = client.get("/api/voices?lang=ru")

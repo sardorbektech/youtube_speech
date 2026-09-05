@@ -20,11 +20,22 @@ async def test_empty_text_returns_none():
     assert res_space is None
 
 
-def test_sayro_voices_available():
-    ids = [v["id"] for v in VOICES]
-    assert "sayro-neutral" in ids
-    assert "sayro-happy" in ids
-    assert "sayro-excited" in ids
+def test_edge_tts_uzbek_normalizer():
+    from backend.uzbek_normalizer import normalize_uzbek_for_edge_tts
+    # O' va G' harflari
+    res = normalize_uzbek_for_edge_tts("o'quvchi to'g'ri g'alaba")
+    assert "oʻ" in res and "gʻ" in res
+    assert "toʻgʻri" in res and "gʻalaba" in res
+
+    # Ch va Sh harflari (kirill va turkcha harflardan)
+    res_ch = normalize_uzbek_for_edge_tts("чиройли çoynak шаҳар şahar")
+    assert "chiroyli" in res_ch.lower() and "choynak" in res_ch.lower()
+    assert "shahar" in res_ch.lower()
+
+    # Tartib sonlar (1-chi -> birinchi)
+    res_num = normalize_uzbek_for_edge_tts("1-chi dars va 5-ta kitob")
+    assert "birinchi" in res_num
+    assert "5 ta" in res_num
 
 
 def test_uzbek_normalizer():

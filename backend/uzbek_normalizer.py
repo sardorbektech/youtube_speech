@@ -62,6 +62,56 @@ def normalize_numbers(text: str) -> str:
     return re.sub(r'(\d{1,4})(-?)', replace_num, text)
 
 
+ORDINAL_NUMBERS = {
+    "1": "birinchi", "2": "ikkinchi", "3": "uchinchi", "4": "toʻrtinchi", "5": "beshinchi",
+    "6": "oltinchi", "7": "yettinchi", "8": "sakkizinchi", "9": "toʻqqizinchi", "10": "oʻninchi",
+    "20": "yigirmanchi", "30": "oʻttizinchi", "40": "qirqinchi", "50": "elliginchi"
+}
+
+
+def normalize_uzbek_for_edge_tts(text: str) -> str:
+    """
+    Microsoft Edge TTS (uz-UZ-SardorNeural, uz-UZ-MadinaNeural) uchun
+    matnni o'zbek tili fonetikasiga to'liq moslashtiruvchi normalizator.
+    - O' va G' harflarini Azure TTS eng yaxshi taniydigan U+02BB (ʻ) ga keltirish (stutter/pauza bo'lmaydi).
+    - Ch va Sh harflarini (kirill ч/ш, turkcha ç/ş yoki aralash homoglyph lardan) toza lotin ch/sh ga keltirish.
+    - Kirill harflarini to'liq lotin alifbosiga o'tkazish (chunki Edge TTS kirillda crash beradi).
+    - 1-chi, 2-chi kabi tartib sonlarni va 5-ta birikmalarni tabiiy o'qiladigan so'zlarga aylantirish.
+    """
+    if not text:
+        return ""
+
+    # 1. Kirill harflarini to'liq lotinga o'tkazish (katta va kichik)
+    for cyr, lat in CYRILLIC_TO_LATIN.items():
+        text = text.replace(cyr, lat)
+
+    # 2. Turkcha / ozarbayjoncha belgilarni o'zbekchaga to'g'rilash (ch, sh, o', g')
+    text = text.replace('ç', 'ch').replace('Ç', 'Ch')
+    text = text.replace('ş', 'sh').replace('Ş', 'Sh')
+    text = text.replace('ğ', 'gʻ').replace('Ğ', 'Gʻ')
+    text = text.replace('ö', 'oʻ').replace('Ö', 'Oʻ')
+
+    # 3. O' va G' harflarini Microsoft Azure/Edge TTS eng yaxshi taniydigan U+02BB (ʻ) ga keltirish
+    # Apostroflarning barcha turlarini (ASCII ', curly quotes ‘ ’, backtick `, acute ´) tozalash
+    text = re.sub(r"[oO]['`´‘’ʼ]+", lambda m: "Oʻ" if m.group(0)[0].isupper() else "oʻ", text)
+    text = re.sub(r"[gG]['`´‘’ʼ]+", lambda m: "Gʻ" if m.group(0)[0].isupper() else "gʻ", text)
+
+    # 4. Qolgan so'z ichidagi tutuq belgilarini (ma'no, e'tibor, mo'jiza) to'g'ri apostrofga keltirish
+    text = re.sub(r"(?<=[a-zA-Z])['`´‘’](?=[a-zA-Z])", "ʼ", text)
+
+    # 5. Tartib sonlar: 1-chi, 2-chi, 3-chi larni so'zga aylantirish (Edge TTS "chiziqcha" demasligi uchun)
+    for num, word in ORDINAL_NUMBERS.items():
+        text = re.sub(rf'\b{num}-(?:chi|inchi|nchi)\b', word, text, flags=re.IGNORECASE)
+
+    # 6. Defisli birikmalarni tozalash (masalan: 5-ta -> 5 ta, 10-yil -> 10 yil)
+    text = re.sub(r'(\d+)-(ta|yil|kun|oy|soat|daqiqa|soniya)\b', r'\1 \2', text)
+
+    # 7. Ortiqcha belgilarni tozalash
+    text = re.sub(r'[\"“”«»]', '', text)
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text
+
+
 def clean_uzbek_text(text: str) -> str:
     if not text:
         return ""

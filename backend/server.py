@@ -317,16 +317,13 @@ async def get_audio(filename: str):
         if filename in AUDIO_TEXT_MAP:
             meta = AUDIO_TEXT_MAP[filename]
             try:
-                # Sayro lokal modeli CPU da 40-75s olishi mumkin
-                is_sayro = meta.get("voice", "").startswith("sayro")
-                audio_timeout = 90.0 if is_sayro else 10.0
                 res = await asyncio.wait_for(
                     tts_engine.generate_speech_async(
                         text=meta["text"],
                         voice=meta["voice"],
                         target_duration=meta.get("duration")
                     ),
-                    timeout=audio_timeout
+                    timeout=15.0
                 )
                 if res and os.path.exists(res["path"]) and os.path.getsize(res["path"]) > 1000:
                     return FileResponse(res["path"], media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
@@ -335,12 +332,10 @@ async def get_audio(filename: str):
                 print(f"[Audio API] On-demand sintez ({filename}): {err_msg}")
 
         # Agar fayl fondagi tts_queue tomonidan generatsiya qilinayotgan bo'lsa, kutib turamiz
-        is_sayro_file = meta.get("voice", "").startswith("sayro") if filename in AUDIO_TEXT_MAP else False
-        wait_cycles = 80 if is_sayro_file else 25
-        for _ in range(wait_cycles):
+        for _ in range(30):
             if os.path.exists(file_path) and os.path.getsize(file_path) > 1000:
                 return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
-            await asyncio.sleep(0.3 if is_sayro_file else 0.1)
+            await asyncio.sleep(0.1)
 
         # Agar audio yaratilmagan bo'lsa, fayl keshini ZARARLAMASLIK uchun
         # alohida vaqtinchalik sukunatli fayl qaytaramiz (file_path ustiga yozilmaydi)

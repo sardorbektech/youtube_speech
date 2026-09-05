@@ -17,6 +17,8 @@ import time
 from typing import Optional, Dict
 import edge_tts
 
+from .uzbek_normalizer import normalize_uzbek_for_edge_tts
+
 AUDIO_CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cache", "audio"))
 os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
 
@@ -27,11 +29,11 @@ VOICES = [
     {"id": "uz-UZ-SardorNeural", "name": "Sardor (Edge TTS - Erkak)", "gender": "Male", "lang": "kaa", "engine": "edge", "default": True},
     {"id": "uz-UZ-MadinaNeural", "name": "Madina (Edge TTS - Ayol)", "gender": "Female", "lang": "kaa", "engine": "edge", "default": False},
 
-    # 2-variant: Sayro AI (Hugging Face Lokal Modeli / uzlm/sayro-tts-1.7B)
-    {"id": "sayro-neutral", "name": "Sayro AI (Vazmin / Tabiiy)", "gender": "Neutral", "lang": "uz", "engine": "sayro", "default": False},
-    {"id": "sayro-happy", "name": "Sayro AI (Quvnoq / Xushmuomala)", "gender": "Happy", "lang": "uz", "engine": "sayro", "default": False},
-    {"id": "sayro-excited", "name": "Sayro AI (To'lqinlangan / Jonli)", "gender": "Excited", "lang": "uz", "engine": "sayro", "default": False},
-    {"id": "sayro-neutral", "name": "Sayro AI (Vazmin / Tabiiy)", "gender": "Neutral", "lang": "kaa", "engine": "sayro", "default": False},
+    # 2-variant: Sayro AI (Hozircha foydalanuvchi talabiga binoan vaqtincha izohga olingan)
+    # {"id": "sayro-neutral", "name": "Sayro AI (Vazmin / Tabiiy)", "gender": "Neutral", "lang": "uz", "engine": "sayro", "default": False},
+    # {"id": "sayro-happy", "name": "Sayro AI (Quvnoq / Xushmuomala)", "gender": "Happy", "lang": "uz", "engine": "sayro", "default": False},
+    # {"id": "sayro-excited", "name": "Sayro AI (To'lqinlangan / Jonli)", "gender": "Excited", "lang": "uz", "engine": "sayro", "default": False},
+    # {"id": "sayro-neutral", "name": "Sayro AI (Vazmin / Tabiiy)", "gender": "Neutral", "lang": "kaa", "engine": "sayro", "default": False},
 
     # Rus tili
     {"id": "ru-RU-DmitryNeural", "name": "Dmitriy (Edge TTS - Erkak)", "gender": "Male", "lang": "ru", "engine": "edge", "default": True},
@@ -197,17 +199,12 @@ class UzbekTTSEngine:
                 try:
                     sem = self._get_semaphore()
                     async with sem:
-                        if active_voice.startswith("sayro"):
-                            from .sayro_tts import synthesize_sayro_sync
-                            ok, raw_dur = await asyncio.to_thread(synthesize_sayro_sync, clean_text, active_voice, temp_path)
-                            if not ok or not os.path.exists(temp_path):
-                                raise RuntimeError("Sayro TTS sintezi muvaffaqiyatsiz bo'ldi")
-                            raw_duration = raw_dur or get_audio_duration(temp_path)
-                        else:
-                            # Tabiiy nutq ohangi (+0%) - so'zlar shoshilmasdan, chiroyli va ifodali aytiladi
-                            communicate = edge_tts.Communicate(clean_text, active_voice, rate="+0%")
-                            await asyncio.wait_for(communicate.save(temp_path), timeout=20.0)
-                            raw_duration = get_audio_duration(temp_path)
+                        # O'zbek tili fonetik normalizatsiyasi (o', g', ch, sh, kirill va sonlar)
+                        is_uzbek_voice = active_voice.startswith("uz-") or active_voice.startswith("kaa-")
+                        tts_text = normalize_uzbek_for_edge_tts(clean_text) if is_uzbek_voice else clean_text
+                        communicate = edge_tts.Communicate(tts_text, active_voice, rate="+0%")
+                        await asyncio.wait_for(communicate.save(temp_path), timeout=20.0)
+                        raw_duration = get_audio_duration(temp_path)
 
                     if raw_duration <= 0.0:
                         raw_duration = max(0.5, len(clean_text) * 0.075)
@@ -261,9 +258,8 @@ class UzbekTTSEngine:
                 except Exception as e:
                     err_name = type(e).__name__ if not str(e) else str(e)
                     print(f"[TTS Engine] Urinish {attempt + 1} ({active_voice}): {err_name}")
-                    if active_voice.startswith("sayro") and attempt == 0:
-                        print(f"[TTS Engine] Sayro modeli o'rniga zaxira Edge TTS (Sardor) ga o'tildi.")
-                        active_voice = "uz-UZ-SardorNeural"
+                    if attempt == 0 and active_voice != self.default_voice:
+                        active_voice = self.default_voice
                     try:
                         if os.path.exists(temp_path):
                             os.remove(temp_path)

@@ -2,16 +2,12 @@ const BACKEND_URL = "http://127.0.0.1:8000";
 
 const VOICES_BY_LANG = {
   uz: [
-    { value: "uz-UZ-SardorNeural", label: "🌐 Sardor (Edge TTS - Erkak) Standart", group: "1-variant: Edge TTS (Bulutli Tezkor)" },
-    { value: "uz-UZ-MadinaNeural", label: "🌐 Madina (Edge TTS - Ayol)", group: "1-variant: Edge TTS (Bulutli Tezkor)" },
-    { value: "sayro-neutral", label: "🤗 Sayro AI (Vazmin / Tabiiy)", group: "2-variant: Sayro AI (Lokal HF Model 1.7B)" },
-    { value: "sayro-happy", label: "🤗 Sayro AI (Quvnoq / Xushmuomala)", group: "2-variant: Sayro AI (Lokal HF Model 1.7B)" },
-    { value: "sayro-excited", label: "🤗 Sayro AI (To'lqinlangan / Jonli)", group: "2-variant: Sayro AI (Lokal HF Model 1.7B)" }
+    { value: "uz-UZ-SardorNeural", label: "🌐 Sardor (Edge TTS - Erkak) Standart" },
+    { value: "uz-UZ-MadinaNeural", label: "🌐 Madina (Edge TTS - Ayol)" }
   ],
   kaa: [
-    { value: "uz-UZ-SardorNeural", label: "🌐 Sardor (Edge TTS - Standart)", group: "1-variant: Edge TTS (Bulutli Tezkor)" },
-    { value: "uz-UZ-MadinaNeural", label: "🌐 Madina (Edge TTS)", group: "1-variant: Edge TTS (Bulutli Tezkor)" },
-    { value: "sayro-neutral", label: "🤗 Sayro AI (Vazmin / Tabiiy)", group: "2-variant: Sayro AI (Lokal HF Model 1.7B)" }
+    { value: "uz-UZ-SardorNeural", label: "🌐 Sardor (Edge TTS - Standart)" },
+    { value: "uz-UZ-MadinaNeural", label: "🌐 Madina (Edge TTS)" }
   ],
   ru: [
     { value: "ru-RU-DmitryNeural", label: "🌐 Дмитрий (Мужской) Standart" },
