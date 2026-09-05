@@ -21,18 +21,24 @@ AUDIO_CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", 
 os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
 
 VOICES = [
-    # O'zbek tili
-    {"id": "uz-UZ-SardorNeural", "name": "Sardor (Erkak)", "gender": "Male", "lang": "uz", "default": True},
-    {"id": "uz-UZ-MadinaNeural", "name": "Madina (Ayol)", "gender": "Female", "lang": "uz", "default": False},
-    # Qoraqalpoq tili
-    {"id": "uz-UZ-SardorNeural", "name": "Sardor (Qoraqalpoqcha/O'zbekcha)", "gender": "Male", "lang": "kaa", "default": True},
-    {"id": "uz-UZ-MadinaNeural", "name": "Madina (Qoraqalpoqcha/O'zbekcha)", "gender": "Female", "lang": "kaa", "default": False},
+    # 1-variant: Microsoft Edge TTS (Bulutli / Cloud)
+    {"id": "uz-UZ-SardorNeural", "name": "Sardor (Edge TTS - Erkak)", "gender": "Male", "lang": "uz", "engine": "edge", "default": True},
+    {"id": "uz-UZ-MadinaNeural", "name": "Madina (Edge TTS - Ayol)", "gender": "Female", "lang": "uz", "engine": "edge", "default": False},
+    {"id": "uz-UZ-SardorNeural", "name": "Sardor (Edge TTS - Erkak)", "gender": "Male", "lang": "kaa", "engine": "edge", "default": True},
+    {"id": "uz-UZ-MadinaNeural", "name": "Madina (Edge TTS - Ayol)", "gender": "Female", "lang": "kaa", "engine": "edge", "default": False},
+
+    # 2-variant: Sayro AI (Hugging Face Lokal Modeli / uzlm/sayro-tts-1.7B)
+    {"id": "sayro-neutral", "name": "Sayro AI (Vazmin / Tabiiy)", "gender": "Neutral", "lang": "uz", "engine": "sayro", "default": False},
+    {"id": "sayro-happy", "name": "Sayro AI (Quvnoq / Xushmuomala)", "gender": "Happy", "lang": "uz", "engine": "sayro", "default": False},
+    {"id": "sayro-excited", "name": "Sayro AI (To'lqinlangan / Jonli)", "gender": "Excited", "lang": "uz", "engine": "sayro", "default": False},
+    {"id": "sayro-neutral", "name": "Sayro AI (Vazmin / Tabiiy)", "gender": "Neutral", "lang": "kaa", "engine": "sayro", "default": False},
+
     # Rus tili
-    {"id": "ru-RU-DmitryNeural", "name": "Dmitriy (Erkak)", "gender": "Male", "lang": "ru", "default": True},
-    {"id": "ru-RU-SvetlanaNeural", "name": "Svetlana (Ayol)", "gender": "Female", "lang": "ru", "default": False},
+    {"id": "ru-RU-DmitryNeural", "name": "Dmitriy (Edge TTS - Erkak)", "gender": "Male", "lang": "ru", "engine": "edge", "default": True},
+    {"id": "ru-RU-SvetlanaNeural", "name": "Svetlana (Edge TTS - Ayol)", "gender": "Female", "lang": "ru", "engine": "edge", "default": False},
     # Ingliz tili
-    {"id": "en-US-GuyNeural", "name": "Guy (Erkak)", "gender": "Male", "lang": "en", "default": True},
-    {"id": "en-US-JennyNeural", "name": "Jenny (Ayol)", "gender": "Female", "lang": "en", "default": False}
+    {"id": "en-US-GuyNeural", "name": "Guy (Edge TTS - Erkak)", "gender": "Male", "lang": "en", "engine": "edge", "default": True},
+    {"id": "en-US-JennyNeural", "name": "Jenny (Edge TTS - Ayol)", "gender": "Female", "lang": "en", "engine": "edge", "default": False}
 ]
 
 SUPPORTED_VOICES = {v["id"] for v in VOICES}
@@ -191,11 +197,18 @@ class UzbekTTSEngine:
                 try:
                     sem = self._get_semaphore()
                     async with sem:
-                        # Tabiiy nutq ohangi (+0%) - so'zlar shoshilmasdan, chiroyli va ifodali aytiladi
-                        communicate = edge_tts.Communicate(clean_text, active_voice, rate="+0%")
-                        await asyncio.wait_for(communicate.save(temp_path), timeout=20.0)
+                        if active_voice.startswith("sayro"):
+                            from .sayro_tts import synthesize_sayro_sync
+                            ok, raw_dur = await asyncio.to_thread(synthesize_sayro_sync, clean_text, active_voice, temp_path)
+                            if not ok or not os.path.exists(temp_path):
+                                raise RuntimeError("Sayro TTS sintezi muvaffaqiyatsiz bo'ldi")
+                            raw_duration = raw_dur or get_audio_duration(temp_path)
+                        else:
+                            # Tabiiy nutq ohangi (+0%) - so'zlar shoshilmasdan, chiroyli va ifodali aytiladi
+                            communicate = edge_tts.Communicate(clean_text, active_voice, rate="+0%")
+                            await asyncio.wait_for(communicate.save(temp_path), timeout=20.0)
+                            raw_duration = get_audio_duration(temp_path)
 
-                    raw_duration = get_audio_duration(temp_path)
                     if raw_duration <= 0.0:
                         raw_duration = max(0.5, len(clean_text) * 0.075)
 
@@ -248,6 +261,9 @@ class UzbekTTSEngine:
                 except Exception as e:
                     err_name = type(e).__name__ if not str(e) else str(e)
                     print(f"[TTS Engine] Urinish {attempt + 1} ({active_voice}): {err_name}")
+                    if active_voice.startswith("sayro") and attempt == 0:
+                        print(f"[TTS Engine] Sayro modeli o'rniga zaxira Edge TTS (Sardor) ga o'tildi.")
+                        active_voice = "uz-UZ-SardorNeural"
                     try:
                         if os.path.exists(temp_path):
                             os.remove(temp_path)

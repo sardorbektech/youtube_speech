@@ -2,20 +2,24 @@ const BACKEND_URL = "http://127.0.0.1:8000";
 
 const VOICES_BY_LANG = {
   uz: [
-    { value: "uz-UZ-SardorNeural", label: "Sardor (Erkak) Standart" },
-    { value: "uz-UZ-MadinaNeural", label: "Madina (Ayol)" }
+    { value: "uz-UZ-SardorNeural", label: "🌐 Sardor (Edge TTS - Erkak) Standart", group: "1-variant: Edge TTS (Bulutli Tezkor)" },
+    { value: "uz-UZ-MadinaNeural", label: "🌐 Madina (Edge TTS - Ayol)", group: "1-variant: Edge TTS (Bulutli Tezkor)" },
+    { value: "sayro-neutral", label: "🤗 Sayro AI (Vazmin / Tabiiy)", group: "2-variant: Sayro AI (Lokal HF Model 1.7B)" },
+    { value: "sayro-happy", label: "🤗 Sayro AI (Quvnoq / Xushmuomala)", group: "2-variant: Sayro AI (Lokal HF Model 1.7B)" },
+    { value: "sayro-excited", label: "🤗 Sayro AI (To'lqinlangan / Jonli)", group: "2-variant: Sayro AI (Lokal HF Model 1.7B)" }
   ],
   kaa: [
-    { value: "uz-UZ-SardorNeural", label: "Sardor (Qoraqalpoqcha) Standart" },
-    { value: "uz-UZ-MadinaNeural", label: "Madina (Qoraqalpoqcha)" }
+    { value: "uz-UZ-SardorNeural", label: "🌐 Sardor (Edge TTS - Standart)", group: "1-variant: Edge TTS (Bulutli Tezkor)" },
+    { value: "uz-UZ-MadinaNeural", label: "🌐 Madina (Edge TTS)", group: "1-variant: Edge TTS (Bulutli Tezkor)" },
+    { value: "sayro-neutral", label: "🤗 Sayro AI (Vazmin / Tabiiy)", group: "2-variant: Sayro AI (Lokal HF Model 1.7B)" }
   ],
   ru: [
-    { value: "ru-RU-DmitryNeural", label: "Дмитрий (Мужской) Standart" },
-    { value: "ru-RU-SvetlanaNeural", label: "Светлана (Женский)" }
+    { value: "ru-RU-DmitryNeural", label: "🌐 Дмитрий (Мужской) Standart" },
+    { value: "ru-RU-SvetlanaNeural", label: "🌐 Светлана (Женский)" }
   ],
   en: [
-    { value: "en-US-GuyNeural", label: "Guy (Male) Standart" },
-    { value: "en-US-JennyNeural", label: "Jenny (Female)" }
+    { value: "en-US-GuyNeural", label: "🌐 Guy (Male) Standart" },
+    { value: "en-US-JennyNeural", label: "🌐 Jenny (Female)" }
   ]
 };
 
@@ -64,16 +68,34 @@ document.addEventListener("DOMContentLoaded", async () => {
     const voices = VOICES_BY_LANG[lang] || VOICES_BY_LANG["uz"];
     voiceSelect.innerHTML = "";
     let matched = false;
+
+    const groups = {};
     voices.forEach(v => {
-      const opt = document.createElement("option");
-      opt.value = v.value;
-      opt.textContent = v.label;
-      if (preferredVoice && v.value === preferredVoice) {
-        opt.selected = true;
-        matched = true;
-      }
-      voiceSelect.appendChild(opt);
+      const g = v.group || "";
+      if (!groups[g]) groups[g] = [];
+      groups[g].push(v);
     });
+
+    Object.keys(groups).forEach(g => {
+      let parent = voiceSelect;
+      if (g) {
+        const optGroup = document.createElement("optgroup");
+        optGroup.label = g;
+        voiceSelect.appendChild(optGroup);
+        parent = optGroup;
+      }
+      groups[g].forEach(v => {
+        const opt = document.createElement("option");
+        opt.value = v.value;
+        opt.textContent = v.label;
+        if (preferredVoice && v.value === preferredVoice) {
+          opt.selected = true;
+          matched = true;
+        }
+        parent.appendChild(opt);
+      });
+    });
+
     if (!matched && voices.length > 0) {
       voiceSelect.value = voices[0].value;
     }

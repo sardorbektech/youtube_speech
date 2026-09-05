@@ -112,8 +112,15 @@
         <label class="section-label" for="voice-select">Suxandon Ovozi:</label>
       </div>
       <select id="voice-select" class="custom-select">
-        <option value="uz-UZ-SardorNeural" selected>Sardor (Erkak) Standart</option>
-        <option value="uz-UZ-MadinaNeural">Madina (Ayol)</option>
+        <optgroup label="1-variant: Edge TTS (Bulutli Tezkor)">
+          <option value="uz-UZ-SardorNeural" selected>🌐 Sardor (Edge TTS - Erkak) Standart</option>
+          <option value="uz-UZ-MadinaNeural">🌐 Madina (Edge TTS - Ayol)</option>
+        </optgroup>
+        <optgroup label="2-variant: Sayro AI (Lokal HF Model 1.7B)">
+          <option value="sayro-neutral">🤗 Sayro AI (Vazmin / Tabiiy)</option>
+          <option value="sayro-happy">🤗 Sayro AI (Quvnoq / Xushmuomala)</option>
+          <option value="sayro-excited">🤗 Sayro AI (To'lqinlangan / Jonli)</option>
+        </optgroup>
       </select>
     </div>
 
