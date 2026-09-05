@@ -80,6 +80,21 @@ function getVideoIdFromUrl() {
   return null;
 }
 
+function getVideoTitle() {
+  try {
+    const metaTitle = document.querySelector("meta[name='title']")?.content;
+    if (metaTitle && metaTitle.trim()) return metaTitle.trim();
+
+    const h1Title = document.querySelector("h1.ytd-watch-metadata yt-formatted-string, #title h1 yt-formatted-string, #container > h1 > yt-formatted-string")?.textContent;
+    if (h1Title && h1Title.trim()) return h1Title.trim();
+
+    if (document.title) {
+      return document.title.replace(/\s*-\s*YouTube$/i, "").trim();
+    }
+  } catch (e) {}
+  return "";
+}
+
 function init() {
   installBackgroundPlaybackKeepalive();
   bindVideoElement();
@@ -199,18 +214,80 @@ function bindVideoElement() {
   }
 }
 
+let keepaliveAudioCtx = null;
+let userExplicitPause = false;
+let lastUserInteractionTime = 0;
+
+function ensureWebAudioKeepalive() {
+  if (!isDubEnabled) {
+    if (keepaliveAudioCtx && keepaliveAudioCtx.state === 'running') {
+      try { keepaliveAudioCtx.suspend(); } catch (e) {}
+    }
+    return;
+  }
+
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+
+    if (!keepaliveAudioCtx) {
+      keepaliveAudioCtx = new AudioContext();
+      const osc = keepaliveAudioCtx.createOscillator();
+      const gain = keepaliveAudioCtx.createGain();
+      // Eshitilmas darajada past signal (0.00001) - brauzerga tab audio o'ynayotganini bildiradi
+      gain.gain.value = 0.00001;
+      osc.connect(gain);
+      gain.connect(keepaliveAudioCtx.destination);
+      osc.start();
+    }
+
+    if (keepaliveAudioCtx.state === 'suspended') {
+      keepaliveAudioCtx.resume().catch(() => {});
+    }
+  } catch (e) {}
+}
+
 function installBackgroundPlaybackKeepalive() {
   if (window.__yt_uzbek_keepalive_installed__) return;
   window.__yt_uzbek_keepalive_installed__ = true;
 
-  // 1. YouTube fon rejimida (boshqa tabda) to'xtatishiga qarshi visibility hodisalarini ushlash
+  // 1. YouTube fon rejimida (boshqa tab/dasturda) to'xtatishiga qarshi visibility hodisalarini neytrallash
   const cancelVisibility = function(e) {
-    e.stopImmediatePropagation();
+    if (e) e.stopImmediatePropagation();
   };
   window.addEventListener("visibilitychange", cancelVisibility, true);
   document.addEventListener("visibilitychange", cancelVisibility, true);
+  window.addEventListener("blur", function(e) {
+    if (e.target === window || e.target === document) {
+      e.stopImmediatePropagation();
+    }
+  }, true);
 
-  // 2. YouTube ning "Video paused. Continue watching?" dialogini avtomatik chetlab o'tish
+  // 2. Foydalanuvchi ataylab to'xtatganini aniqlash (Play / Pause gesture tracking)
+  const markInteraction = () => {
+    lastUserInteractionTime = Date.now();
+    ensureWebAudioKeepalive();
+  };
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space" || e.key === "k" || e.key === "K") {
+      markInteraction();
+      userExplicitPause = videoElement ? !videoElement.paused : false;
+    }
+  }, true);
+
+  window.addEventListener("mousedown", (e) => {
+    markInteraction();
+    const playBtn = e.target && e.target.closest && (
+      e.target.closest(".ytp-play-button") || 
+      e.target.closest(".html5-main-video") || 
+      e.target.closest(".ytp-cued-thumbnail-overlay")
+    );
+    if (playBtn) {
+      userExplicitPause = videoElement ? !videoElement.paused : false;
+    }
+  }, true);
+
+  // 3. YouTube ning "Video paused. Continue watching?" dialogini avtomatik chetlab o'tish
   setInterval(() => {
     try {
       const confirmBtn = document.querySelector('yt-confirm-dialog-renderer button#confirm-button, yt-button-renderer#confirm-button button, .yt-spec-button-shape-next--call-to-action');
@@ -682,7 +759,8 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
         window_seconds: isAppend ? 90 : 45,
         engine: currentEngine,
         openrouter_model: userOpenRouterModel || undefined,
-        target_lang: currentTargetLang || "uz"
+        target_lang: currentTargetLang || "uz",
+        video_title: getVideoTitle()
       })
     });
 
@@ -797,6 +875,10 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
 }
 
 function disableDubbing() {
+  userExplicitPause = false;
+  if (keepaliveAudioCtx && keepaliveAudioCtx.state === 'running') {
+    try { keepaliveAudioCtx.suspend(); } catch (e) {}
+  }
   resetAudioState();
   updateButtonState();
 }
@@ -1170,6 +1252,8 @@ function stopAudio() {
 }
 
 function onPlay() {
+  userExplicitPause = false;
+  ensureWebAudioKeepalive();
   if (isDubEnabled) {
     if (currentAudio && currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded) {
       currentAudio.play().catch(() => {});
@@ -1180,6 +1264,20 @@ function onPlay() {
 }
 
 function onPause() {
+  if (isDubEnabled && !userExplicitPause) {
+    // Agar foydalanuvchi o'zi ataylab pauza bosmagan bo'lsa
+    // (masalan, boshqa dasturga o'tilganida Chrome/YouTube avtomatik to'xtatishga urinsa):
+    const timeSinceInteraction = Date.now() - lastUserInteractionTime;
+    if (timeSinceInteraction > 650 || document.hidden) {
+      setTimeout(() => {
+        if (isDubEnabled && !userExplicitPause && videoElement && videoElement.paused) {
+          videoElement.play().catch(() => {});
+        }
+      }, 40);
+      return;
+    }
+  }
+
   if (currentAudio && !currentAudio.paused) {
     currentAudio.pause();
   }

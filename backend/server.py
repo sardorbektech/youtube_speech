@@ -271,6 +271,7 @@ class DubRequest(BaseModel):
     engine: Optional[str] = "google"
     openrouter_model: Optional[str] = "openrouter/free"
     openrouter_key: Optional[str] = None
+    video_title: Optional[str] = ""
 
 
 @app.get("/api/status")
@@ -440,7 +441,8 @@ async def background_continuous_ai_worker(
     target_model: str,
     openrouter_key: str,
     source_lang: str = "auto",
-    target_lang: str = "uz"
+    target_lang: str = "uz",
+    video_title: str = ""
 ):
     """
     Fonda tanlangan AI (Lokal Hugging Face yoki OpenRouter) orqali butun videoni
@@ -493,7 +495,8 @@ async def background_continuous_ai_worker(
                     engine=target_engine,
                     openrouter_key=openrouter_key,
                     model_name=target_model,
-                    target_lang=t_lang
+                    target_lang=t_lang,
+                    video_title=video_title
                 )
             except Exception as batch_err:
                 print(f"[Continuous AI] Partiya tarjimasida xatolik: {batch_err}. 2.5s dan so'ng qayta uriniladi...")
@@ -604,6 +607,7 @@ async def process_video_dub(req: DubRequest):
     engine_choice = req.engine or "google"
     model_name = req.openrouter_model or "openrouter/free"
     target_lang = (req.target_lang or "uz").strip().lower()
+    video_title = (req.video_title or "").strip()
 
     # Smart-detection: Hugging Face modelini OpenRouter ga aslo yubormaslik
     if (
@@ -729,7 +733,8 @@ async def process_video_dub(req: DubRequest):
         engine=init_engine,
         openrouter_key=openrouter_key,
         model_name=init_model,
-        target_lang=target_lang
+        target_lang=target_lang,
+        video_title=video_title
     )
 
     warnings = []
@@ -825,7 +830,8 @@ async def process_video_dub(req: DubRequest):
                 target_model=model_name,
                 openrouter_key=openrouter_key,
                 source_lang=effective_source_lang,
-                target_lang=target_lang
+                target_lang=target_lang,
+                video_title=video_title
             )
         )
         ACTIVE_AI_TASKS[video_id] = task

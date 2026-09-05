@@ -54,3 +54,13 @@ def test_security_origin_check():
     # Untrusted origin: Malicious site
     res_evil = client.get("/api/status", headers={"origin": "http://evil-attacker.com"})
     assert res_evil.status_code == 403
+
+
+def test_dub_request_accepts_video_title():
+    from backend.server import DubRequest
+    req = DubRequest(
+        video_id="dQw4w9WgXcQ",
+        video_title="Rick Astley - Never Gonna Give You Up"
+    )
+    assert req.video_title == "Rick Astley - Never Gonna Give You Up"
+

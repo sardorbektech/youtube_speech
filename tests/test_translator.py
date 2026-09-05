@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 import pytest
+import json
+import urllib.request
+from unittest.mock import MagicMock
 from backend.translator import parse_llm_json_response, UzbekTranslator
 
 
@@ -180,5 +183,86 @@ def test_huggingface_does_not_fallback_to_google(monkeypatch):
     assert res["engine"] == "huggingface"
     assert res["model"] == "OvozifyLabs/nllb-200-uz-en-v1"
     assert res["warning"] is not None
+
+
+def test_openrouter_video_title_and_edge_tts_prompt_injection(monkeypatch):
+    """OpenRouter ga video sarlavhasi, ilmiy atamalar va Edge TTS fonetik ko'rsatmalari uzatilishini tekshirish."""
+    captured_payload = None
+
+    def mock_urlopen(req, timeout=30.0):
+        nonlocal captured_payload
+        captured_payload = json.loads(req.data.decode("utf-8"))
+        mock_resp = MagicMock()
+        mock_resp.__enter__.return_value = mock_resp
+        mock_resp.__exit__.return_value = False
+        payload = {
+            "choices": [{
+                "message": {
+                    "content": '[{"id": 0, "tr": "Sun\'iy intellekt kelajak texnologiyasidir"}]'
+                }
+            }]
+        }
+        mock_resp.read.return_value = json.dumps(payload).encode("utf-8")
+        return mock_resp
+
+    monkeypatch.setattr(urllib.request, "urlopen", mock_urlopen)
+
+    translator = UzbekTranslator()
+    video_title = "Sun'iy intellekt va Neyron tarmoqlari 2026"
+    res, err = translator.translate_with_openrouter(
+        text_list=["Artificial intelligence is the future technology"],
+        api_key="sk-test-key",
+        model="openrouter/free",
+        target_lang="uz",
+        video_title=video_title
+    )
+
+    assert err is None
+    assert res == ["Sun'iy intellekt kelajak texnologiyasidir"]
+    assert captured_payload is not None
+
+    system_content = captured_payload["messages"][0]["content"]
+    user_content = captured_payload["messages"][1]["content"]
+
+    # 1. Video konteksti system va user promptda mavjudligi
+    assert video_title in system_content
+    assert video_title in user_content
+
+    # 2. Edge TTS va ilmiy atamalar bo'yicha ko'rsatmalar
+    assert "ILMIY VA TEXNIK ATAMALAR" in system_content
+    assert "EDGE TTS" in system_content
+    assert "oʻ" in system_content and "gʻ" in system_content
+    assert "DUBLYAJ RITMI" in system_content
+
+
+def test_translate_segments_passes_video_title(monkeypatch):
+    """translate_segments orqali video_title uzatilishi va kontekstual keshlanishini tekshirish."""
+    received_title = None
+
+    def mock_or(text_list, api_key, model, target_lang="uz", max_retries=4, video_title=""):
+        nonlocal received_title
+        received_title = video_title
+        return ["Sinov tarjimasi"], None
+
+    translator = UzbekTranslator()
+    translator.cache = {}
+    monkeypatch.setattr(translator, "translate_with_openrouter", mock_or)
+
+    test_segs = [{"start": 10.0, "end": 14.0, "duration": 4.0, "text": "Unique contextual test phrase"}]
+    v_title = "Kvant Kompyuterlari Haqida"
+
+    res = translator.translate_segments(
+        test_segs,
+        engine="openrouter",
+        openrouter_key="test_key",
+        model_name="openrouter/free",
+        target_lang="uz",
+        video_title=v_title
+    )
+
+    assert received_title == v_title
+    assert res["engine"] == "openrouter"
+    assert res["segments"][0]["uzbek_text"] == "Sinov tarjimasi"
+
 
 

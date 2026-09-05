@@ -351,10 +351,14 @@ class UzbekTranslator:
         api_key: str,
         model: str,
         target_lang: str = "uz",
-        max_retries: int = 4
+        max_retries: int = 4,
+        video_title: str = ""
     ) -> Tuple[Optional[List[str]], Optional[str]]:
         """
         OpenRouter API orqali kontekstual tarjima qilish.
+        - Video sarlavhasi (video_title) orqali mavzu va kontekstni AI ga uzatadi.
+        - Edge TTS uchun fonetik moslashtirilgan (oʻ, gʻ, sonlar/sanalar so'zda, ixcham dublyaj ritmi).
+        - Ilmiy, IT va texnik atamalarni zamonaviy o'zbek tilida tushunarli qilib ifodalaydi.
         - ID-asosli strukturaviy so'rov (gaplar almashib ketmasligi 100% kafolatlangan).
         - HTTP 429 (Too Many Requests) va 5xx xatoliklarida avtomatik eksponensial qayta urinish (Retry).
         """
@@ -362,11 +366,15 @@ class UzbekTranslator:
             return [], None
 
         url = "https://openrouter.ai/api/v1/chat/completions"
+        vt_clean = (video_title or "").strip()
+
         if target_lang == "ru":
+            vt_ctx = f"\nТЕМА И КОНТЕКСТ ВИДЕО: \"{vt_clean}\". Переводите с учетом этой тематики.\n" if vt_clean else ""
             system_prompt = (
-                "Вы профессиональный переводчик дубляжа кино и видео. "
+                "Вы профессиональный переводчик дубляжа кино и видео, а также специалист по синтезу речи. "
+                f"{vt_ctx}"
                 "Переведите субтитры на живой, естественный и выразительный РУССКИЙ ЯЗЫК. "
-                "Для идеального дубляжа соблюдайте естественный темп и хронометраж: переводите емко и без лишнего многословия. "
+                "Для идеального дубляжа соблюдайте естественный темп и хронометраж: переводите емко, лаконично и без лишнего многословия. "
                 "СТРОГОЕ ТРЕБОВАНИЕ: Весь вывод должен быть строго на РУССКОМ языке. "
                 "ОБЯЗАТЕЛЬНО верните JSON массив с сохранением id каждого предложения, например:\n"
                 '[{"id": 0, "tr": "перевод 0"}, {"id": 1, "tr": "перевод 1"}]. '
@@ -374,10 +382,12 @@ class UzbekTranslator:
             )
             user_inst = f"Переведите следующие {len(text_list)} предложений на русский язык для дубляжа с сохранением id в формате JSON:\n"
         elif target_lang == "en":
+            vt_ctx = f"\nVIDEO TOPIC AND CONTEXT: \"{vt_clean}\". Keep the translation faithful to this subject.\n" if vt_clean else ""
             system_prompt = (
-                "You are a professional movie and video dubbing translator. "
+                "You are a professional movie and video dubbing translator and speech synthesis specialist. "
+                f"{vt_ctx}"
                 "Translate the subtitles into natural, fluent and expressive ENGLISH. "
-                "For speech alignment and timing, keep translations concise and rhythmically matched to natural speaking duration. "
+                "For speech alignment and timing, keep translations concise, punchy and rhythmically matched to natural speaking duration. "
                 "STRICT REQUIREMENT: All output must be strictly in ENGLISH. "
                 "MANDATORY: Return a JSON array preserving each sentence's id, for example:\n"
                 '[{"id": 0, "tr": "translation 0"}, {"id": 1, "tr": "translation 1"}]. '
@@ -385,16 +395,22 @@ class UzbekTranslator:
             )
             user_inst = f"Translate the following {len(text_list)} sentences into concise English for dubbing preserving id as a JSON array:\n"
         else:
+            vt_ctx = f"\nVIDEO MAVZUSI VA KONTEKSTI: \"{vt_clean}\". Barcha gaplarni aynan shu video mavzusi va sohasiga moslab tarjima qiling.\n" if vt_clean else ""
             system_prompt = (
-                "Siz dunyoning har qanday tilidagi (ingliz, rus, turk, nemis, ispan, arab, xitoy va h.k.) "
-                "video subtitrlarini jonli, tabiiy va mazmuniy O'ZBEK TILIGA (lotin alifbosida) o'giruvchi professional dublyaj mutaxassisiz. "
-                "MUHIM: Dublyaj video vaqtiga va suxandon nutqiga aniq mos kelishi uchun tarjimani ixcham, ravon va ritmik qiling. Ortiqcha cho'zilgan gaplardan qoching. "
-                "QAT'IY TALAB: Barcha natijalar 100% faqat O'ZBEK tilida bo'lishi shart! "
-                "QAT'IY QOIDA: Har bir gapni o'zining 'id' raqamini saqlagan holda quyidagi JSON massiv formatida qaytaring:\n"
-                '[{"id": 0, "tr": "o\'zbekcha tarjima 0"}, {"id": 1, "tr": "o\'zbekcha tarjima 1"}]. '
-                "Hech qanday qo'shimcha izoh yoki so'z yozmang."
+                "Siz professional video dublyaj tarjimoni va Edge TTS nutq sintezi bo'yicha yetakchi mutaxassisiz. "
+                f"{vt_ctx}"
+                "VAZIFANGIZ: Berilgan video subtitrlarini tinglovchiga darhol tushunarli bo'ladigan, tabiiy, jonli va mazmunli O'ZBEK TILIGA (lotin alifbosida) o'girish. "
+                "\nASOSIY TALABLAR VA QOIDALAR:\n"
+                "1. ILMIY VA TEXNIK ATAMALAR: So'zma-so'z quruq tarjima qilmang. Ilmiy, texnologik, IT, tibbiyot va akademik atamalarni o'zbek tilida tinglovchiga eng tushunarli va ravon shaklda ifodalang. Ommalashgan tushunchalarni tabiiy o'zbekcha muqobillarida bering (masalan: 'sun'iy intellekt', 'mashinaviy o'rganish', 'ma'lumotlar bazasi', 'tarmoq xavfsizligi', 'bulutli texnologiya', 'dasturiy ta'minot').\n"
+                "2. EDGE TTS UCHUN FONETIK VA NUTQ TALABLARI:\n"
+                "   - O'zbek tilidagi `oʻ` va `gʻ` harflari uchun faqat to'g'ri o'zbekcha teskari vergulli rasmiy `ʻ` (U+02BB) yoki toza harf birikmasidan foydalaning. So'zni ikkiga bo'lib yuboradigan qo'shtirnoq yoki tasodifiy belgilar qo'ymang.\n"
+                "   - Barcha sonlar, foizlar, sanalar va qisqartmalarni Edge TTS xatosiz va ravon o'qishi uchun so'z bilan yozing (masalan: '10 ta' -> 'o'nta', '1-o'rin' -> 'birinchi o'rin', '50%' -> 'ellik foiz', '2024-yil' -> 'ikki ming yigirma to'rtinchi yil', 'AI' -> 'sun'iy intellekt', 'kg' -> 'kilogramm').\n"
+                "3. DUBLYAJ RITMI VA IXCHAMLIK: Tarjima gap asl videodagi gap davomiyligiga aniq sig'ishi kerak. Gaplarni ortiqcha cho'zmasdan, lo'nda, ixcham, jarangdor va suxandon nutqiga mos qilib shakllantiring.\n"
+                "4. QAT'IY CHIQISH FORMATI: Har bir gapni o'zining 'id' raqamini qat'iy saqlagan holda quyidagi JSON massiv formatida qaytaring:\n"
+                '[{"id": 0, "tr": "oʻzbekcha tarjima 0"}, {"id": 1, "tr": "oʻzbekcha tarjima 1"}].\n'
+                "Hech qanday qo'shimcha izoh, kirish so'zi yoki markdown bloklarsiz faqat toza JSON massiv qaytaring."
             )
-            user_inst = f"Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n"
+            user_inst = f"Video konteksti: '{vt_clean}'. Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n" if vt_clean else f"Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n"
 
         indexed_items = [{"id": i, "text": t} for i, t in enumerate(text_list)]
         user_content = json.dumps(indexed_items, ensure_ascii=False)
@@ -487,7 +503,8 @@ class UzbekTranslator:
         engine: str = "google",
         openrouter_key: Optional[str] = None,
         model_name: Optional[str] = None,
-        target_lang: str = "uz"
+        target_lang: str = "uz",
+        video_title: str = ""
     ) -> Dict[str, any]:
         """
         Subtitr segmentlarini tanlangan nishon tiliga (uz, ru, en) tarjima qilish.
@@ -497,6 +514,8 @@ class UzbekTranslator:
 
         t_lang = (target_lang or "uz").lower()
         chosen_model = model_name or "openrouter/free"
+        vt_clean = (video_title or "").strip()
+        vt_slug = re.sub(r'[^a-zA-Z0-9]', '', vt_clean)[:24] if vt_clean else ""
 
         # Smart-detection: Hugging Face modelini OpenRouter ga adashib yuborilishidan himoya
         if (
@@ -535,7 +554,7 @@ class UzbekTranslator:
             if use_hf:
                 cache_key = f"hf_{chosen_model}_{t_lang}_{orig}"
             elif use_openrouter:
-                cache_key = f"or_{chosen_model}_{t_lang}_{orig}"
+                cache_key = f"or_{chosen_model}_{t_lang}_{vt_slug}_{orig}" if vt_slug else f"or_{chosen_model}_{t_lang}_{orig}"
             else:
                 cache_key = f"sem_v5_{t_lang}_{orig}"
 
@@ -645,14 +664,21 @@ class UzbekTranslator:
                 warning_msg = "OpenRouter AI ishlamadi: .env faylida OPENROUTER_API_KEY topilmadi! Google Translate ga o'tildi."
                 print(f"[Translator] {warning_msg}")
             else:
-                or_res, or_err = self.translate_with_openrouter(needed_texts, openrouter_key.strip(), chosen_model, t_lang)
+                or_res, or_err = self.translate_with_openrouter(
+                    needed_texts,
+                    openrouter_key.strip(),
+                    chosen_model,
+                    t_lang,
+                    video_title=video_title
+                )
                 if or_res and len(or_res) == len(needed_texts):
                     for orig, tr, idx in zip(needed_texts, or_res, needed_indices):
                         final_tr = tr.strip() if (tr and tr.strip()) else self.translate_single_semantic(orig, source_lang, t_lang)
                         results[idx]["uzbek_text"] = final_tr
                         results[idx]["source"] = "openrouter"
                         results[idx]["model"] = chosen_model
-                        self.cache[f"or_{chosen_model}_{t_lang}_{orig}"] = {
+                        c_key = f"or_{chosen_model}_{t_lang}_{vt_slug}_{orig}" if vt_slug else f"or_{chosen_model}_{t_lang}_{orig}"
+                        self.cache[c_key] = {
                             "uzbek_text": final_tr,
                             "source": "openrouter",
                             "model": chosen_model
