@@ -64,3 +64,21 @@ def test_dub_request_accepts_video_title():
     )
     assert req.video_title == "Rick Astley - Never Gonna Give You Up"
 
+
+def test_dub_timeline_tail_to_head_overlap_trimming():
+    from unittest.mock import patch
+    mock_subs = [
+        {"start": 0.0, "end": 2.0, "duration": 2.0, "text": "Biz bilan bog'laning", "source_lang": "uz"},
+        {"start": 2.1, "end": 4.5, "duration": 2.4, "text": "bog'laning va ma'lumot oling", "source_lang": "uz"}
+    ]
+    with patch("backend.server.get_video_subtitles", return_value=mock_subs):
+        res = client.post("/api/dub", json={"video_id": "test_overlap_vid_123", "target_lang": "uz"})
+        assert res.status_code == 200
+        data = res.json()
+        assert data["success"] is True
+        timeline = data["timeline"]
+        assert len(timeline) == 2
+        assert timeline[0]["uzbek_text"] == "Biz bilan bog'laning"
+        assert timeline[1]["uzbek_text"].startswith("va ma'lumot")
+
+
