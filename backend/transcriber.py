@@ -48,6 +48,17 @@ TRANSITION_STARTERS = {
 }
 
 
+def remove_internal_stutters(text: str) -> str:
+    """Matn ichidagi bir xil iboralar takrorini tozalash (masalan: 'Start the timer! Start the timer!')."""
+    if not text:
+        return ""
+    # 1. 4 dan 60 belgigacha bo'lgan iboralar ketma-ket takrorlangan bo'lsa
+    text = re.sub(r'(?i)(?:^|\s)([\w\s\',-]{4,60}[.!?]?\s*)\1+', r' \1', text)
+    # 2. 2 dan ortiq bir xil so'z ketma-ket kelsa: 'hahH hahH hahH' -> 'hahH'
+    text = re.sub(r'(?i)\b([A-Za-z0-9\']{2,15})\b(?:\s+\1\b)+', r'\1', text)
+    return re.sub(r'\s+', ' ', text).strip()
+
+
 def clean_and_normalize_text(text: str) -> str:
     """Matnni tozalash va iboralarni ma'nosiga qarab moslashtirish."""
     text = re.sub(r'\[.*?\]', '', text)  # [Music], [Applause]
@@ -62,49 +73,86 @@ def clean_and_normalize_text(text: str) -> str:
         text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
 
     text = re.sub(r'\s+', ' ', text).strip()
-    return text
+    return remove_internal_stutters(text)
 
 
 def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min_dur: float = 1.8) -> List[Dict]:
     """
-    Subtitrlarni ustma-ustlikdan tozalab, mazmunli to'liq fikrlarga birlashtiradi.
+    Subtitrlarni ustma-ustlikdan, takroriy (dublikat) gaplardan va rolling-window
+    teleprompter qaytariqlaridan to'liq tozalab, mazmunli to'liq fikrlarga birlashtiradi.
     MUHIM: Nutq oraliqlaridagi pauzalarni (gap >= 0.65s) qat'iy saqlaydi, shunda
     tarjima asl odamdan oldinga o'tib ketmaydi va sukunat joylari buzilmaydi.
     """
     if not raw_snippets:
         return []
 
-    # 1. De-overlap
-    deoverlapped = []
-    for i in range(len(raw_snippets)):
-        c = raw_snippets[i]
-        start = float(c['start'])
-        dur = float(c['duration'])
+    # 1. Dastlabki tozalash va yaroqsiz belgilarni tashlash
+    cleaned_items = []
+    for c in raw_snippets:
+        t = clean_and_normalize_text(c.get('text', ''))
+        if not t or not re.search(r'[\w\u0400-\u04FF]', t):
+            continue
+        st = round(float(c.get('start', 0.0)), 2)
+        dur = round(float(c.get('duration', 2.0)), 2)
+        en = round(st + dur, 2)
+        cleaned_items.append({'start': st, 'end': en, 'duration': dur, 'text': t})
 
-        if i + 1 < len(raw_snippets):
-            next_start = float(raw_snippets[i + 1]['start'])
-            if next_start > start:
-                real_end = min(start + dur, next_start) if (next_start - start) > 0.3 else next_start
-            else:
-                real_end = start + dur
-        else:
-            real_end = start + dur
-
-        t = clean_and_normalize_text(c['text'])
-        # Faqat matnda haqiqiy harf yoki raqam bo'lsagina qo'shamiz (nutqsiz belgilarni tashlaymiz)
-        if t and re.search(r'[\w\u0400-\u04FF]', t):
-            deoverlapped.append({'start': start, 'end': real_end, 'text': t})
-
-    if not deoverlapped:
+    if not cleaned_items:
         return []
 
-    # 2. Mazmuniy va pauzaga sezgir guruhlash
+    # 2. Snippet darajasidagi dublikatlarni tozalash (Broadcast/VTT roll-up deduplication)
+    deduped = []
+    for item in cleaned_items:
+        if not deduped:
+            deduped.append(item)
+            continue
+        prev = deduped[-1]
+
+        # A) Aniq bir xil matn takrori (vaqtini uzaytiramiz)
+        if item['text'].lower() == prev['text'].lower():
+            prev['end'] = max(prev['end'], item['end'])
+            prev['duration'] = round(prev['end'] - prev['start'], 2)
+            continue
+
+        # B) Rolling caption: prev item ning boshlanishi bo'lsa (masalan prev="Drive", item="Drive Jimmy!")
+        if item['text'].lower().startswith(prev['text'].lower()) and (item['start'] - prev['start'] < 3.5):
+            item['start'] = prev['start']
+            item['duration'] = round(item['end'] - item['start'], 2)
+            deduped[-1] = item
+            continue
+
+        # C) Rolling caption: item prev ning boshlanishi bo'lsa (masalan prev="Drive Jimmy!", item="Drive")
+        if prev['text'].lower().startswith(item['text'].lower()) and (item['start'] - prev['start'] < 3.5):
+            prev['end'] = max(prev['end'], item['end'])
+            prev['duration'] = round(prev['end'] - prev['start'], 2)
+            continue
+
+        # D) So'zlar darajasidagi ustma-ustlik (rolling window overlap)
+        prev_words = prev['text'].split()
+        item_words = item['text'].split()
+        max_overlap = min(len(prev_words), len(item_words))
+        overlap_found = False
+        for k in range(max_overlap, 1, -1):
+            if [w.lower() for w in prev_words[-k:]] == [w.lower() for w in item_words[:k]]:
+                new_text = " ".join(item_words[k:]).strip()
+                if new_text and re.search(r'[\w\u0400-\u04FF]', new_text):
+                    item['text'] = new_text
+                    item['duration'] = round(item['end'] - item['start'], 2)
+                    deduped.append(item)
+                overlap_found = True
+                break
+        if overlap_found:
+            continue
+
+        deduped.append(item)
+
+    # 3. Mazmuniy va pauzaga sezgir guruhlash
     sentences = []
     c_start = None
     c_end = None
     c_words = []
 
-    for item in deoverlapped:
+    for item in deduped:
         if c_start is None:
             c_start = item['start']
             c_end = item['end']
@@ -118,60 +166,76 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
         current_dur = c_end - c_start
 
         should_split = False
-
-        # Agar asl nutqda 0.65 soniyadan ortiq pauza/sukunat bo'lsa, tarjima oldinga o'tib ketmasligi uchun majburiy ajratamiz!
+        # Agar asl nutqda 0.65 soniyadan ortiq pauza/sukunat bo'lsa, tarjima oldinga o'tib ketmasligi uchun ajratamiz
         if gap >= 0.65:
             should_split = True
         elif ends_with_punct and current_dur >= 1.2:
             should_split = True
         elif current_dur >= min_dur:
-            if starts_new_clause:
-                should_split = True
-            elif current_dur >= max_dur:
+            if starts_new_clause or current_dur >= max_dur:
                 should_split = True
 
         if should_split:
-            sentences.append({
-                'start': round(c_start, 2),
-                'end': round(c_end, 2),
-                'duration': round(max(0.6, c_end - c_start), 2),
-                'text': ' '.join(c_words)
-            })
+            full_txt = remove_internal_stutters(' '.join(c_words).strip())
+            if not sentences or sentences[-1]['text'].lower() != full_txt.lower():
+                sentences.append({
+                    'start': round(c_start, 2),
+                    'end': round(c_end, 2),
+                    'duration': round(max(0.6, c_end - c_start), 2),
+                    'text': full_txt
+                })
             c_start = item['start']
             c_end = item['end']
             c_words = [item['text']]
         else:
             c_words.append(item['text'])
-            c_end = item['end']
+            c_end = max(c_end, item['end'])
 
     if c_words:
-        sentences.append({
-            'start': round(c_start, 2),
-            'end': round(c_end, 2),
-            'duration': round(max(0.6, c_end - c_start), 2),
-            'text': ' '.join(c_words)
-        })
+        full_txt = remove_internal_stutters(' '.join(c_words).strip())
+        if not sentences or sentences[-1]['text'].lower() != full_txt.lower():
+            sentences.append({
+                'start': round(c_start, 2),
+                'end': round(c_end, 2),
+                'duration': round(max(0.6, c_end - c_start), 2),
+                'text': full_txt
+            })
 
-    # Nol-overlap va vaqt aniqligi
-    for i in range(len(sentences) - 1):
-        if sentences[i]['end'] > sentences[i + 1]['start']:
-            sentences[i]['end'] = sentences[i + 1]['start']
-            segments_dur = max(0.5, sentences[i]['end'] - sentences[i]['start'])
-            sentences[i]['duration'] = round(segments_dur, 2)
+    # 4. Gap darajasidagi qat'iy deduplikatsiya
+    clean_sentences = []
+    for s in sentences:
+        if not clean_sentences:
+            clean_sentences.append(s)
+            continue
+        prev = clean_sentences[-1]
+        # Bir xil ketma-ket gaplarni birlashtirish
+        if s['text'].strip().lower() == prev['text'].strip().lower():
+            prev['end'] = max(prev['end'], s['end'])
+            prev['duration'] = round(prev['end'] - prev['start'], 2)
+            continue
+        # Biri ikkinchisining ichida bo'lsa va juda yaqin boshlangan bo'lsa
+        if (s['text'].strip().lower() in prev['text'].strip().lower()) and (s['start'] - prev['start'] < 1.5):
+            continue
+        clean_sentences.append(s)
 
-    # 3. Nutq moslashuvi (Speech Alignment) va pauzalarni hisoblash
-    for i in range(len(sentences)):
-        dur = round(max(0.5, sentences[i]['end'] - sentences[i]['start']), 2)
-        sentences[i]['duration'] = dur
-        if i + 1 < len(sentences):
-            pause_after = round(max(0.0, sentences[i + 1]['start'] - sentences[i]['end']), 2)
+    # 5. Nol-overlap va vaqt aniqligi
+    for i in range(len(clean_sentences) - 1):
+        if clean_sentences[i]['end'] > clean_sentences[i + 1]['start']:
+            clean_sentences[i]['end'] = clean_sentences[i + 1]['start']
+            clean_sentences[i]['duration'] = round(max(0.5, clean_sentences[i]['end'] - clean_sentences[i]['start']), 2)
+
+    # 6. Nutq moslashuvi (Speech Alignment) va pauzalarni hisoblash
+    for i in range(len(clean_sentences)):
+        dur = round(max(0.5, clean_sentences[i]['end'] - clean_sentences[i]['start']), 2)
+        clean_sentences[i]['duration'] = dur
+        if i + 1 < len(clean_sentences):
+            pause_after = round(max(0.0, clean_sentences[i + 1]['start'] - clean_sentences[i]['end']), 2)
         else:
             pause_after = 0.0
-        sentences[i]['pause_after'] = pause_after
-        # max_window - keyingi suxandon boshlanguniga qadar mavjud maksimal oyna
-        sentences[i]['max_window'] = round(dur + pause_after, 2)
+        clean_sentences[i]['pause_after'] = pause_after
+        clean_sentences[i]['max_window'] = round(dur + pause_after, 2)
 
-    return [s for s in sentences if s.get('text') and re.search(r'[\w\u0400-\u04FF]', s['text'])]
+    return [s for s in clean_sentences if s.get('text') and re.search(r'[\w\u0400-\u04FF]', s['text'])]
 
 
 def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]:
@@ -184,9 +248,14 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
         try:
             with open(cache_file, "r", encoding="utf-8") as f:
                 cached = json.load(f)
-            valid_cached = [s for s in cached if s.get("text") and re.search(r'[\w\u0400-\u04FF]', s["text"])]
-            if valid_cached:
-                return valid_cached
+            if cached and isinstance(cached, list):
+                # Keshdagi fayllarni ham qat'iy dublikat va rolling-cuelardan tozalash
+                cleaned_cached = clean_and_semantic_group(cached)
+                c_lang = cached[0].get("source_lang", "auto") if (cached and isinstance(cached[0], dict)) else "auto"
+                for s in cleaned_cached:
+                    s["source_lang"] = c_lang
+                if cleaned_cached:
+                    return cleaned_cached
         except Exception:
             pass
 

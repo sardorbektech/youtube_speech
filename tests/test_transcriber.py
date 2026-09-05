@@ -45,3 +45,35 @@ def test_semantic_grouping_respects_pauses():
     assert grouped[1]["pause_after"] == 0.0
     assert grouped[1]["max_window"] == 1.5
 
+
+def test_deduplicate_identical_consecutive_snippets():
+    snippets = [
+        {"start": 0.0, "duration": 0.5, "text": "Behind me are 100 cops."},
+        {"start": 0.0, "duration": 0.5, "text": "Behind me are 100 cops."},
+        {"start": 0.5, "duration": 1.5, "text": "Behind me are 100 cops."},
+        {"start": 2.0, "duration": 2.0, "text": "And if they catch us, they win."}
+    ]
+    grouped = clean_and_semantic_group(snippets)
+    assert len(grouped) == 2
+    assert grouped[0]["text"] == "Behind me are 100 cops."
+    assert grouped[1]["text"] == "And if they catch us, they win."
+
+
+def test_deduplicate_rolling_window_captions():
+    snippets = [
+        {"start": 10.0, "duration": 1.5, "text": "Drive Jimmy! Drive!"},
+        {"start": 10.5, "duration": 2.0, "text": "Drive! Get out of here!"},
+        {"start": 12.5, "duration": 2.0, "text": "Get out of here! Dude they are right on us!"}
+    ]
+    grouped = clean_and_semantic_group(snippets)
+    # Shouldn't repeat "Drive!" or "Get out of here!"
+    full_text = " ".join([g["text"] for g in grouped])
+    assert full_text.count("Get out of here") == 1
+
+
+def test_deduplicate_internal_stutters():
+    raw = "Start the timer! Start the timer! Start the timer! Drive Jimmy!"
+    cleaned = clean_and_normalize_text(raw)
+    assert cleaned == "Start the timer! Drive Jimmy!"
+
+

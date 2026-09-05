@@ -38,6 +38,10 @@ let activeFetchController = null;
 let isAiUpgradePending = false;
 let pendingHandoffIndex = -1;
 let activeAudioId = 0;
+let lastPlayedSegIndex = -1;
+let lastPlayedText = "";
+let lastPlayedWallTime = 0;
+let lastPlayedVideoTime = 0;
 
 let videoElement = null;
 let playerButton = null;
@@ -472,13 +476,16 @@ function deduplicateTimeline(list) {
       continue;
     }
     const last = result[result.length - 1];
-    if (Math.abs(seg.start - last.start) < 0.55) {
-      // Bir xil vaqtdagi dublikat topildi!
-      // Agar yangi segment AI bo'lsa, uni saqlaymiz
+    const isSameText = seg.uzbek_text && last.uzbek_text && (seg.uzbek_text.trim().toLowerCase() === last.uzbek_text.trim().toLowerCase());
+    const isSameOriginal = seg.original_text && last.original_text && (seg.original_text.trim().toLowerCase() === last.original_text.trim().toLowerCase());
+    const isCloseTime = Math.abs(seg.start - last.start) < 0.65;
+
+    if (isCloseTime || isSameText || isSameOriginal) {
+      // Bir xil yoki dublikat gap topildi!
       if (seg.source !== "google" && last.source === "google") {
         result[result.length - 1] = seg;
       }
-      // Aks holda ikkinchi nusxani tashlab yuboramiz (dublikat yaratilmaydi)
+      // Aks holda ikkinchi takroriy nusxani tashlab yuboramiz (qayta aytilmaydi)
     } else {
       result.push(seg);
     }
@@ -615,6 +622,10 @@ function resetAudioState() {
   timeline = [];
   activeSegmentIndex = -1;
   pendingHandoffIndex = -1;
+  lastPlayedSegIndex = -1;
+  lastPlayedText = "";
+  lastPlayedWallTime = 0;
+  lastPlayedVideoTime = 0;
   stopAllAudios();
   hideSubtitleDisplay();
   isLoadingWindow = false;
@@ -989,6 +1000,20 @@ function playSegment(index, seekOffset = 0) {
   const seg = timeline[index];
   if (!seg) return;
 
+  const curVTime = videoElement ? videoElement.currentTime : 0;
+  const now = Date.now();
+
+  // Matnni ketma-ket 2 martta qayta aytishdan qat'iy himoya:
+  const textMatches = seg.uzbek_text && (seg.uzbek_text === lastPlayedText);
+  if ((lastPlayedSegIndex === index || textMatches) && Math.abs(curVTime - lastPlayedVideoTime) < 1.2 && (now - lastPlayedWallTime) < 2500) {
+    return;
+  }
+
+  lastPlayedSegIndex = index;
+  lastPlayedText = seg.uzbek_text || "";
+  lastPlayedWallTime = now;
+  lastPlayedVideoTime = curVTime;
+
   const thisVideoId = currentVideoId;
   activeSegmentIndex = index;
   pendingHandoffIndex = -1;
@@ -1015,11 +1040,11 @@ function playSegment(index, seekOffset = 0) {
       const nextIdx = pendingHandoffIndex;
       pendingHandoffIndex = -1;
       const nextSeg = timeline[nextIdx];
-      const curVTime = videoElement ? videoElement.currentTime : 0;
+      const curVT = videoElement ? videoElement.currentTime : 0;
       // Dublyaj gapdan oldinga o'tib ketmasligi uchun:
       // Faqatgina video vaqti haqiqatda keyingi gap boshlanishiga yetgan bo'lsagina boshlaymiz!
-      if (nextSeg && curVTime >= (nextSeg.start - 0.05)) {
-        const nextOffset = Math.max(0, curVTime - nextSeg.start);
+      if (nextSeg && curVT >= (nextSeg.start - 0.05)) {
+        const nextOffset = Math.max(0, curVT - nextSeg.start);
         playSegment(nextIdx, nextOffset);
       }
     }
@@ -1033,11 +1058,11 @@ function playSegment(index, seekOffset = 0) {
       return;
     }
     const baseVideoRate = videoElement ? videoElement.playbackRate : 1.0;
-    const curVTime = videoElement ? videoElement.currentTime : seg.start;
+    const curPlaybackTime = videoElement ? videoElement.currentTime : seg.start;
     const audioDur = (audio.duration && !isNaN(audio.duration) && audio.duration > 0.1) ? audio.duration : seg.duration;
 
     // Speech Alignment: Original speaker timeline'iga moslashgan kalibrlangan tezlik
-    const calibratedRate = computeSegmentTargetRate(seg, audioDur, curVTime);
+    const calibratedRate = computeSegmentTargetRate(seg, audioDur, curPlaybackTime);
     seg._calibratedRate = calibratedRate;
 
     audio.preservesPitch = true;
@@ -1076,6 +1101,9 @@ function playSegment(index, seekOffset = 0) {
     seg._failed = true;
     currentAudio = null;
   };
+
+  audio.oncanplay = onCanPlay;
+  audio.onerror = onError;
 
   const isSayroVoice = currentVoice && currentVoice.startsWith("sayro");
   const waitTimeoutMs = isSayroVoice ? 90000 : 9000;
@@ -1129,6 +1157,10 @@ function onTimeUpdate() {
 
 function onSeeking() {
   if (isDubEnabled) {
+    lastPlayedSegIndex = -1;
+    lastPlayedText = "";
+    lastPlayedWallTime = 0;
+    lastPlayedVideoTime = 0;
     stopAudio();
   }
 }
