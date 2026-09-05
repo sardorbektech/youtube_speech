@@ -553,6 +553,26 @@ async def background_continuous_ai_worker(
                 if round(ub["start"], 2) not in existing_starts:
                     cur_timeline.append(ub)
             cur_timeline.sort(key=lambda s: s["start"])
+            # Ketma-ket gaplar orasidagi so'z takrorini tozalash
+            for ci in range(len(cur_timeline) - 1):
+                prev_u = cur_timeline[ci].get("uzbek_text", "").strip()
+                curr_u = cur_timeline[ci + 1].get("uzbek_text", "").strip()
+                if prev_u and curr_u:
+                    pw = prev_u.split()
+                    cw = curr_u.split()
+                    max_c = min(len(pw), len(cw), 4)
+                    for k in range(max_c, 0, -1):
+                        cl_prev_tail = [re.sub(r"[^\w\u02bb\u02bc]", "", w.lower()) for w in pw[-k:]]
+                        cl_curr_head = [re.sub(r"[^\w\u02bb\u02bc]", "", w.lower()) for w in cw[:k]]
+                        if cl_prev_tail == cl_curr_head:
+                            trim_text = " ".join(cw[k:]).strip()
+                            if trim_text and re.search(r'[\w\u0400-\u04FF]', trim_text):
+                                cur_timeline[ci + 1]["uzbek_text"] = trim_text
+                                m_win = cur_timeline[ci + 1].get("max_window", cur_timeline[ci + 1].get("duration", 3.0))
+                                fn = tts_engine.get_audio_filename(trim_text, voice, m_win)
+                                cur_timeline[ci + 1]["audio_url"] = f"/api/audio/{fn}"
+                                record_audio_text(fn, trim_text, voice, m_win)
+                            break
             for idx, s in enumerate(cur_timeline):
                 s["index"] = idx
 
@@ -789,6 +809,27 @@ async def process_video_dub(req: DubRequest):
             if s.get("source") in ["openrouter", "huggingface"] and prev.get("source") == "google":
                 deduped_timeline[-1] = s
             continue
+
+        # Ketma-ket gaplar orasidagi so'z takrorini (tail-to-head overlap) tozalash
+        prev_uz = prev.get("uzbek_text", "").strip()
+        curr_uz = s.get("uzbek_text", "").strip()
+        if prev_uz and curr_uz:
+            prev_w = prev_uz.split()
+            curr_w = curr_uz.split()
+            max_check = min(len(prev_w), len(curr_w), 4)
+            for k in range(max_check, 0, -1):
+                clean_prev_tail = [re.sub(r"[^\w\u02bb\u02bc]", "", w.lower()) for w in prev_w[-k:]]
+                clean_curr_head = [re.sub(r"[^\w\u02bb\u02bc]", "", w.lower()) for w in curr_w[:k]]
+                if clean_prev_tail == clean_curr_head:
+                    trimmed = " ".join(curr_w[k:]).strip()
+                    if trimmed and re.search(r'[\w\u0400-\u04FF]', trimmed):
+                        s["uzbek_text"] = trimmed
+                        max_win = s.get("max_window", s.get("duration", 3.0))
+                        fname = tts_engine.get_audio_filename(s["uzbek_text"], voice, max_win)
+                        s["audio_url"] = f"/api/audio/{fname}"
+                        record_audio_text(fname, s["uzbek_text"], voice, max_win)
+                    break
+
         deduped_timeline.append(s)
     for idx, s in enumerate(deduped_timeline):
         s["index"] = idx

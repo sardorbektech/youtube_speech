@@ -77,3 +77,16 @@ def test_deduplicate_internal_stutters():
     assert cleaned == "Start the timer! Drive Jimmy!"
 
 
+def test_tail_to_head_overlap_trimming():
+    snippets = [
+        {"start": 0.0, "duration": 2.0, "text": "This is the final step."},
+        {"start": 2.1, "duration": 2.5, "text": "Step which we must take together now."}
+    ]
+    grouped = clean_and_semantic_group(snippets)
+    assert len(grouped) == 2
+    assert grouped[0]["text"] == "This is the final step."
+    assert grouped[1]["text"].startswith("which we must take")
+    assert not grouped[1]["text"].lower().startswith("step")
+
+
+

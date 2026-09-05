@@ -20,6 +20,11 @@ CACHE_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cach
 
 import threading
 
+try:
+    from .uzbek_normalizer import clean_repeated_phrases
+except ImportError:
+    from uzbek_normalizer import clean_repeated_phrases
+
 # Hugging Face model global keshi va oqimlararo himoyalash qulfi (Thread Safety Lock)
 HF_TOKENIZER = None
 HF_MODEL = None
@@ -406,7 +411,8 @@ class UzbekTranslator:
                 "   - O'zbek tilidagi `oʻ` va `gʻ` harflari uchun faqat to'g'ri o'zbekcha teskari vergulli rasmiy `ʻ` (U+02BB) yoki toza harf birikmasidan foydalaning. So'zni ikkiga bo'lib yuboradigan qo'shtirnoq yoki tasodifiy belgilar qo'ymang.\n"
                 "   - Barcha sonlar, foizlar, sanalar va qisqartmalarni Edge TTS xatosiz va ravon o'qishi uchun so'z bilan yozing (masalan: '10 ta' -> 'o'nta', '1-o'rin' -> 'birinchi o'rin', '50%' -> 'ellik foiz', '2024-yil' -> 'ikki ming yigirma to'rtinchi yil', 'AI' -> 'sun'iy intellekt', 'kg' -> 'kilogramm').\n"
                 "3. DUBLYAJ RITMI VA IXCHAMLIK: Tarjima gap asl videodagi gap davomiyligiga aniq sig'ishi kerak. Gaplarni ortiqcha cho'zmasdan, lo'nda, ixcham, jarangdor va suxandon nutqiga mos qilib shakllantiring.\n"
-                "4. QAT'IY CHIQISH FORMATI: Har bir gapni o'zining 'id' raqamini qat'iy saqlagan holda quyidagi JSON massiv formatida qaytaring:\n"
+                "4. TAKROR VA DUDUQLANISHLARNI TOZALASH: Agar asl tilda so'zlovchi bir xil so'z yoki iborani bir necha bor takrorlagan bo'lsa (masalan: 'tomorrow night, tomorrow night...', 'I think, I think...'), tarjimada bu takrorlarni BITTAdan qilib, toza va ravon bering. Bir xil iborani ketma-ket aslo qaytarmang.\n"
+                "5. QAT'IY CHIQISH FORMATI: Har bir gapni o'zining 'id' raqamini qat'iy saqlagan holda quyidagi JSON massiv formatida qaytaring:\n"
                 '[{"id": 0, "tr": "oʻzbekcha tarjima 0"}, {"id": 1, "tr": "oʻzbekcha tarjima 1"}].\n'
                 "Hech qanday qo'shimcha izoh, kirish so'zi yoki markdown bloklarsiz faqat toza JSON massiv qaytaring."
             )
@@ -570,6 +576,7 @@ class UzbekTranslator:
                     mod = "Google Translate"
 
                 if uz_text:
+                    uz_text = clean_repeated_phrases(uz_text)
                     results.append({
                         "start": seg["start"],
                         "end": seg["end"],
@@ -627,11 +634,12 @@ class UzbekTranslator:
 
             if hf_res and len(hf_res) == len(needed_texts):
                 for orig, tr, idx in zip(needed_texts, hf_res, needed_indices):
-                    results[idx]["uzbek_text"] = tr
+                    clean_tr = clean_repeated_phrases(tr.strip())
+                    results[idx]["uzbek_text"] = clean_tr
                     results[idx]["source"] = "huggingface"
                     results[idx]["model"] = chosen_model
                     self.cache[f"hf_{chosen_model}_{t_lang}_{orig}"] = {
-                        "uzbek_text": tr,
+                        "uzbek_text": clean_tr,
                         "source": "huggingface",
                         "model": chosen_model
                     }
@@ -673,7 +681,8 @@ class UzbekTranslator:
                 )
                 if or_res and len(or_res) == len(needed_texts):
                     for orig, tr, idx in zip(needed_texts, or_res, needed_indices):
-                        final_tr = tr.strip() if (tr and tr.strip()) else self.translate_single_semantic(orig, source_lang, t_lang)
+                        raw_tr = tr.strip() if (tr and tr.strip()) else self.translate_single_semantic(orig, source_lang, t_lang)
+                        final_tr = clean_repeated_phrases(raw_tr)
                         results[idx]["uzbek_text"] = final_tr
                         results[idx]["source"] = "openrouter"
                         results[idx]["model"] = chosen_model
@@ -699,19 +708,19 @@ class UzbekTranslator:
         google_trans = self.translate_batch_google(needed_texts, source_lang, t_lang)
         for orig, tr, idx in zip(needed_texts, google_trans, needed_indices):
             is_valid_tr = bool(tr and tr.strip())
-            uz = tr.strip() if is_valid_tr else self.translate_single_semantic(orig, source_lang, t_lang)
-            if not uz:
-                uz = self.translate_single_semantic(orig, "auto", t_lang)
+            raw_uz = tr.strip() if is_valid_tr else self.translate_single_semantic(orig, source_lang, t_lang)
+            if not raw_uz:
+                raw_uz = self.translate_single_semantic(orig, "auto", t_lang)
 
-            if uz:
+            uz = clean_repeated_phrases(raw_uz) if raw_uz else orig
+
+            if uz and uz != orig:
                 self.cache[f"sem_v5_{t_lang}_{orig}"] = {
                     "uzbek_text": uz,
                     "source": "google",
                     "model": "Google Translate"
                 }
                 changed = True
-            else:
-                uz = orig
 
             results[idx]["uzbek_text"] = uz
             results[idx]["source"] = "google"

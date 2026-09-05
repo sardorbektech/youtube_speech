@@ -564,16 +564,35 @@ function deduplicateTimeline(list) {
         result[result.length - 1] = seg;
       }
       // Aks holda ikkinchi takroriy nusxani tashlab yuboramiz (qayta aytilmaydi)
-    } else {
-      result.push(seg);
+      continue;
     }
+
+    // Ketma-ket gaplar orasidagi so'z takrorini (tail-to-head overlap) tozalash
+    if (last.uzbek_text && seg.uzbek_text) {
+      const prevWords = last.uzbek_text.trim().split(/\s+/);
+      const currWords = seg.uzbek_text.trim().split(/\s+/);
+      const maxCheck = Math.min(prevWords.length, currWords.length, 4);
+      for (let k = maxCheck; k >= 1; k--) {
+        const prevTail = prevWords.slice(-k).map(w => w.toLowerCase().replace(/[.,!?;:ʻʼ'"]/g, ''));
+        const currHead = currWords.slice(0, k).map(w => w.toLowerCase().replace(/[.,!?;:ʻʼ'"]/g, ''));
+        if (prevTail.join(' ') === currHead.join(' ')) {
+          const trimmedWords = currWords.slice(k);
+          if (trimmedWords.length > 0) {
+            seg.uzbek_text = trimmedWords.join(' ');
+          }
+          break;
+        }
+      }
+    }
+
+    result.push(seg);
   }
   return result;
 }
 
-// Barcha chalayotgan va yuklanayotgan audiolarni zudlik bilan yo'q qilish (Total Teardown)
-function stopAllAudios() {
-  activeAudioId++; // Yangi id eski barcha oncanplay va kechikkan startPlay larni bekor qiladi
+// Faqat joriy chalinayotgan audioni to'xtatish (audioPool dagi preloaded fayllarni saqlab qoladi)
+function stopCurrentAudio() {
+  activeAudioId++;
   pendingHandoffIndex = -1;
 
   if (currentAudio) {
@@ -584,15 +603,14 @@ function stopAllAudios() {
       currentAudio.pause();
       currentAudio.currentTime = 0;
       currentAudio._hasEnded = true;
-      currentAudio.removeAttribute("src");
-      currentAudio.src = "";
-      currentAudio.load();
-      if (currentAudio.parentElement) {
-        currentAudio.parentElement.removeChild(currentAudio);
-      }
     } catch (e) {}
     currentAudio = null;
   }
+}
+
+// Barcha chalayotgan va yuklanayotgan audiolarni zudlik bilan yo'q qilish (Total Teardown)
+function stopAllAudios() {
+  stopCurrentAudio();
 
   for (const [idx, audio] of audioPool.entries()) {
     try {
@@ -1076,7 +1094,7 @@ function checkFastSync() {
         // Agar avvalgi suxandonning faqat oxirgi nafasi / 0.18s gacha dumi qolgan bo'lsa:
         // Keyingi odamning vaqtiga aslo xalal bermaymiz, silliq tugatib keyingi gapga o'tamiz!
         if (remainSecs <= 0.18) {
-          stopAllAudios();
+          stopCurrentAudio();
           const offset = Math.max(0, currentTime - timeline[segIndex].start);
           playSegment(segIndex, offset);
           return;
@@ -1136,8 +1154,8 @@ function playSegment(index, seekOffset = 0) {
   activeSegmentIndex = index;
   pendingHandoffIndex = -1;
 
-  // Avvalgi barcha audio va yuklanishlarni MUTLAQO to'xtatamiz (ustma-ust tushishning oldini oladi)
-  stopAllAudios();
+  // Avvalgi chalinayotgan audioni to'xtatamiz (audioPool dagi preloaded fayllarni saqlab qolgan holda)
+  stopCurrentAudio();
   const thisAudioId = activeAudioId;
 
   updateSubtitleDisplay(seg.uzbek_text, seg.source || "google", seg.model || "");
@@ -1188,7 +1206,9 @@ function playSegment(index, seekOffset = 0) {
     audio.webkitPreservesPitch = true;
     audio.playbackRate = calibratedRate * baseVideoRate;
 
-    if (seekOffset > 0.15) {
+    // Faqatgina foydalanuvchi timeline bo'yicha uzoqroq sakragan (scrubbing > 0.75s) bo'lsagina audio ichiga seek qilamiz.
+    // Normal ijroda (0-0.75s orasida) birinchi so'z chala aytilishi yoki duduqlanishining oldini olish uchun har doim 0 dan boshlaymiz!
+    if (seekOffset > 0.75) {
       try { audio.currentTime = seekOffset * calibratedRate; } catch (e) {}
     } else {
       try { audio.currentTime = 0; } catch (e) {}

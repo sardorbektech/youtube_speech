@@ -109,7 +109,32 @@ def normalize_uzbek_for_edge_tts(text: str) -> str:
     # 7. Ortiqcha belgilarni tozalash
     text = re.sub(r'[\"“”«»]', '', text)
     text = re.sub(r'\s+', ' ', text).strip()
+
+    # 8. Takrorlangan so'z va iboralarni tozalash (Dublyaj duduqlanishi va qaytariqlarini bartaraf etadi)
+    text = clean_repeated_phrases(text)
     return text
+
+
+def clean_repeated_phrases(text: str) -> str:
+    """Matn ichidagi takrorlangan so'zlar va iboralarni tozalash (stutter removal)."""
+    if not text:
+        return ""
+
+    t = re.sub(r'\s+', ' ', text).strip()
+
+    # 1. 2 yoki undan ortiq so'zdan iborat iboralar takrori (1-5 so'z)
+    # Masalan: "ertaga kechasi, ertaga kechasi" -> "ertaga kechasi"
+    # "Bu qimmat edi. Bu qimmat edi, lekin..." -> "Bu qimmat edi, lekin..."
+    for _ in range(3):
+        t = re.sub(r'(?i)\b((?:[\w\u02bb\u02bc\']+\s+){1,4}[\w\u02bb\u02bc\']+)[,;.]?\s+\1\b', r'\1', t)
+        t = re.sub(r'(?i)\b([\w\u02bb\u02bc\']{2,})[,;.]?\s+\1\b', r'\1', t)
+
+    # 2. 3 va undan ortiq takrorlar (masalan: "qaytarib ol, qaytarib ol, qaytarib ol" -> "qaytarib ol")
+    for _ in range(2):
+        t = re.sub(r'(?i)\b((?:[\w\u02bb\u02bc\']+\s+){0,3}[\w\u02bb\u02bc\']+)(?:[,;.]?\s+\1\b)+', r'\1', t)
+
+    return re.sub(r'\s+', ' ', t).strip()
+
 
 
 def clean_uzbek_text(text: str) -> str:

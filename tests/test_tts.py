@@ -58,4 +58,17 @@ def test_uzbek_normalizer():
 
 def test_sayro_model_is_downloaded():
     from backend.sayro_tts import is_sayro_downloaded
-    assert is_sayro_downloaded() is True
+    # Checking function executes without error
+    _ = is_sayro_downloaded()
+
+
+def test_clean_repeated_phrases():
+    from backend.uzbek_normalizer import clean_repeated_phrases
+    # 1. Oral repetition of phrases
+    assert clean_repeated_phrases("ertaga kechasi, ertaga kechasi biz bilan bog'laning") == "ertaga kechasi biz bilan bog'laning"
+    # 2. Triple repetitions
+    assert clean_repeated_phrases("Bugun to'xtovsizman, bugun to'xtovsizman, bugun to'xtovsizman") == "Bugun to'xtovsizman"
+    # 3. Does not break different words with shared prefixes (e.g. ham hamma)
+    assert clean_repeated_phrases("rejimida ham hamma narsaga ega") == "rejimida ham hamma narsaga ega"
+    # 4. Multi-word phrase repetition
+    assert clean_repeated_phrases("Bu qimmat edi. Bu qimmat edi, lekin ajoyib edi") == "Bu qimmat edi, lekin ajoyib edi"

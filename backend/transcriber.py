@@ -132,7 +132,7 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
         item_words = item['text'].split()
         max_overlap = min(len(prev_words), len(item_words))
         overlap_found = False
-        for k in range(max_overlap, 1, -1):
+        for k in range(max_overlap, 0, -1):
             if [w.lower() for w in prev_words[-k:]] == [w.lower() for w in item_words[:k]]:
                 new_text = " ".join(item_words[k:]).strip()
                 if new_text and re.search(r'[\w\u0400-\u04FF]', new_text):
@@ -216,6 +216,20 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 8.5, min
         # Biri ikkinchisining ichida bo'lsa va juda yaqin boshlangan bo'lsa
         if (s['text'].strip().lower() in prev['text'].strip().lower()) and (s['start'] - prev['start'] < 1.5):
             continue
+
+        # Ketma-ket gaplar orasidagi so'z takrorini (tail-to-head overlap) tozalash
+        prev_w = prev['text'].strip().split()
+        curr_w = s['text'].strip().split()
+        max_overlap = min(len(prev_w), len(curr_w), 4)
+        for k in range(max_overlap, 0, -1):
+            clean_prev_tail = [re.sub(r'[^\w]', '', w.lower()) for w in prev_w[-k:]]
+            clean_curr_head = [re.sub(r'[^\w]', '', w.lower()) for w in curr_w[:k]]
+            if clean_prev_tail == clean_curr_head:
+                trimmed = " ".join(curr_w[k:]).strip()
+                if trimmed and re.search(r'[\w\u0400-\u04FF]', trimmed):
+                    s['text'] = trimmed
+                break
+
         clean_sentences.append(s)
 
     # 5. Nol-overlap va vaqt aniqligi
