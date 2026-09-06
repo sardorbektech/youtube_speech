@@ -341,15 +341,21 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
     Video ID bo'yicha dunyoning istalgan tilidagi (ingliz, rus, turk, nemis, ispan, arab va barcha)
     subtitrlarini oladi, manba tilini aniqlaydi va diskda keshlaydi.
     """
-    cache_file = os.path.join(TRANSCRIPT_CACHE_DIR, f"{video_id}.json")
-    if os.path.exists(cache_file):
+    pref_lang = (preferred_lang or "en").strip().lower()
+    if "-" in pref_lang:
+        pref_lang = pref_lang.split("-")[0]
+
+    cache_pref = os.path.join(TRANSCRIPT_CACHE_DIR, f"{video_id}_{pref_lang}.json")
+    cache_default = os.path.join(TRANSCRIPT_CACHE_DIR, f"{video_id}.json")
+
+    # 1. Til bo'yicha maxsus kesh mavjud bo'lsa:
+    if os.path.exists(cache_pref):
         try:
-            with open(cache_file, "r", encoding="utf-8") as f:
+            with open(cache_pref, "r", encoding="utf-8") as f:
                 cached = json.load(f)
             if cached and isinstance(cached, list):
-                # Keshdagi fayllarni ham qat'iy dublikat va rolling-cuelardan tozalash
                 cleaned_cached = clean_and_semantic_group(cached)
-                c_lang = cached[0].get("source_lang", "auto") if (cached and isinstance(cached[0], dict)) else "auto"
+                c_lang = cached[0].get("source_lang", pref_lang) if isinstance(cached[0], dict) else pref_lang
                 for s in cleaned_cached:
                     s["source_lang"] = c_lang
                 if cleaned_cached:
@@ -357,16 +363,37 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
         except Exception:
             pass
 
+    # 2. Standart kesh mavjud bo'lsa:
+    cached_default_data = None
+    if os.path.exists(cache_default):
+        try:
+            with open(cache_default, "r", encoding="utf-8") as f:
+                cached_default_data = json.load(f)
+            if cached_default_data and isinstance(cached_default_data, list):
+                c_lang = cached_default_data[0].get("source_lang", "auto") if isinstance(cached_default_data[0], dict) else "auto"
+                # Agar keshdagi til so'ralgan til bilan bir xil bo'lsa, to'g'ridan-to'g'ri qaytaramiz!
+                if c_lang == pref_lang:
+                    cleaned_cached = clean_and_semantic_group(cached_default_data)
+                    for s in cleaned_cached:
+                        s["source_lang"] = c_lang
+                    if cleaned_cached:
+                        return cleaned_cached
+        except Exception:
+            pass
+
     raw_snippets = []
     detected_lang = "auto"
 
-    # 1. YouTubeTranscriptApi orqali har qanday tildagi subtitrni topish
+    # 3. YouTubeTranscriptApi orqali har qanday tildagi subtitrni topish
     try:
         ytt = YouTubeTranscriptApi()
         transcript_list = ytt.list(video_id)
 
         transcript = None
-        priority_langs = [preferred_lang, 'en', 'ru', 'tr', 'es', 'de', 'fr', 'ar', 'zh', 'ja', 'ko', 'hi', 'it', 'pt', 'uz', 'id']
+        priority_langs = [pref_lang]
+        if pref_lang != "en":
+            priority_langs.extend([f"{pref_lang}-orig", f"{pref_lang}-auto", "en"])
+        priority_langs.extend(['ru', 'tr', 'es', 'de', 'fr', 'ar', 'zh', 'ja', 'ko', 'hi', 'it', 'pt', 'uz', 'id'])
         try:
             transcript = transcript_list.find_transcript(priority_langs)
         except Exception:
@@ -386,6 +413,16 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
                 })
     except Exception as e:
         print(f"[Transcriber] YouTubeTranscriptApi: {e}")
+
+    # Agar YouTubeTranscriptApi yangi til topa olmagan bo'lsa va avvalgi default kesh mavjud bo'lsa,
+    # qayta yt-dlp orqali uzoq kutmasdan, mavjud keshdan foydalanamiz!
+    if not raw_snippets and cached_default_data and isinstance(cached_default_data, list):
+        cleaned_cached = clean_and_semantic_group(cached_default_data)
+        c_lang = cached_default_data[0].get("source_lang", "auto") if isinstance(cached_default_data[0], dict) else "auto"
+        for s in cleaned_cached:
+            s["source_lang"] = c_lang
+        if cleaned_cached:
+            return cleaned_cached
 
     # 2. Fallback: yt-dlp orqali dunyodagi barcha tillardagi subtitrlarni qidirish
     if not raw_snippets:

@@ -934,7 +934,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
           }
         }
 
-        if (currentEngine === "huggingface" || currentEngine === "openrouter") {
+        if ((currentEngine === "huggingface" || currentEngine === "openrouter") && lastTranslationEngine !== "original") {
           startAiUpgradeWatcher(videoId, currentVoice);
         }
       } else {
@@ -946,7 +946,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
           getOrCreateAudio(i);
         }
 
-        if (data.ai_upgrade_pending) {
+        if (data.ai_upgrade_pending && lastTranslationEngine !== "original") {
           isAiUpgradePending = true;
           startAiUpgradeWatcher(videoId, currentVoice);
           setPlayerStatus("ready", "✅ Dublyaj tayyor", 2500);
@@ -958,13 +958,20 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
           stopAiUpgradeWatcher();
           const langLabels = { uz: "O'zbekcha", kaa: "Qoraqalpoqcha", ru: "Ruscha", en: "Inglizcha" };
           const lLabel = langLabels[currentTargetLang] || "O'zbekcha";
-          showTemporaryNotice(`✅ ${lLabel} ovoz tayyor!`, 2000);
-          setPlayerStatus("ready", `✅ ${lLabel} dublyaj tayyor`, 2500);
+          if (lastTranslationEngine === "original") {
+            showTemporaryNotice(`🌐 ${lLabel} asl subtitr yuklandi!`, 2000);
+            setPlayerStatus("ready", `✅ ${lLabel} dublyaj tayyor (Asl til)`, 2500);
+          } else {
+            showTemporaryNotice(`✅ ${lLabel} ovoz tayyor!`, 2000);
+            setPlayerStatus("ready", `✅ ${lLabel} dublyaj tayyor`, 2500);
+          }
         }
         checkFastSync();
       }
 
-      const engLabel = lastAiCount > 0 ? `🤖 AI (${lastAiCount})` : `🌐 Google (${lastGoogleCount})`;
+      const engLabel = lastTranslationEngine === "original" 
+        ? "🌐 Asl til" 
+        : (lastAiCount > 0 ? `🤖 AI (${lastAiCount})` : `🌐 Google (${lastGoogleCount})`);
       statusMessage = `Faol (${timeline.length} ta gap • ${engLabel})`;
     } else {
       if (!isAppend && videoId === currentVideoId) {

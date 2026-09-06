@@ -217,7 +217,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       const effEngine = engine || getEffectiveEngine();
       const effModel = model || getEffectiveModel();
 
-      if (effEngine === "huggingface") {
+      if (effEngine === "original") {
+        sourceBadge.className = "source-badge original";
+        sourceName.textContent = "🌐 Asl Til (Tarjimasiz)";
+        sourceBadge.title = "Subtitrlar tanlangan til bilan bir xil, tarjima qilinmaydi";
+      } else if (effEngine === "huggingface") {
         sourceBadge.className = "source-badge ai";
         const shortName = effModel.includes('/') ? effModel.split('/')[1] : effModel;
         sourceName.textContent = `🤗 HF (${shortName})`;

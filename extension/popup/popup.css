@@ -186,6 +186,20 @@ body {
   background: #38bdf8;
 }
 
+.source-badge.original {
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  color: #34d399;
+}
+
+.source-badge.original .badge-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 5px rgba(52, 211, 153, 0.5);
+}
+
 .source-badge.pending {
   background: rgba(234, 179, 8, 0.18);
   border: 1px solid rgba(250, 204, 21, 0.6);

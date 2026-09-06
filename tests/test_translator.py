@@ -239,7 +239,7 @@ def test_translate_segments_passes_video_title(monkeypatch):
     """translate_segments orqali video_title uzatilishi va kontekstual keshlanishini tekshirish."""
     received_title = None
 
-    def mock_or(text_list, api_key, model, target_lang="uz", max_retries=4, video_title=""):
+    def mock_or(text_list, api_key, model, target_lang="uz", max_retries=4, video_title="", **kwargs):
         nonlocal received_title
         received_title = video_title
         return ["Sinov tarjimasi"], None
@@ -263,6 +263,95 @@ def test_translate_segments_passes_video_title(monkeypatch):
     assert received_title == v_title
     assert res["engine"] == "openrouter"
     assert res["segments"][0]["uzbek_text"] == "Sinov tarjimasi"
+
+
+def test_normalize_lang_code_and_are_same_languages():
+    from backend.translator import normalize_lang_code, are_same_languages
+
+    assert normalize_lang_code("en-US") == "en"
+    assert normalize_lang_code("en-GB") == "en"
+    assert normalize_lang_code("en-auto") == "en"
+    assert normalize_lang_code("ru_RU") == "ru"
+    assert normalize_lang_code("uz-Cyrl") == "uz"
+    assert normalize_lang_code("kaa") == "kaa"
+
+    assert are_same_languages("en", "en-US") is True
+    assert are_same_languages("en-US", "en") is True
+    assert are_same_languages("ru-RU", "ru") is True
+    assert are_same_languages("uz", "uz") is True
+    assert are_same_languages("en", "ru") is False
+    assert are_same_languages("en", "uz") is False
+    assert are_same_languages("auto", "uz") is False
+
+
+def test_same_language_skips_all_external_apis(monkeypatch):
+    """Subtitr tili va maqsadli til bir xil bo'lsa, tashqi API umuman chaqirilmasligi kafolati."""
+    translator = UzbekTranslator()
+    api_called = False
+
+    def mock_urlopen(req, timeout=30.0):
+        nonlocal api_called
+        api_called = True
+        raise RuntimeError("External API must NOT be called for same language!")
+
+    monkeypatch.setattr(urllib.request, "urlopen", mock_urlopen)
+
+    test_segs = [
+        {"start": 0.0, "end": 2.0, "duration": 2.0, "text": "Good morning everybody."},
+        {"start": 2.0, "end": 4.5, "duration": 2.5, "text": "Welcome to the podcast."}
+    ]
+
+    res = translator.translate_segments(
+        test_segs,
+        engine="openrouter",
+        openrouter_key="sk-dummy",
+        model_name="openrouter/free",
+        source_lang="en-US",
+        target_lang="en"
+    )
+
+    assert not api_called, "API was called when source_lang == target_lang!"
+    assert res["engine"] == "original"
+    assert len(res["segments"]) == 2
+    assert res["segments"][0]["uzbek_text"] == "Good morning everybody."
+    assert res["segments"][1]["uzbek_text"] == "Welcome to the podcast."
+    assert res["segments"][0]["source"] == "original"
+
+
+def test_in_batch_deduplication(monkeypatch):
+    """Bir xil gaplar bir nechta marta kelsa, API ga faqat unique gaplar 1 marta yuborilishi kerak."""
+    translator = UzbekTranslator()
+    translator.cache = {}
+    received_batch = None
+
+    def mock_google(texts, source_lang="auto", target_lang="uz"):
+        nonlocal received_batch
+        received_batch = list(texts)
+        return [f"Tr_{t}" for t in texts]
+
+    monkeypatch.setattr(translator, "translate_batch_google", mock_google)
+
+    test_segs = [
+        {"start": 0.0, "end": 1.0, "duration": 1.0, "text": "Thank you."},
+        {"start": 1.5, "end": 2.5, "duration": 1.0, "text": "Thank you."},
+        {"start": 3.0, "end": 4.0, "duration": 1.0, "text": "Hello world."},
+        {"start": 4.5, "end": 5.5, "duration": 1.0, "text": "Thank you."}
+    ]
+
+    res = translator.translate_segments(
+        test_segs,
+        engine="google",
+        source_lang="en",
+        target_lang="uz"
+    )
+
+    # received_batch should only contain unique texts
+    assert received_batch == ["Thank you.", "Hello world."]
+    # But result segments should map back correctly to all occurrences
+    assert res["segments"][0]["uzbek_text"] == "Tr_Thank you."
+    assert res["segments"][1]["uzbek_text"] == "Tr_Thank you."
+    assert res["segments"][2]["uzbek_text"] == "Tr_Hello world."
+    assert res["segments"][3]["uzbek_text"] == "Tr_Thank you."
 
 
 

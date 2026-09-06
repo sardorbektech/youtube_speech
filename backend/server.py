@@ -53,7 +53,7 @@ if sys.platform == "win32":
         pass
 
 from .transcriber import get_video_subtitles
-from .translator import translator
+from .translator import translator, are_same_languages
 from .tts_engine import tts_engine, AUDIO_CACHE_DIR, VOICES, create_silent_mp3
 
 ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
@@ -451,6 +451,9 @@ async def background_continuous_ai_worker(
     Natijada video davomida hech qachon Google Translate ga qaytib ketilmaydi!
     """
     t_lang = (target_lang or "uz").strip().lower()
+    if are_same_languages(source_lang, t_lang):
+        return
+
     worker_key = f"{video_id}_{voice}_{target_engine}_{target_model}_{t_lang}"
     if worker_key in ACTIVE_AI_WORKERS:
         return
@@ -676,7 +679,7 @@ async def process_video_dub(req: DubRequest):
     w_secs = max(35.0, min(90.0, float(req.window_seconds or 45.0)))
 
     # 1. Subtitrlarni olish (Universal til qo'llab-quvvatlovi)
-    all_subtitles = await asyncio.to_thread(get_video_subtitles, video_id, "en")
+    all_subtitles = await asyncio.to_thread(get_video_subtitles, video_id, target_lang)
     if not all_subtitles:
         return {
             "success": False,
@@ -740,11 +743,17 @@ async def process_video_dub(req: DubRequest):
     if all_subtitles and all_subtitles[0].get("source_lang") and all_subtitles[0]["source_lang"] != "auto":
         effective_source_lang = all_subtitles[0]["source_lang"]
 
+    is_same_lang = are_same_languages(effective_source_lang, target_lang)
+    if is_same_lang:
+        needs_ai_upgrade = False
+        engine_choice = "original"
+        model_name = "Asl matn (tarjimasiz)"
+
     # 4. 1-BOSQICH:
     # Agar foydalanuvchi AI (OpenRouter / Hugging Face) tanlagan bo'lsa, to'g'ridan-to'g'ri o'sha dvijok bilan boshlaymiz!
     # Shunda dastlabki gaplar ham, keyingilar ham bir xil modelda bo'ladi va tarjimalar aslo almashib ketmaydi.
-    init_engine = engine_choice if needs_ai_upgrade else "google"
-    init_model = model_name if needs_ai_upgrade else "Google Translate"
+    init_engine = engine_choice if needs_ai_upgrade else ("original" if is_same_lang else "google")
+    init_model = model_name if needs_ai_upgrade else ("Asl matn (tarjimasiz)" if is_same_lang else "Google Translate")
 
     trans_res = await asyncio.to_thread(
         translator.translate_segments,
@@ -857,8 +866,8 @@ async def process_video_dub(req: DubRequest):
     if len(timeline) > next_start_idx:
         enqueue_segments_for_tts(video_id, timeline[next_start_idx:], voice)
 
-    # 5. 2-BOSQICH: Agar AI tanlangan bo'lsa, butun videoni uzluksiz fonda AI ga tarjima qilamiz!
-    if needs_ai_upgrade:
+    # 5. 2-BOSQICH: Agar AI tanlangan bo'lsa (va bir xil til bo'lmasa!), butun videoni uzluksiz fonda AI ga tarjima qilamiz!
+    if needs_ai_upgrade and not is_same_lang:
         task = asyncio.create_task(
             background_continuous_ai_worker(
                 video_id=video_id,
@@ -879,6 +888,19 @@ async def process_video_dub(req: DubRequest):
     hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
     google_count = sum(1 for t in timeline if t.get("source") == "google")
 
+    if is_same_lang:
+        ret_engine = "original"
+        ret_model = "Asl matn (tarjimasiz)"
+    elif ai_count > 0 and google_count > 0:
+        ret_engine = "mixed"
+        ret_model = model_name
+    elif ai_count > 0:
+        ret_engine = engine_choice
+        ret_model = model_name
+    else:
+        ret_engine = trans_res.get("engine", "google_semantic")
+        ret_model = trans_res.get("model", "Google Translate")
+
     result = {
         "success": True,
         "video_id": video_id,
@@ -889,13 +911,13 @@ async def process_video_dub(req: DubRequest):
         "ai_count": ai_count,
         "hf_count": hf_count,
         "google_count": google_count,
-        "translation_engine": "mixed" if (ai_count > 0 and google_count > 0) else (engine_choice if ai_count > 0 else trans_res["engine"]),
-        "translation_model": model_name if ai_count > 0 else trans_res["model"],
+        "translation_engine": ret_engine,
+        "translation_model": ret_model,
         "target_lang": target_lang,
         "tts_model": voice,
-        "ai_upgrade_pending": needs_ai_upgrade and (google_count > 0),
-        "target_engine": engine_choice if needs_ai_upgrade else "google",
-        "target_model": model_name if needs_ai_upgrade else "Google Translate",
+        "ai_upgrade_pending": needs_ai_upgrade and not is_same_lang and (google_count > 0),
+        "target_engine": engine_choice if needs_ai_upgrade else ("original" if is_same_lang else "google"),
+        "target_model": model_name if needs_ai_upgrade else ("Asl matn (tarjimasiz)" if is_same_lang else "Google Translate"),
         "warnings": warnings,
         "timeline": timeline
     }

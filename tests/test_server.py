@@ -82,3 +82,25 @@ def test_dub_timeline_tail_to_head_overlap_trimming():
         assert timeline[1]["uzbek_text"].startswith("va ma'lumot")
 
 
+def test_server_same_language_skips_ai_worker():
+    """Inglizcha subtitrlar bo'lsa va foydalanuvchi inglizcha tanlasa, AI worker ishga tushmasligi va tarjima qilinmasligi kerak."""
+    from unittest.mock import patch
+    mock_subs = [
+        {"start": 0.0, "end": 2.0, "duration": 2.0, "text": "Welcome to Python tutorial.", "source_lang": "en"}
+    ]
+    with patch("backend.server.get_video_subtitles", return_value=mock_subs):
+        res = client.post("/api/dub", json={
+            "video_id": "test_same_lang_vid",
+            "target_lang": "en",
+            "engine": "openrouter",
+            "openrouter_model": "openrouter/free"
+        })
+        assert res.status_code == 200
+        data = res.json()
+        assert data["success"] is True
+        assert data["translation_engine"] == "original"
+        assert data["ai_upgrade_pending"] is False
+        assert data["timeline"][0]["uzbek_text"] == "Welcome to Python tutorial."
+
+
+
