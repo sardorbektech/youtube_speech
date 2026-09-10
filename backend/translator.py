@@ -6,24 +6,26 @@ O'zbek tiliga yuqori aniqlikda mazmuniy tarjima qilish moduli v7.4:
 - Har qanday xatolikda avtomatik Google Translate ga o'tish va ogohlantirish berish kafolati.
 """
 
-import urllib.request
-import urllib.parse
-import json
 import ast
-import re
-import os
-import time
 import html
-from typing import List, Dict, Optional, Tuple
-
-CACHE_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cache", "translations.json"))
-
+import json
+import os
+import re
 import threading
+import time
+import urllib.parse
+import urllib.request
 
 try:
+    from .logger import get_logger
     from .uzbek_normalizer import clean_repeated_phrases
 except ImportError:
+    from logger import get_logger
     from uzbek_normalizer import clean_repeated_phrases
+
+logger = get_logger("translator")
+
+CACHE_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cache", "translations.json"))
 
 # Hugging Face model global keshi va oqimlararo himoyalash qulfi (Thread Safety Lock)
 HF_TOKENIZER = None
@@ -32,7 +34,7 @@ HF_LOADED_MODEL_NAME = None
 HF_TRANSLATION_LOCK = threading.Lock()
 
 
-def normalize_lang_code(code: Optional[str]) -> str:
+def normalize_lang_code(code: str | None) -> str:
     """Til kodini standart qisqa shaklga keltiradi (masalan: 'en-US' -> 'en', 'ru-RU' -> 'ru', 'uz-auto' -> 'uz')."""
     if not code:
         return ""
@@ -44,7 +46,7 @@ def normalize_lang_code(code: Optional[str]) -> str:
     return c
 
 
-def are_same_languages(source_lang: Optional[str], target_lang: Optional[str]) -> bool:
+def are_same_languages(source_lang: str | None, target_lang: str | None) -> bool:
     """Manba va nishon tillari bir xil ekanligini aniqlaydi (masalan: 'en' va 'en-US' -> True)."""
     s = normalize_lang_code(source_lang)
     t = normalize_lang_code(target_lang)
@@ -53,7 +55,7 @@ def are_same_languages(source_lang: Optional[str], target_lang: Optional[str]) -
     return s == t
 
 
-def parse_llm_json_response(content: str, expected_count: int) -> Optional[List[str]]:
+def parse_llm_json_response(content: str, expected_count: int) -> list[str] | None:
     """LLM javobidan JSON massivni 100% ishonchli va gaplar almashib ketmasligini kafolatlagan holda ajratib olish."""
     clean = content.strip()
 
@@ -152,10 +154,10 @@ class UzbekTranslator:
     def __init__(self):
         self.cache = self._load_cache()
 
-    def _load_cache(self) -> Dict[str, Dict]:
+    def _load_cache(self) -> dict[str, dict]:
         if os.path.exists(CACHE_FILE):
             try:
-                with open(CACHE_FILE, "r", encoding="utf-8") as f:
+                with open(CACHE_FILE, encoding="utf-8") as f:
                     raw = json.load(f)
                 cleaned = {}
                 for k, v in raw.items():
@@ -181,7 +183,7 @@ class UzbekTranslator:
         except Exception:
             pass
 
-    def translate_batch_google(self, text_list: List[str], source_lang: str = "auto", target_lang: str = "uz") -> List[str]:
+    def translate_batch_google(self, text_list: list[str], source_lang: str = "auto", target_lang: str = "uz") -> list[str]:
         """Google Translate (GTX) orqali dunyoning istalgan tilidan tanlangan tilga (0.2 soniyada) tarjima qilish."""
         if not text_list:
             return []
@@ -281,7 +283,7 @@ class UzbekTranslator:
 
         return clean
 
-    def translate_with_huggingface(self, text_list: List[str], model_name: str = "OvozifyLabs/nllb-200-uz-en-v1", source_lang: str = "auto", target_lang: str = "uz") -> Tuple[Optional[List[str]], Optional[str]]:
+    def translate_with_huggingface(self, text_list: list[str], model_name: str = "OvozifyLabs/nllb-200-uz-en-v1", source_lang: str = "auto", target_lang: str = "uz") -> tuple[list[str] | None, str | None]:
         """Hugging Face NLLB modeli orqali tanlangan tilga tarjima qilish (Mahalliy models/ papkadan)."""
         global HF_TOKENIZER, HF_MODEL, HF_LOADED_MODEL_NAME
 
@@ -322,8 +324,8 @@ class UzbekTranslator:
                 target_code = NLLB_LANG_MAP.get(t_lang) or NLLB_LANG_MAP.get(t_lang[:2], "uzn_Latn")
 
                 if HF_TOKENIZER is None or HF_MODEL is None or HF_LOADED_MODEL_NAME != actual_model:
-                    from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
                     import torch
+                    from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
                     device = "cuda" if torch.cuda.is_available() else "cpu"
                     HF_TOKENIZER = AutoTokenizer.from_pretrained(
@@ -373,14 +375,14 @@ class UzbekTranslator:
 
     def translate_with_openrouter(
         self,
-        text_list: List[str],
+        text_list: list[str],
         api_key: str,
         model: str,
         target_lang: str = "uz",
         source_lang: str = "auto",
         max_retries: int = 4,
         video_title: str = ""
-    ) -> Tuple[Optional[List[str]], Optional[str]]:
+    ) -> tuple[list[str] | None, str | None]:
         """
         OpenRouter API orqali kontekstual tarjima qilish.
         - Video sarlavhasi (video_title) orqali mavzu va kontekstni AI ga uzatadi.
@@ -529,14 +531,14 @@ class UzbekTranslator:
 
     def translate_segments(
         self,
-        segments: List[Dict],
+        segments: list[dict],
         source_lang: str = "auto",
         engine: str = "google",
-        openrouter_key: Optional[str] = None,
-        model_name: Optional[str] = None,
+        openrouter_key: str | None = None,
+        model_name: str | None = None,
         target_lang: str = "uz",
         video_title: str = ""
-    ) -> Dict[str, any]:
+    ) -> dict[str, any]:
         """
         Subtitr segmentlarini tanlangan nishon tiliga (uz, ru, en) tarjima qilish.
         """
@@ -733,7 +735,7 @@ class UzbekTranslator:
             else:
                 # FOYDALANUVCHI TALABI: Hugging Face tanlanganda ASLO Google Translate ga o'tmaslik!
                 warning_msg = f"Hugging Face AI ({chosen_model}) xatosi: {hf_err}"
-                print(f"[Translator] {warning_msg}")
+                logger.warning(warning_msg)
                 for orig, idx in zip(needed_texts, needed_indices):
                     results[idx]["uzbek_text"] = orig
                     results[idx]["source"] = "huggingface"
@@ -749,7 +751,7 @@ class UzbekTranslator:
         elif use_openrouter:
             if not openrouter_key:
                 warning_msg = "OpenRouter AI ishlamadi: .env faylida OPENROUTER_API_KEY topilmadi! Google Translate ga o'tildi."
-                print(f"[Translator] {warning_msg}")
+                logger.warning(warning_msg)
             else:
                 or_res, or_err = self.translate_with_openrouter(
                     unique_texts,
@@ -785,7 +787,7 @@ class UzbekTranslator:
                     }
                 else:
                     warning_msg = f"OpenRouter AI ishlamadi ({or_err})! Google Translate ga o'tildi."
-                    print(f"[Translator] {warning_msg}")
+                    logger.warning(warning_msg)
 
         # 5. Standart rejim yoki model ishlamaganda: Google Translate (0.2 soniyada)
         google_trans = self.translate_batch_google(unique_texts, source_lang, t_lang)

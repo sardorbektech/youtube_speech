@@ -26,7 +26,7 @@ def normalize_numbers(text: str) -> str:
     def replace_num(m):
         num = int(m.group(1))
         is_ordinal = m.group(2) == '-'
-        
+
         if num == 0:
             words = [ONES[0]]
         else:
@@ -47,16 +47,16 @@ def normalize_numbers(text: str) -> str:
                 temp %= 10
             if temp > 0:
                 words.append(ONES[temp])
-                
+
         res = " ".join(words)
-        
+
         if is_ordinal:
             last_char = res[-1]
             if last_char in ['a', 'e', 'i', 'o', 'u', "'"]:
                 res += "nchi "
             else:
                 res += "inchi "
-                
+
         return res
 
     return re.sub(r'(\d{1,4})(-?)', replace_num, text)

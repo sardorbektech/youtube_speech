@@ -5,13 +5,17 @@ YouTube subtitrlarini tahlil qilish va ma'no jihatdan yaxlit gaplarga birlashtir
 - 10-20 soatlik videolarni xotira va diskda keshlaydi.
 """
 
+import json
+import os
 import re
 import subprocess
 import tempfile
-import os
-import json
-from typing import List, Dict
+
 from youtube_transcript_api import YouTubeTranscriptApi
+
+from .logger import get_logger
+
+logger = get_logger("transcriber")
 
 TRANSCRIPT_CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cache", "transcripts"))
 os.makedirs(TRANSCRIPT_CACHE_DIR, exist_ok=True)
@@ -37,8 +41,8 @@ PHONETIC_AND_IDIOM_FIXES = [
 ]
 
 TRANSITION_STARTERS = {
-    'many', 'how', 'what', 'why', 'where', 'when', 'who', 'which', 
-    'to answer', 'now', 'first', 'and this is', 'so let', "let's", 
+    'many', 'how', 'what', 'why', 'where', 'when', 'who', 'which',
+    'to answer', 'now', 'first', 'and this is', 'so let', "let's",
     'and now', 'i put together', 'this is a', 'there is in fact',
     'and i got', 'i will reveal', 'i am really', "i'm really",
     'a very slick', 'all right', 'see some', 'everything here',
@@ -59,7 +63,7 @@ def remove_internal_stutters(text: str) -> str:
     return re.sub(r'\s+', ' ', text).strip()
 
 
-def split_multi_speaker_snippets(snippets: List[Dict]) -> List[Dict]:
+def split_multi_speaker_snippets(snippets: list[dict]) -> list[dict]:
     """
     Agar bitta subtitr snippetining ichida bir nechta so'zlovchilar
     (masalan: 'Are you sure? >> Yes.' yoki '- First speaker. - Second speaker.')
@@ -82,7 +86,7 @@ def split_multi_speaker_snippets(snippets: List[Dict]) -> List[Dict]:
         if len(parts) > 1 and dur >= 1.4:
             total_chars = sum(len(p) for p in parts)
             curr_st = st
-            for idx, p in enumerate(parts):
+            for _idx, p in enumerate(parts):
                 ratio = len(p) / max(1, total_chars)
                 part_dur = round(max(0.5, dur * ratio), 2)
                 part_text = p if (p.startswith(">>") or p.startswith("-")) else f">> {p}"
@@ -126,7 +130,7 @@ def clean_and_normalize_text(text: str, preserve_speaker_turn: bool = False) -> 
     return remove_internal_stutters(text)
 
 
-def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 6.0, min_dur: float = 1.4) -> List[Dict]:
+def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min_dur: float = 1.4) -> list[dict]:
     """
     Subtitrlarni ustma-ustlikdan, takroriy gaplardan va rolling-window qaytariqlaridan
     to'liq tozalab, mazmunli to'liq fikrlarga birlashtiradi.
@@ -336,7 +340,7 @@ def clean_and_semantic_group(raw_snippets: List[Dict], max_dur: float = 6.0, min
     return [s for s in clean_sentences if s.get('text') and re.search(r'[\w\u0400-\u04FF]', s['text'])]
 
 
-def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]:
+def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]:
     """
     Video ID bo'yicha dunyoning istalgan tilidagi (ingliz, rus, turk, nemis, ispan, arab va barcha)
     subtitrlarini oladi, manba tilini aniqlaydi va diskda keshlaydi.
@@ -351,7 +355,7 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
     # 1. Til bo'yicha maxsus kesh mavjud bo'lsa:
     if os.path.exists(cache_pref):
         try:
-            with open(cache_pref, "r", encoding="utf-8") as f:
+            with open(cache_pref, encoding="utf-8") as f:
                 cached = json.load(f)
             if cached and isinstance(cached, list):
                 cleaned_cached = clean_and_semantic_group(cached)
@@ -367,7 +371,7 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
     cached_default_data = None
     if os.path.exists(cache_default):
         try:
-            with open(cache_default, "r", encoding="utf-8") as f:
+            with open(cache_default, encoding="utf-8") as f:
                 cached_default_data = json.load(f)
             if cached_default_data and isinstance(cached_default_data, list):
                 c_lang = cached_default_data[0].get("source_lang", "auto") if isinstance(cached_default_data[0], dict) else "auto"
@@ -456,7 +460,7 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
 
             if vtt_file and os.path.exists(vtt_file):
                 time_pattern = re.compile(r'(\d{2}):(\d{2}):(\d{2}\.\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}\.\d{3})')
-                with open(vtt_file, "r", encoding="utf-8", errors="ignore") as vf:
+                with open(vtt_file, encoding="utf-8", errors="ignore") as vf:
                     lines = vf.readlines()
                 i = 0
                 while i < len(lines):
@@ -483,9 +487,11 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> List[Dict]
 
     if segments:
         try:
-            with open(cache_file, "w", encoding="utf-8") as f:
+            target_cache_file = cache_pref if detected_lang == pref_lang else cache_default
+            with open(target_cache_file, "w", encoding="utf-8") as f:
                 json.dump(segments, f, ensure_ascii=False, indent=2)
-        except Exception:
-            pass
+            logger.info("Subtitrlar keshga saqlandi: %s (%d ta segment)", target_cache_file, len(segments))
+        except Exception as e:
+            logger.warning("Subtitrlarni keshga saqlashda xatolik: %s", e)
 
     return segments

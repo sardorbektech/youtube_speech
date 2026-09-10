@@ -1,9 +1,8 @@
-# -*- coding: utf-8 -*-
-import pytest
 import json
 import urllib.request
 from unittest.mock import MagicMock
-from backend.translator import parse_llm_json_response, UzbekTranslator
+
+from backend.translator import UzbekTranslator, parse_llm_json_response
 
 
 def test_parse_llm_json_clean_array():
@@ -114,8 +113,8 @@ def test_parse_llm_json_internal_quotes_no_desync():
 
 
 def test_openrouter_retry_on_429_mock(monkeypatch):
-    import urllib.error
     import io
+    import urllib.error
     from unittest.mock import MagicMock
 
     call_count = 0
@@ -143,8 +142,8 @@ def test_openrouter_retry_on_429_mock(monkeypatch):
             mock_resp.read.return_value = json.dumps(success_payload).encode("utf-8")
             return mock_resp
 
-    import urllib.request
     import json
+    import urllib.request
     monkeypatch.setattr(urllib.request, "urlopen", mock_urlopen)
 
     translator = UzbekTranslator()
@@ -266,7 +265,7 @@ def test_translate_segments_passes_video_title(monkeypatch):
 
 
 def test_normalize_lang_code_and_are_same_languages():
-    from backend.translator import normalize_lang_code, are_same_languages
+    from backend.translator import are_same_languages, normalize_lang_code
 
     assert normalize_lang_code("en-US") == "en"
     assert normalize_lang_code("en-GB") == "en"

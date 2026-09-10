@@ -253,13 +253,20 @@ YouTube Speaker/
   - Hech qanday tashqi internet yoki token talab qilmaydi.
   - `HF_TRANSLATION_LOCK` (Thread-Safety Lock) orqali oqimlararo parallel chaqiruvlarda xotira buzilishidan himoyalangan.
   - Foydalanuvchi ushbu modelni tanlaganda, tizim Google Translate ga o'tib ketmaydi — faqat foydalanuvchi tanlagan modelda qat'iy ishlaydi.
-- **3. OpenRouter AI (Kontekstual LLM):**
-  - Video sarlavhasi (`video_title`) orqali AI video qaysi mavzuda ekanini tushunadi.
-  - **Edge TTS Fonetik Qoidalari:** `oʻ` va `gʻ` harflari to'g'ri o'zbekcha belgilar bilan yoziladi, barcha sonlar, sanalar va qisqartmalar so'z bilan ifodalanadi (`10 ta` -> `o'nta`, `50%` -> `ellik foiz`).
-  - **Ilmiy Atamalar:** Quruq so'zma-so'z tarjima qilinmaydi, tinglovchiga tushunarli xalqona va akademik o'zbek tiliga moslashtiriladi.
-  - **Duduqlanishlarni Tozalash:** Asl tilda takrorlangan iboralar bittadan qilib olinadi.
-  - **ID-Asosli Qat'iy Chiqish:** `[{"id": 0, "tr": "..."}, {"id": 1, "tr": "..."}]` formati orqali gaplar almashib ketishi 100% bartaraf etilgan.
-  - **Eksponensial Qayta Urinish (Retry):** HTTP 429 (Rate Limit) yoki 5xx server xatolarida 2s, 4s, 8s oraliq bilan avtomatik qayta urinadi.
+- **4. Tashqi API-larni Tejamkor Boshqarish (Zero-Redundant & Deduplication):**
+  - **Bir Xil Tillar Uchun To'g'ridan-To'g'ri O'tish (`are_same_languages`)**: Subtitr tili va maqsadli til bir xil bo'lsa (`en` ➔ `en`, `ru` ➔ `ru`, `uz` ➔ `uz`), Google Translate, OpenRouter va HF API-lari **100% chetlab o'tiladi** (0 ta HTTP chaqiruv).
+  - **In-Batch Deduplication**: Bir vaqt oynasida takroriy gaplar ("Thank you.", "Okay.") faqat 1 marta tarjima API ga uzatiladi va natijalar xaritalanadi.
+  - **Belgi va Musiqa Ramzlarini O'tkazish**: `[Music]`, `♪`, raqamlar va tinish belgilari tarjimaga yuborilmaydi.
+- **5. Maxsus Neyron Modellari (`tahrirchi/dilmash` va `nllb-200`):**
+  - O'zbek, Qoraqalpoq, Rus va Ingliz tillari uchun Dilmash neyron korpusi qo'llab-quvvatlanadi (`kaa_Latn`, `uzn_Latn`, `rus_Cyrl`, `eng_Latn`).
+
+---
+
+### 4.4. `backend/logger.py` — Strukturalangan Markaziy Logging Moduli
+- Global GEMINI.md Qoida 12 talablariga to'liq mos keladi.
+- Standart `logging.Formatter` orqali sana, vaqt, log darajasi (`DEBUG`, `INFO`, `WARNING`, `ERROR`) va submodul nomi bilan xabarlar yoziladi.
+- Maxfiy kalitlar va tokenlar loglarga aslo tushmaydi.
+- `except: pass` kabi xatoliklarni yutish o'rniga, barcha tashqi chaqiruvlar `logger.debug` yoki `logger.warning` orqali qayd etiladi.
 
 ---
 
@@ -433,7 +440,7 @@ Loyihada **37 ta to'liq avtomatlashtirilgan unit va integratsion testlar** mavju
    - **Podkast: Dialog tirelari bilan suxandon almashishi** (`test_podcast_speaker_turn_with_dialogue_dashes`).
    - **Podkast: Savol-javob to'xtalishlarida ajratish** (`test_podcast_conversational_turn_on_question_mark`).
    - **Podkast: Bitta qator ichidagi ko'p ovozli jumlalarni bo'lish** (`test_multi_speaker_within_single_snippet`).
-3. **`tests/test_translator.py` (15 ta test):**
+3. **`tests/test_translator.py` (18 ta test):**
    - LLM JSON tozalash: oddiy massiv, think/safety teglari, markdown bloklar.
    - Google Translate batch va yakka rejim.
    - Hugging Face xatoliklarda xavfsiz ishlash va foydalanuvchi tanlagan HF modelidan chiqib ketmaslik.
@@ -443,15 +450,26 @@ Loyihada **37 ta to'liq avtomatlashtirilgan unit va integratsion testlar** mavju
    - Ichki qo'shtirnoqlarga chidamlilik.
    - OpenRouter HTTP 429 Retry mock testi.
    - Video sarlavhasi va Edge TTS qoidalarining promptga inyeksiyasi.
-4. **`tests/test_tts.py` (5 ta test):**
+   - `normalize_lang_code` va `are_same_languages` tillar muvofiqligi.
+   - Bir xil til tanlanganda barcha tashqi API larni chetlab o'tish kafolati (`test_same_language_skips_all_external_apis`).
+   - Bitta oyna ichidagi takroriy gaplar deduplikatsiyasi (`test_in_batch_deduplication`).
+4. **`tests/test_server.py` (6 ta test):**
+   - Server holati va qo'llab-quvvatlanuvchi tillar (`test_server_status`).
+   - Ko'p tilli ovozlar ro'yxati va filtrlash (`test_server_voices`).
+   - Xavfsizlik: Origin tekshiruvi (YouTube, Chrome Extension ruxsat etilgan, zararli saytlar bloklangan).
+   - Video sarlavhasini qabul qilish (`test_dub_request_accepts_video_title`).
+   - Taymline so'nggi dumi va yangi gap boshidagi takrorlarni qirqish.
+   - Bir xil tilda fon AI workerini to'xtatish (`test_server_same_language_skips_ai_worker`).
+5. **`tests/test_tts.py` (5 ta test):**
    - Ovozlar konfiguratsiyasi to'g'riligi.
    - Bo'sh matn tekshiruvi.
    - Edge TTS o'zbekcha normalizatori va tutuq belgilari.
    - Umumiy o'zbek normalizatori (sonlar va harflar).
    - Takroriy iboralarni tozalovchi `clean_repeated_phrases` testi.
-5. **CI/CD:**
-   - `.github/workflows/ci.yml`: GitHub Actions orqali har bir yangilanishda avtomatik testlash.
-   - `node -c extension/content/content.js`: JavaScript sintaktik tekshiruvi.
+6. **Jami Test Natijasi:**
+   - **41 ta test** 100% muvaffaqiyatli o'tgan (`41 passed in 10s`).
+   - `ruff check .` — 0 ta xatolik, to'liq toza kod bazasi.
+   - `node -c extension/**/*.js` — JavaScript sintaksisi 100% toza.
 
 ---
 

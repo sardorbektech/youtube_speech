@@ -6,19 +6,18 @@ FastAPI backend serveri v7.3 (Ishonchli Mahsulot):
 - So'rovlar deduplikatsiyasi va fon vazifalarining xavfsiz boshqaruvi.
 - Faqat http://127.0.0.1:8000 da ishlaydi.
 """
+import asyncio
+import json
+import os
 import re
 import sys
-import os
-import json
-import asyncio
-import hashlib
 import time
 from contextlib import asynccontextmanager
-from typing import Optional, List, Dict, Set
+
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 # Windows asyncio Proactor [WinError 10054] patch and UTF-8 console output
@@ -52,19 +51,22 @@ if sys.platform == "win32":
     except Exception:
         pass
 
+from .logger import get_logger
 from .transcriber import get_video_subtitles
-from .translator import translator, are_same_languages
-from .tts_engine import tts_engine, AUDIO_CACHE_DIR, VOICES, create_silent_mp3
+from .translator import are_same_languages, translator
+from .tts_engine import AUDIO_CACHE_DIR, VOICES, create_silent_mp3, tts_engine
+
+logger = get_logger("server")
 
 ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
 load_dotenv(ENV_PATH, override=True)
 
 os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
 
-ACTIVE_JOBS: Set[str] = set()
-AUDIO_TEXT_MAP: Dict[str, Dict] = {}
-CURRENT_ACTIVE_VIDEO_ID: Optional[str] = None
-ACTIVE_AI_TASKS: Dict[str, asyncio.Task] = {}
+ACTIVE_JOBS: set[str] = set()
+AUDIO_TEXT_MAP: dict[str, dict] = {}
+CURRENT_ACTIVE_VIDEO_ID: str | None = None
+ACTIVE_AI_TASKS: dict[str, asyncio.Task] = {}
 
 
 def record_audio_text(filename: str, text: str, voice: str, duration: float):
@@ -111,23 +113,23 @@ def cleanup_cache_lru(max_size_gb: float = 1.5, max_age_days: int = 14):
 
                 total_size += st.st_size
                 files.append((st.st_atime, st.st_size, fpath))
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Fayl statistikasini olishda xatolik (%s): %s", fpath, e)
 
         # Agar hajm belgilangan limitdan (1.5 GB) oshib ketsa, eng eski fayllarni tozalash
         if total_size > max_bytes:
             files.sort(key=lambda x: x[0])
             target_size = max_bytes * 0.7
-            for atime, fsize, fpath in files:
+            for _atime, fsize, fpath in files:
                 try:
                     os.remove(fpath)
                     total_size -= fsize
                     if total_size <= target_size:
                         break
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("Kesh faylini o'chirishda xatolik (%s): %s", fpath, e)
     except Exception as e:
-        print(f"[LRU Cache Cleaner] Ogohlantirish: {e}")
+        logger.warning("[LRU Cache Cleaner] Ogohlantirish: %s", e)
 
 
 @asynccontextmanager
@@ -135,14 +137,14 @@ async def lifespan(app: FastAPI):
     loop = asyncio.get_running_loop()
     orig_handler = loop.get_exception_handler()
 
-    def custom_handler(l, context):
+    def custom_handler(loop_instance, context):
         exc = context.get("exception")
         if isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
             return
         if orig_handler:
-            orig_handler(l, context)
+            orig_handler(loop_instance, context)
         else:
-            l.default_exception_handler(context)
+            loop_instance.default_exception_handler(context)
 
     loop.set_exception_handler(custom_handler)
     asyncio.create_task(asyncio.to_thread(cleanup_cache_lru))
@@ -263,15 +265,15 @@ app.add_middleware(SecurityOriginMiddleware)
 
 class DubRequest(BaseModel):
     video_id: str
-    voice: Optional[str] = "uz-UZ-SardorNeural"
-    target_lang: Optional[str] = "uz"
-    source_lang: Optional[str] = "auto"
-    current_time: Optional[float] = 0.0
-    window_seconds: Optional[float] = 360.0
-    engine: Optional[str] = "google"
-    openrouter_model: Optional[str] = "openrouter/free"
-    openrouter_key: Optional[str] = None
-    video_title: Optional[str] = ""
+    voice: str | None = "uz-UZ-SardorNeural"
+    target_lang: str | None = "uz"
+    source_lang: str | None = "auto"
+    current_time: float | None = 0.0
+    window_seconds: float | None = 360.0
+    engine: str | None = "google"
+    openrouter_model: str | None = "openrouter/free"
+    openrouter_key: str | None = None
+    video_title: str | None = ""
 
 
 @app.get("/api/status")
@@ -302,7 +304,7 @@ def get_status():
 
 
 @app.get("/api/voices")
-def get_voices(lang: Optional[str] = None):
+def get_voices(lang: str | None = None):
     if lang:
         return [v for v in VOICES if v.get("lang") == lang.lower()]
     return VOICES
@@ -355,11 +357,11 @@ async def get_audio(filename: str):
         return Response(status_code=204)
 
 
-AI_UPGRADES: Dict[str, Dict[str, any]] = {}
+AI_UPGRADES: dict[str, dict[str, any]] = {}
 
 TTS_QUEUE: asyncio.Queue = asyncio.Queue()
 TTS_WORKER_TASK = None
-ENQUEUED_AUDIO_KEYS: Set[str] = set()
+ENQUEUED_AUDIO_KEYS: set[str] = set()
 
 
 async def tts_queue_worker():
@@ -397,7 +399,7 @@ async def tts_queue_worker():
             await asyncio.sleep(0.1)
 
 
-def enqueue_segments_for_tts(video_id: str, segments: List[Dict], voice: str):
+def enqueue_segments_for_tts(video_id: str, segments: list[dict], voice: str):
     """Segmentlarni fonda sintezlash navbatiga qo'shish."""
     global TTS_WORKER_TASK
     if TTS_WORKER_TASK is None or TTS_WORKER_TASK.done():
@@ -423,18 +425,18 @@ def enqueue_segments_for_tts(video_id: str, segments: List[Dict], voice: str):
                 })
 
 
-async def background_synthesize_remaining(video_id: str, timeline_segments: List[Dict], voice: str, start_index: int = 0):
+async def background_synthesize_remaining(video_id: str, timeline_segments: list[dict], voice: str, start_index: int = 0):
     """Qolgan barcha gaplarning audiosini navbat orqali to'liq sintezlash."""
     segs = timeline_segments[start_index:] if start_index > 0 else timeline_segments
     enqueue_segments_for_tts(video_id, segs, voice)
 
 
-ACTIVE_AI_WORKERS: Set[str] = set()
+ACTIVE_AI_WORKERS: set[str] = set()
 
 
 async def background_continuous_ai_worker(
     video_id: str,
-    all_segments: List[Dict],
+    all_segments: list[dict],
     start_time: float,
     voice: str,
     target_engine: str,
@@ -605,7 +607,7 @@ async def background_continuous_ai_worker(
 
 
 @app.get("/api/dub/upgrades")
-def get_dub_upgrades(video_id: str, voice: Optional[str] = "uz-UZ-SardorNeural", target_lang: Optional[str] = "uz"):
+def get_dub_upgrades(video_id: str, voice: str | None = "uz-UZ-SardorNeural", target_lang: str | None = "uz"):
     """Kengaytma uchun tayyor bo'lgan AI tarjimalarni qaytarish."""
     t_lang = (target_lang or "uz").strip().lower()
     upgrade_key = f"{video_id.strip()}_{voice.strip()}_{t_lang}"
@@ -660,8 +662,8 @@ async def process_video_dub(req: DubRequest):
 
     # Boshqa videoga o'tilganda avvalgi videoning barcha AI jarayonlarini darhol to'xtatish
     if CURRENT_ACTIVE_VIDEO_ID and CURRENT_ACTIVE_VIDEO_ID != video_id:
-        print(f"[Server] Yangi video ochildi ({video_id}). Avvalgi video ({CURRENT_ACTIVE_VIDEO_ID}) AI vazifalari to'xtatilmoqda...")
-        for old_vid, old_task in list(ACTIVE_AI_TASKS.items()):
+        logger.info("[Server] Yangi video ochildi (%s). Avvalgi video (%s) AI vazifalari to'xtatilmoqda...", video_id, CURRENT_ACTIVE_VIDEO_ID)
+        for _old_vid, old_task in list(ACTIVE_AI_TASKS.items()):
             if not old_task.done():
                 old_task.cancel()
         ACTIVE_AI_TASKS.clear()

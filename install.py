@@ -4,9 +4,9 @@ Ushbu skript butun tizimni (Python venv, kutubxonalar, FFmpeg tekshiruvi, .env, 
 """
 
 import os
-import sys
 import shutil
 import subprocess
+import sys
 
 PROJECT_DIR = os.path.abspath(os.path.dirname(__file__))
 VENV_DIR = os.path.join(PROJECT_DIR, ".venv")

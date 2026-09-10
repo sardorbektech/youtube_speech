@@ -7,17 +7,20 @@ O'zbek tili uchun yuqori sifatli Edge Neural TTS moduli v7.1:
 """
 
 import asyncio
-import os
-import re
 import hashlib
 import json
+import os
+import re
 import shutil
 import subprocess
 import time
-from typing import Optional, Dict
+
 import edge_tts
 
+from .logger import get_logger
 from .uzbek_normalizer import normalize_uzbek_for_edge_tts
+
+logger = get_logger("tts")
 
 AUDIO_CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cache", "audio"))
 os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
@@ -40,7 +43,7 @@ VOICES = [
 
 SUPPORTED_VOICES = {v["id"] for v in VOICES}
 
-IN_FLIGHT_TASKS: Dict[str, asyncio.Future] = {}
+IN_FLIGHT_TASKS: dict[str, asyncio.Future] = {}
 
 
 def get_audio_duration(file_path: str) -> float:
@@ -121,19 +124,19 @@ class UzbekTTSEngine:
             self._sem = asyncio.Semaphore(2)
         return self._sem
 
-    def get_audio_filename(self, text: str, voice: str, target_duration: Optional[float] = None) -> str:
+    def get_audio_filename(self, text: str, voice: str, target_duration: float | None = None) -> str:
         clean_text = text.strip()
         active_voice = voice if voice in SUPPORTED_VOICES else self.default_voice
         dur_tag = f"_w{round(target_duration * 2) / 2:.1f}" if (target_duration and target_duration > 0.5) else ""
-        content_hash = hashlib.md5(f"{clean_text}_{active_voice}{dur_tag}".encode("utf-8")).hexdigest()
+        content_hash = hashlib.md5(f"{clean_text}_{active_voice}{dur_tag}".encode()).hexdigest()
         return f"{content_hash}.mp3"
 
     async def generate_speech_async(
         self,
         text: str,
         voice: str = "uz-UZ-SardorNeural",
-        target_duration: Optional[float] = None
-    ) -> Optional[Dict[str, any]]:
+        target_duration: float | None = None
+    ) -> dict[str, any] | None:
         clean_text = text.strip()
         if not clean_text:
             return None
@@ -252,14 +255,14 @@ class UzbekTTSEngine:
                     return result
                 except Exception as e:
                     err_name = type(e).__name__ if not str(e) else str(e)
-                    print(f"[TTS Engine] Urinish {attempt + 1} ({active_voice}): {err_name}")
+                    logger.warning("[TTS Engine] Urinish %d (%s): %s", attempt + 1, active_voice, err_name)
                     if attempt == 0 and active_voice != self.default_voice:
                         active_voice = self.default_voice
                     try:
                         if os.path.exists(temp_path):
                             os.remove(temp_path)
-                    except Exception:
-                        pass
+                    except Exception as clean_err:
+                        logger.debug("Vaqtinchalik faylni o'chirishda xatolik: %s", clean_err)
                     if attempt == 0:
                         await asyncio.sleep(0.4)
 

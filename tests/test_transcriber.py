@@ -1,4 +1,3 @@
-import pytest
 from backend.transcriber import clean_and_normalize_text, clean_and_semantic_group
 
 
