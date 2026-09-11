@@ -437,5 +437,26 @@ def test_openai_translate_segments_with_key(monkeypatch):
     assert res["segments"][0]["source"] == "openai"
 
 
+def test_openai_default_model_is_luna(monkeypatch):
+    translator = UzbekTranslator()
+    translator.cache = {}
+    passed_model = []
 
+    def mock_oa(texts, api_key, model="gpt-5.6-luna", target_lang="uz", source_lang="auto", video_title="", max_retries=2):
+        passed_model.append(model)
+        return [f"OA_{t}" for t in texts], None
 
+    monkeypatch.setattr(translator, "translate_with_openai", mock_oa)
+
+    test_segs = [{"start": 0.0, "end": 2.0, "duration": 2.0, "text": "Hello luna"}]
+    res = translator.translate_segments(
+        test_segs,
+        engine="openai",
+        openai_key="sk-test",
+        model_name="openai",
+        source_lang="en",
+        target_lang="uz"
+    )
+    assert res["engine"] == "openai"
+    assert passed_model == ["gpt-5.6-luna"]
+    assert res["model"] == "gpt-5.6-luna"

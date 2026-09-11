@@ -31,7 +31,7 @@ YouTube platformasidagi istalgan videoni (ma'ruzalar, intervyular, podkastlar, h
   - Gap ichidagi duduqlanishlar (masalan, 'biz biz bugun') va so'z takrorlarini avtomatik tozalash (`clean_repeated_phrases`).
   - **Tail-to-head overlap trimming:** Yangi gapning boshlanishi avvalgi gapning oxirgi so'zlarini takrorlasa, kesh va taymline darajasida avtomatik kesib tashlanadi.
 - **Gibrid va Ko'p Pog'onali Tarjima Tizimi:**
-  - **OpenAI LLM AI (`gpt-4o-mini`, `gpt-4o`):** Rasmiy OpenAI API kaliti (`OPENAI_API_KEY`) orqali to'g'ridan-to'g'ri integratsiya.
+  - **OpenAI LLM AI (`gpt-5.6-luna`, `gpt-4o`, `gpt-4o-mini`):** Rasmiy OpenAI API kaliti (`OPENAI_API_KEY`) orqali to'g'ridan-to'g'ri integratsiya. Standart GPT modeli sifatida `gpt-5.6-luna` tanlangan. Tarjima modeli o'zgartirilishi bilan pleyerning veb dizayni, suzuvchi nishoni va dublyaj oynasi bir zumda sinxronlashadi.
   - **Google Translate (Semantik GTX + translate.google.com/m fallback):** 0.2 soniyada ultra-tezkor, xarajatlarsiz va 100% barqaror.
   - **Lokal Hugging Face AI (`OvozifyLabs/nllb-200-uz-en-v1`):** Mahalliy kompyuterda oflayn, token va internet talab qilmasdan ishlaydigan neyron model.
   - **OpenRouter AI (LLM):** `openrouter/free`, `gemini-2.0-flash:free`, `llama-3.3-70b-instruct`, `deepseek-chat` va barcha maxsus modellar.
@@ -250,7 +250,7 @@ YouTube Speaker/
 - **1. OpenAI LLM Integratsiyasi (`translate_with_openai`):**
   - `https://api.openai.com/v1/chat/completions` endpointi orqali to'g'ridan-to'g'ri bog'lanish.
   - `OPENAI_API_KEY` (Bearer token) orqali autentifikatsiya.
-  - Modellari: `gpt-4o-mini` (standart tavsiya etilgan), `gpt-4o`, `o1` va barcha chat completion modellari.
+  - Modellari: `gpt-5.6-luna` (standart GPT modeli), `gpt-4o`, `gpt-4o-mini`, `o1` va barcha chat completion modellari.
   - JSON ID-based prompt (`[{"id": 0, "tr": "..."}]`) orqali har bir gap aniq tartibda o'z o'rniga tushadi va desinxronizatsiya bo'lmaydi.
   - Edge TTS fonetik moslashuvi: oʻ, gʻ harflari, son va sanalarni so'z bilan yozish, video nomi kontekstini hisobga olish.
 - **2. OpenRouter AI Integratsiyasi (`translate_with_openrouter`):**

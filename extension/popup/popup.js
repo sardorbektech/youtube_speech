@@ -156,8 +156,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const knownModels = [
     "google",
-    "openai:gpt-4o-mini",
+    "openai:gpt-5.6-luna",
     "openai:gpt-4o",
+    "openai:gpt-4o-mini",
     "hf:OvozifyLabs/nllb-200-uz-en-v1",
     "openrouter/free"
   ];
@@ -205,6 +206,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   function getEffectiveModel() {
     if (modelSelect.value.startsWith("openai:")) {
       return modelSelect.value.substring(7);
+    }
+    if (modelSelect.value === "openai") {
+      return "gpt-5.6-luna";
     }
     if (modelSelect.value.startsWith("hf:")) {
       return modelSelect.value.substring(3);
@@ -547,6 +551,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   subtitlesToggle.addEventListener("change", () => {
+    sendSettingsToTab();
+  });
+
+  customModelInput.addEventListener("input", () => {
+    updateSourceDisplay();
     sendSettingsToTab();
   });
 

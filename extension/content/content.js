@@ -66,6 +66,8 @@ chrome.storage.local.get({
   showSubtitles = settings.showSubtitles || false;
   currentEngine = settings.translationEngine || "google";
   userOpenRouterModel = settings.openrouterModel || "openrouter/free";
+  lastTranslationEngine = currentEngine;
+  lastTranslationModel = userOpenRouterModel;
   init();
 });
 
@@ -523,6 +525,60 @@ function ensureFloatingBoxAttached() {
   }
 }
 
+function getBadgeInfo(source = currentEngine, model = userOpenRouterModel) {
+  if (source === "original") {
+    return {
+      className: "original",
+      text: "🌐 Asl Til (Tarjimasiz)"
+    };
+  }
+  if (source === "openai" || (model && (model.toLowerCase().startsWith("gpt-") || model.toLowerCase().startsWith("openai:")))) {
+    const cleanMod = model ? model.replace(/^openai:/, '') : "gpt-5.6-luna";
+    return {
+      className: "openai",
+      text: `🟢 OpenAI (${cleanMod})`
+    };
+  }
+  if (source === "huggingface" || source === "hf" || (model && model.toLowerCase().includes("nllb"))) {
+    const shortName = model && model.includes('/') ? model.split('/')[1] : (model || "NLLB");
+    return {
+      className: "ai",
+      text: `🤗 HF (${shortName})`
+    };
+  }
+  if (source === "openrouter" || (model && model.includes('/'))) {
+    const shortName = model && model.includes('/') ? model.split('/')[1] : (model || "AI");
+    return {
+      className: "ai",
+      text: `🤖 AI (${shortName})`
+    };
+  }
+  return {
+    className: "google",
+    text: "🌐 Google Translate"
+  };
+}
+
+function updateFloatingBadge(source = currentEngine, model = userOpenRouterModel) {
+  ensureFloatingBoxAttached();
+  if (!floatingBox) return;
+
+  const badge = floatingBox.querySelector("#yt-uz-source-badge");
+  const badgeText = floatingBox.querySelector("#yt-uz-source-text");
+  const flagSpan = floatingBox.querySelector("#yt-floating-flag");
+
+  if (flagSpan) {
+    const pills = { uz: "🇺🇿 UZ", kaa: "🇺🇿 KAA", ru: "🇷🇺 RU", en: "🇬🇧 EN" };
+    flagSpan.textContent = pills[currentTargetLang] || "🇺🇿 UZ";
+  }
+
+  if (badge && badgeText) {
+    const info = getBadgeInfo(source, model);
+    badge.className = `yt-uz-source-badge ${info.className}`;
+    badgeText.textContent = info.text;
+  }
+}
+
 function createFloatingBox() {
   let existing = document.querySelector(".yt-uzbek-floating-box");
   const moviePlayer = document.getElementById("movie_player") || document.querySelector(".html5-video-player");
@@ -537,12 +593,16 @@ function createFloatingBox() {
 
   floatingBox = document.createElement("div");
   floatingBox.className = "yt-uzbek-floating-box";
+  const info = getBadgeInfo(currentEngine, userOpenRouterModel);
+  const pills = { uz: "🇺🇿 UZ", kaa: "🇺🇿 KAA", ru: "🇷🇺 RU", en: "🇬🇧 EN" };
+  const flagText = pills[currentTargetLang] || "🇺🇿 UZ";
+
   floatingBox.innerHTML = `
     <div class="yt-uz-header-row">
-      <span class="yt-lang-pill" id="yt-floating-flag">🇺🇿 UZ</span>
-      <span id="yt-uz-source-badge" class="yt-uz-source-badge google">
+      <span class="yt-lang-pill" id="yt-floating-flag">${flagText}</span>
+      <span id="yt-uz-source-badge" class="yt-uz-source-badge ${info.className}">
         <span class="badge-pulse-dot"></span>
-        <span id="yt-uz-source-text">🌐 Google Translate</span>
+        <span id="yt-uz-source-text">${info.text}</span>
       </span>
     </div>
     <div class="uz-text" id="yt-uz-text"></div>
@@ -571,7 +631,7 @@ function showTemporaryNotice(text, timeout = 2500) {
   }, timeout);
 }
 
-function updateSubtitleDisplay(text, source = "google", model = "") {
+function updateSubtitleDisplay(text, source = currentEngine, model = userOpenRouterModel) {
   if (!showSubtitles) {
     if (floatingBox) floatingBox.classList.remove("visible");
     return;
@@ -580,38 +640,9 @@ function updateSubtitleDisplay(text, source = "google", model = "") {
   if (!floatingBox) return;
 
   const textBox = floatingBox.querySelector(".uz-text");
-  const badge = floatingBox.querySelector("#yt-uz-source-badge");
-  const badgeText = floatingBox.querySelector("#yt-uz-source-text");
-  const flagSpan = floatingBox.querySelector("#yt-floating-flag");
-
-  if (flagSpan) {
-    const pills = { uz: "🇺🇿 UZ", ru: "🇷🇺 RU", en: "🇬🇧 EN" };
-    flagSpan.textContent = pills[currentTargetLang] || "🇺🇿 UZ";
-  }
-
   if (textBox) textBox.textContent = text;
 
-  if (badge && badgeText) {
-    if (source === "huggingface" || source === "hf") {
-      badge.className = "yt-uz-source-badge ai";
-      const shortName = model.includes('/') ? model.split('/')[1] : model;
-      badgeText.textContent = `🤗 HF (${shortName || "NLLB"})`;
-    } else if (source === "openai") {
-      badge.className = "yt-uz-source-badge openai";
-      badgeText.textContent = `🟢 OpenAI (${model || "GPT"})`;
-    } else if (source === "openrouter") {
-      badge.className = "yt-uz-source-badge ai";
-      const shortName = model.includes('/') ? model.split('/')[1] : model;
-      badgeText.textContent = `🤖 AI (${shortName || userOpenRouterModel})`;
-    } else if (isAiUpgradePending) {
-      badge.className = "yt-uz-source-badge pending";
-      badgeText.textContent = "⚡ Google (AI kutilmoqda...)";
-    } else {
-      badge.className = "yt-uz-source-badge google";
-      badgeText.textContent = "🌐 Google Translate";
-    }
-  }
-
+  updateFloatingBadge(source, model);
   floatingBox.classList.add("visible");
 }
 
@@ -818,13 +849,20 @@ function applyAiUpgrade(upData) {
 
   lastTranslationEngine = upData.engine;
   lastTranslationModel = upData.model;
-  lastAiCount = timeline.filter(s => s.source === "openrouter" || s.source === "huggingface").length;
+  lastAiCount = timeline.filter(s => s.source === "openrouter" || s.source === "huggingface" || s.source === "openai").length;
   lastGoogleCount = timeline.filter(s => s.source === "google").length;
   const shortTarget = upData.model.includes('/') ? upData.model.split('/')[1] : upData.model;
   statusMessage = `Faol (${timeline.length} ta gap • 🤖 AI: ${lastAiCount} ta)`;
 
+  updateFloatingBadge(lastTranslationEngine, lastTranslationModel);
+
   if (upgradedCount > 0 && lastAiCount >= 3) {
-    const badgeName = upData.engine === "huggingface" ? `🤗 HF: ${shortTarget}` : `🤖 AI: ${shortTarget}`;
+    let badgeName = `🤖 AI: ${shortTarget}`;
+    if (upData.engine === "huggingface") {
+      badgeName = `🤗 HF: ${shortTarget}`;
+    } else if (upData.engine === "openai") {
+      badgeName = `🟢 OpenAI: ${shortTarget}`;
+    }
     showTemporaryNotice(`✨ Dublyaj yuqori sifatli AI ga o'tdi! [${badgeName}]`, 3500);
     logDiagnostic("INFO", `Timeline AI ga muvaffaqiyatli almashtirildi: ${upgradedCount} ta gap`);
   }
@@ -890,6 +928,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
         window_seconds: isAppend ? 90 : 45,
         engine: currentEngine,
         openrouter_model: userOpenRouterModel || undefined,
+        openai_model: (currentEngine === "openai" ? (userOpenRouterModel ? userOpenRouterModel.replace(/^openai:/, '') : "gpt-5.6-luna") : "gpt-5.6-luna"),
         target_lang: currentTargetLang || "uz",
         video_title: getVideoTitle()
       })
@@ -916,6 +955,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       lastAiCount = data.ai_count || 0;
       lastGoogleCount = data.google_count || 0;
       lastWarnings = data.warnings || [];
+      updateFloatingBadge(lastTranslationEngine, lastTranslationModel);
 
       if (isAppend) {
         if (videoId !== currentVideoId) return;
@@ -1535,6 +1575,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     currentEngine = request.translationEngine || "google";
     userOpenRouterModel = request.openrouterModel || "openrouter/free";
 
+    // Tarjima modeli yoki tizimi o'zgarganda darhol veb dizayn va holatni yangilash
+    lastTranslationEngine = currentEngine;
+    lastTranslationModel = userOpenRouterModel;
+    updateFloatingBadge(currentEngine, userOpenRouterModel);
+
     if (currentAudio) {
       currentAudio.volume = dubVolume / 100.0;
     }
@@ -1548,8 +1593,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
     updateButtonState();
 
+    if (engineChanged || modelChanged || langChanged) {
+      const badgeInfo = getBadgeInfo(currentEngine, userOpenRouterModel);
+      showTemporaryNotice(`⚡ Model: ${badgeInfo.text}`, 2800);
+      setPlayerStatus("preparing", `Model: ${badgeInfo.text}`, 2800);
+    }
+
     if (isDubEnabled) {
       if (!wasEnabled || langChanged || voiceChanged || engineChanged || modelChanged) {
+        if (activeFetchController) {
+          try { activeFetchController.abort(); } catch (e) {}
+        }
         resetAudioState();
         timeline = [];
         const curTime = videoElement ? videoElement.currentTime : 0;

@@ -533,7 +533,7 @@ class UzbekTranslator:
         self,
         text_list: list[str],
         api_key: str,
-        model: str = "gpt-4o-mini",
+        model: str = "gpt-5.6-luna",
         target_lang: str = "uz",
         source_lang: str = "auto",
         max_retries: int = 4,
@@ -604,7 +604,7 @@ class UzbekTranslator:
         indexed_items = [{"id": i, "text": t} for i, t in enumerate(text_list)]
         user_content = json.dumps(indexed_items, ensure_ascii=False)
         payload = {
-            "model": model or "gpt-4o-mini",
+            "model": model or "gpt-5.6-luna",
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": f"{user_inst}{user_content}"}
@@ -738,7 +738,7 @@ class UzbekTranslator:
             elif chosen_model.startswith("openai/"):
                 chosen_model = chosen_model[7:]
             if not chosen_model or chosen_model in ["openai", "oa"]:
-                chosen_model = "gpt-4o-mini"
+                chosen_model = "gpt-5.6-luna"
         # Smart-detection: Hugging Face modelini OpenRouter ga adashib yuborilishidan himoya
         elif (
             "ovozify" in chosen_model.lower()

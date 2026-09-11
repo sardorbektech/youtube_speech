@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from starlette.testclient import TestClient
 
 from backend.server import app
@@ -15,6 +17,7 @@ def test_server_status():
     assert any(lang["code"] == "uz" for lang in data["target_languages"])
     assert any(lang["code"] == "ru" for lang in data["target_languages"])
     assert any(lang["code"] == "en" for lang in data["target_languages"])
+    assert any(m["id"] == "openai:gpt-5.6-luna" for m in data["default_models"])
 
 
 def test_server_voices():
@@ -140,5 +143,35 @@ def test_server_dub_openai_support():
             assert data["timeline"][0]["source"] == "openai"
 
 
-
-
+def test_openai_default_model_luna():
+    mock_subs = [
+        {"start": 0.0, "end": 2.0, "duration": 2.0, "text": "Hello world.", "source_lang": "en"}
+    ]
+    mock_trans = {
+        "segments": [
+            {
+                "start": 0.0, "end": 2.0, "duration": 2.0, "pause_after": 0.0,
+                "max_window": 2.0, "original_text": "Hello world.",
+                "uzbek_text": "Salom dunyo.", "source": "openai", "model": "gpt-5.6-luna"
+            }
+        ],
+        "engine": "openai",
+        "model": "gpt-5.6-luna",
+        "warning": None
+    }
+    with patch("backend.server.get_video_subtitles", return_value=mock_subs):
+        with patch("backend.server.translator.translate_segments", return_value=mock_trans):
+            res = client.post("/api/dub", json={
+                "video_id": "test_openai_vid_luna",
+                "target_lang": "uz",
+                "engine": "openai"
+            })
+            assert res.status_code == 200
+            data = res.json()
+            assert data["success"] is True
+            assert data["translation_engine"] == "openai"
+            assert data["translation_model"] == "gpt-5.6-luna"
+            assert data["ai_count"] == 1
+            assert data["oa_count"] == 1
+            assert data["google_count"] == 0
+            assert data["timeline"][0]["source"] == "openai"

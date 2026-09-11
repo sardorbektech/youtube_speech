@@ -273,7 +273,7 @@ class DubRequest(BaseModel):
     engine: str | None = "google"
     openrouter_model: str | None = "openrouter/free"
     openrouter_key: str | None = None
-    openai_model: str | None = "gpt-4o-mini"
+    openai_model: str | None = "gpt-5.6-luna"
     openai_key: str | None = None
     video_title: str | None = ""
 
@@ -300,8 +300,9 @@ def get_status():
         "voices": VOICES,
         "default_models": [
             {"id": "google", "name": "Google Translate (Semantik) Standart & Tezkor", "is_default": True},
-            {"id": "openai:gpt-4o-mini", "name": "🟢 OpenAI (GPT-4o mini) ⚡ Tavsiya etiladi", "is_default": False},
+            {"id": "openai:gpt-5.6-luna", "name": "🟢 OpenAI (GPT-5.6 Luna) ⚡ Standart", "is_default": False},
             {"id": "openai:gpt-4o", "name": "🟢 OpenAI (GPT-4o) 🧠 Yuqori aniqlik", "is_default": False},
+            {"id": "openai:gpt-4o-mini", "name": "🟢 OpenAI (GPT-4o mini)", "is_default": False},
             {"id": "hf:OvozifyLabs/nllb-200-uz-en-v1", "name": "🤗 HF (nllb-200-uz-en-v1)", "is_default": False},
             {"id": "openrouter/free", "name": "OpenRouter Free Model (AI)", "is_default": False},
             {"id": "custom", "name": "Boshqa model nomini kiritish...", "is_default": False}
@@ -656,7 +657,7 @@ async def process_video_dub(req: DubRequest):
         elif model_name.startswith("openai/"):
             model_name = model_name[7:]
         if not model_name or model_name in ["openai", "oa", "openrouter/free", "google"]:
-            model_name = req.openai_model or "gpt-4o-mini"
+            model_name = req.openai_model or "gpt-5.6-luna"
     # Smart-detection: Hugging Face modelini OpenRouter ga aslo yubormaslik
     elif (
         "ovozify" in model_name.lower()
