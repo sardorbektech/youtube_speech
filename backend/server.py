@@ -52,7 +52,7 @@ if sys.platform == "win32":
         pass
 
 from .logger import get_logger
-from .transcriber import get_video_subtitles
+from .transcriber import TRANSCRIPT_CACHE_DIR, clean_and_semantic_group, get_video_subtitles
 from .translator import are_same_languages, translator
 from .tts_engine import AUDIO_CACHE_DIR, VOICES, create_silent_mp3, tts_engine
 
@@ -276,6 +276,7 @@ class DubRequest(BaseModel):
     openai_model: str | None = "gpt-5.6-luna"
     openai_key: str | None = None
     video_title: str | None = ""
+    client_subtitles: list[dict] | None = None
 
 
 @app.get("/api/status")
@@ -704,8 +705,23 @@ async def process_video_dub(req: DubRequest):
     # Tezkor (0.3s) boshlash uchun dastlabki oyna 45-60 sekund (8-15 ta gap) bo'ladi
     w_secs = max(35.0, min(90.0, float(req.window_seconds or 45.0)))
 
-    # 1. Subtitrlarni olish (Universal til qo'llab-quvvatlovi)
-    all_subtitles = await asyncio.to_thread(get_video_subtitles, video_id, target_lang)
+    # 1. Subtitrlarni olish (agar extension yuborgan bo'lsa yoki server keshi/API orqali)
+    if req.client_subtitles and isinstance(req.client_subtitles, list) and len(req.client_subtitles) > 0:
+        logger.info("Brauzer kengaytmasidan %d ta subtitr qabul qilindi", len(req.client_subtitles))
+        all_subtitles = clean_and_semantic_group(req.client_subtitles)
+        if all_subtitles:
+            c_lang = req.client_subtitles[0].get("source_lang", "auto")
+            for s in all_subtitles:
+                s["source_lang"] = c_lang
+            try:
+                cache_file = os.path.join(TRANSCRIPT_CACHE_DIR, f"{video_id}.json")
+                with open(cache_file, "w", encoding="utf-8") as f:
+                    json.dump(all_subtitles, f, ensure_ascii=False, indent=2)
+            except Exception:
+                pass
+    else:
+        all_subtitles = await asyncio.to_thread(get_video_subtitles, video_id, target_lang)
+
     if not all_subtitles:
         return {
             "success": False,

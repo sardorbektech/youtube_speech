@@ -885,7 +885,65 @@ function resetAudioState() {
   isLoadingWindow = false;
 }
 
-async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
+async function extractYouTubePlayerCaptions() {
+  try {
+    const moviePlayer = document.getElementById("movie_player") || document.querySelector(".html5-video-player");
+    let captionTracks = [];
+    if (moviePlayer && typeof moviePlayer.getPlayerResponse === "function") {
+      try {
+        const resp = moviePlayer.getPlayerResponse();
+        captionTracks = resp?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+      } catch (e) {}
+    }
+
+    if (!captionTracks.length) {
+      const scripts = document.querySelectorAll("script");
+      for (const s of scripts) {
+        if (s.textContent && s.textContent.includes("captionTracks")) {
+          const match = s.textContent.match(/"captionTracks":\s*(\[[^\]]+\])/);
+          if (match) {
+            try {
+              captionTracks = JSON.parse(match[1]);
+              if (captionTracks.length) break;
+            } catch (e) {}
+          }
+        }
+      }
+    }
+
+    if (!captionTracks || !captionTracks.length) return null;
+
+    let bestTrack = captionTracks.find(t => t.languageCode === "en" || (t.languageCode && t.languageCode.startsWith("en"))) || captionTracks[0];
+    if (!bestTrack || !bestTrack.baseUrl) return null;
+
+    const jsonUrl = bestTrack.baseUrl.includes("&fmt=") ? bestTrack.baseUrl : `${bestTrack.baseUrl}&fmt=json3`;
+    const res = await fetch(jsonUrl);
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (!json || !json.events || !Array.isArray(json.events)) return null;
+
+    const rawSnippets = [];
+    for (const ev of json.events) {
+      if (!ev.segs || !Array.isArray(ev.segs) || !ev.segs.length) continue;
+      const text = ev.segs.map(s => s.utf8 || "").join("").trim();
+      if (!text || text === "\n") continue;
+      const start = (ev.tStartMs || 0) / 1000.0;
+      const duration = (ev.dDurationMs || 2000) / 1000.0;
+      rawSnippets.push({
+        start: start,
+        duration: duration,
+        end: start + duration,
+        text: text,
+        source_lang: bestTrack.languageCode || "auto"
+      });
+    }
+    return rawSnippets.length ? rawSnippets : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, customSubtitles = null) {
   if (!videoId) return;
 
   currentVideoId = videoId;
@@ -930,7 +988,8 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
         openrouter_model: userOpenRouterModel || undefined,
         openai_model: (currentEngine === "openai" ? (userOpenRouterModel ? userOpenRouterModel.replace(/^openai:/, '') : "gpt-5.6-luna") : "gpt-5.6-luna"),
         target_lang: currentTargetLang || "uz",
-        video_title: getVideoTitle()
+        video_title: getVideoTitle(),
+        client_subtitles: customSubtitles || undefined
       })
     });
 
@@ -1018,6 +1077,13 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
       statusMessage = `Faol (${timeline.length} ta gap • ${engLabel})`;
     } else {
       if (!isAppend && videoId === currentVideoId) {
+        if (!customSubtitles) {
+          const playerCaptions = await extractYouTubePlayerCaptions();
+          if (playerCaptions && playerCaptions.length > 0) {
+            logDiagnostic("INFO", `YouTube pleyeridan ${playerCaptions.length} ta subtitr olindi, qayta yuborilmoqda...`);
+            return await loadDubbingWindow(videoId, startTime, false, playerCaptions);
+          }
+        }
         statusMessage = (data && data.error) ? data.error : "Dublyaj yaratib bo'lmadi";
         showTemporaryNotice(`⚠️ ${statusMessage}`, 4000);
         setPlayerStatus("off", "");

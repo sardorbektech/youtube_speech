@@ -8,9 +8,11 @@ YouTube subtitrlarini tahlil qilish va ma'no jihatdan yaxlit gaplarga birlashtir
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 
+import requests
 from youtube_transcript_api import YouTubeTranscriptApi
 
 from .logger import get_logger
@@ -373,10 +375,11 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
         try:
             with open(cache_default, encoding="utf-8") as f:
                 cached_default_data = json.load(f)
-            if cached_default_data and isinstance(cached_default_data, list):
+            if cached_default_data and isinstance(cached_default_data, list) and len(cached_default_data) > 0:
                 c_lang = cached_default_data[0].get("source_lang", "auto") if isinstance(cached_default_data[0], dict) else "auto"
-                # Agar keshdagi til so'ralgan til bilan bir xil bo'lsa, to'g'ridan-to'g'ri qaytaramiz!
-                if c_lang == pref_lang:
+                # Agar keshdagi til so'ralgan til bilan bir xil bo'lsa, YOKI so'ralgan til o'zbek/qoraqalpoq
+                # (YouTube-da xorijiy videolarda bo'lmaydigan til) bo'lsa, darhol mavjud keshdan foydalanamiz!
+                if c_lang == pref_lang or pref_lang in ["uz", "kaa"]:
                     cleaned_cached = clean_and_semantic_group(cached_default_data)
                     for s in cleaned_cached:
                         s["source_lang"] = c_lang
@@ -388,9 +391,14 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
     raw_snippets = []
     detected_lang = "auto"
 
-    # 3. YouTubeTranscriptApi orqali har qanday tildagi subtitrni topish
+    # 3. YouTubeTranscriptApi orqali har qanday tildagi subtitrni topish (brauzer sessiyasi bilan)
     try:
-        ytt = YouTubeTranscriptApi()
+        session = requests.Session()
+        session.headers.update({
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
+            "Accept-Language": f"{pref_lang},en;q=0.9,ru;q=0.8",
+        })
+        ytt = YouTubeTranscriptApi(http_client=session)
         transcript_list = ytt.list(video_id)
 
         transcript = None
@@ -401,7 +409,7 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
         try:
             transcript = transcript_list.find_transcript(priority_langs)
         except Exception:
-            # Agar ustuvor tillar bo'lmasa, mavjud birinchi subtitrni (hatto avto-generatsiya bo'lsa ham) olamiz
+            # Agar ustuvor tillar bo'lmasa, mavjud birinchi subtitrni olamiz
             for t in transcript_list:
                 transcript = t
                 break
@@ -416,7 +424,8 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
                     "text": item.text
                 })
     except Exception as e:
-        print(f"[Transcriber] YouTubeTranscriptApi: {e}")
+        err_line = str(e).strip().split("\n")[0]
+        logger.warning("YouTubeTranscriptApi orqali subtitr olinmadi (%s): %s", video_id, err_line)
 
     # Agar YouTubeTranscriptApi yangi til topa olmagan bo'lsa va avvalgi default kesh mavjud bo'lsa,
     # qayta yt-dlp orqali uzoq kutmasdan, mavjud keshdan foydalanamiz!
@@ -426,15 +435,28 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
         for s in cleaned_cached:
             s["source_lang"] = c_lang
         if cleaned_cached:
+            try:
+                with open(cache_pref, "w", encoding="utf-8") as f:
+                    json.dump(cleaned_cached, f, ensure_ascii=False, indent=2)
+            except Exception:
+                pass
             return cleaned_cached
 
-    # 2. Fallback: yt-dlp orqali dunyodagi barcha tillardagi subtitrlarni qidirish
+    # 4. Fallback: yt-dlp orqali dunyodagi barcha tillardagi subtitrlarni qidirish
     if not raw_snippets:
+        ytdlp_bin = shutil.which("yt-dlp")
+        if not ytdlp_bin:
+            venv_ytdlp = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".venv", "Scripts", "yt-dlp.exe"))
+            if os.path.exists(venv_ytdlp):
+                ytdlp_bin = venv_ytdlp
+            else:
+                ytdlp_bin = "yt-dlp"
+
         with tempfile.TemporaryDirectory() as tmpdir:
             output_tmpl = os.path.join(tmpdir, "sub")
             url = f"https://www.youtube.com/watch?v={video_id}"
             cmd = [
-                "yt-dlp",
+                ytdlp_bin,
                 "--skip-download",
                 "--write-subs",
                 "--write-auto-subs",
@@ -446,9 +468,9 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
                 url
             ]
             try:
-                subprocess.run(cmd, capture_output=True, text=True, timeout=8.0)
-            except Exception:
-                pass
+                subprocess.run(cmd, capture_output=True, text=True, timeout=10.0)
+            except Exception as e:
+                logger.debug("yt-dlp ishga tushirishda xatolik: %s", e)
             vtt_file = None
             for f in os.listdir(tmpdir):
                 if f.endswith(".vtt"):

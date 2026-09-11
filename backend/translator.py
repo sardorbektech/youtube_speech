@@ -609,7 +609,7 @@ class UzbekTranslator:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": f"{user_inst}{user_content}"}
             ],
-            "temperature": 0.2
+            # "temperature": 0.2
         }
 
         last_error = None

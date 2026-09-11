@@ -175,3 +175,35 @@ def test_openai_default_model_luna():
             assert data["oa_count"] == 1
             assert data["google_count"] == 0
             assert data["timeline"][0]["source"] == "openai"
+
+
+def test_dub_with_client_subtitles_bypasses_network():
+    client_subs = [
+        {"start": 0.0, "end": 2.5, "duration": 2.5, "text": "Client provided subtitle.", "source_lang": "en"}
+    ]
+    mock_trans = {
+        "segments": [
+            {
+                "start": 0.0, "end": 2.5, "duration": 2.5, "pause_after": 0.0,
+                "max_window": 2.5, "original_text": "Client provided subtitle.",
+                "uzbek_text": "Mijoz taqdim etgan subtitr.", "source": "google", "model": "google"
+            }
+        ],
+        "engine": "google",
+        "model": "google",
+        "warning": None
+    }
+    with patch("backend.server.get_video_subtitles") as mock_get_subs:
+        with patch("backend.server.translator.translate_segments", return_value=mock_trans):
+            res = client.post("/api/dub", json={
+                "video_id": "test_client_subs_vid",
+                "target_lang": "uz",
+                "engine": "google",
+                "client_subtitles": client_subs
+            })
+            assert res.status_code == 200
+            data = res.json()
+            assert data["success"] is True
+            mock_get_subs.assert_not_called()
+            assert len(data["timeline"]) == 1
+
