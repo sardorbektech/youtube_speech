@@ -31,12 +31,14 @@ YouTube platformasidagi istalgan videoni (ma'ruzalar, intervyular, podkastlar, h
   - Gap ichidagi duduqlanishlar (masalan, 'biz biz bugun') va so'z takrorlarini avtomatik tozalash (`clean_repeated_phrases`).
   - **Tail-to-head overlap trimming:** Yangi gapning boshlanishi avvalgi gapning oxirgi so'zlarini takrorlasa, kesh va taymline darajasida avtomatik kesib tashlanadi.
 - **Gibrid va Ko'p Pog'onali Tarjima Tizimi:**
+  - **OpenAI LLM AI (`gpt-4o-mini`, `gpt-4o`):** Rasmiy OpenAI API kaliti (`OPENAI_API_KEY`) orqali to'g'ridan-to'g'ri integratsiya.
   - **Google Translate (Semantik GTX + translate.google.com/m fallback):** 0.2 soniyada ultra-tezkor, xarajatlarsiz va 100% barqaror.
-  - **Lokal Hugging Face AI (`OvozifyLabs/nllb-200-uz-en-v1`):** Mahalliy kompyuterda oflayn, token va internet talab qilmasdan ishlaydigan neyron model. Agar foydalanuvchi ushbu modelni tanlasa, tizim faqat shu modeldan foydalanadi (Google Translate ga o'tib ketmaydi).
+  - **Lokal Hugging Face AI (`OvozifyLabs/nllb-200-uz-en-v1`):** Mahalliy kompyuterda oflayn, token va internet talab qilmasdan ishlaydigan neyron model.
   - **OpenRouter AI (LLM):** `openrouter/free`, `gemini-2.0-flash:free`, `llama-3.3-70b-instruct`, `deepseek-chat` va barcha maxsus modellar.
+  - **Qat'iy Tanlangan Model (Zero-Google Stealth Fallback):** Foydalanuvchi qaysi tarjima modelini tanlasa, faqat o'sha model olinadi. Boshlang'ich oynada ham, keyingilarida ham Google Translate ga yashirin o'tish yoki fallback butunlay yo'q qilingan. Agar kalit topilmasa yoki API xato bersa, tushunarli xabar chiqariladi.
   - **Video Kontekstini Tushunish:** YouTube video nomi (`video_title`) AI promptiga uzatilib, AI qaysi mavzuda gap ketayotganini bilib tarjima qiladi.
   - **Edge TTS Fonetik Moslashtiruvchisi:** AI tarjimani shunchaki yozmasdan, Edge TTS to'g'ri o'qishi uchun `oʻ` va `gʻ` harflari, sonlar va sanalarni so'z bilan, ilmiy atamalarni tushunarli qilib yozadi.
-  - **Uzluksiz Continuous AI Worker:** Boshida tezkor ishga tushish ta'minlanadi, fonda esa butun video AI orqali partiyalarda tarjima qilib chiqiladi.
+  - **Uzluksiz Continuous AI Worker:** Tanlangan AI orqali butun video partiyalarda uzluksiz tarjima qilib chiqiladi.
 - **Soddalashtirilgan Video Pleyer HUD (Ekranni Toza Saqlash):**
   - Pleyerning yuqori chap burchagidagi ko'rsatkich faqat video boshida yoki yuklanayotganda `⏳ Dublyaj tayyorlanmoqda...` deb chiqadi.
   - Tayyor bo'lgach, `✅ Dublyaj tayyor` deb 2.5 soniya ko'rinadi va **butunlay yashirinadi**.
@@ -245,19 +247,31 @@ YouTube Speaker/
 ---
 
 ### 4.3. `backend/translator.py` — Gibrid va Ko'p Pog'onali Tarjima Tizimi
-- **1. Google Translate Semantik (Standart):**
+- **1. OpenAI LLM Integratsiyasi (`translate_with_openai`):**
+  - `https://api.openai.com/v1/chat/completions` endpointi orqali to'g'ridan-to'g'ri bog'lanish.
+  - `OPENAI_API_KEY` (Bearer token) orqali autentifikatsiya.
+  - Modellari: `gpt-4o-mini` (standart tavsiya etilgan), `gpt-4o`, `o1` va barcha chat completion modellari.
+  - JSON ID-based prompt (`[{"id": 0, "tr": "..."}]`) orqali har bir gap aniq tartibda o'z o'rniga tushadi va desinxronizatsiya bo'lmaydi.
+  - Edge TTS fonetik moslashuvi: oʻ, gʻ harflari, son va sanalarni so'z bilan yozish, video nomi kontekstini hisobga olish.
+- **2. OpenRouter AI Integratsiyasi (`translate_with_openrouter`):**
+  - `https://openrouter.ai/api/v1/chat/completions` endpointi orqali erkin va tijoriy LLM modellari.
+  - `OPENROUTER_API_KEY` orqali ishlaydi, HTTP 429 xatoliklarida avtomatik eksponentsial qayta urinish (`retry-after`).
+- **3. Google Translate Semantik (Standart):**
   - 0.20–0.25 soniyada butun oynani tanlangan tilga (uz, kaa, ru, en) o'giradi.
   - Agar GTX endpointi vaqtincha 429 xatolik bersa, avtomatik ravishda `translate.google.com/m` zaxirasiga o'tadi (100% kafolatlangan barqarorlik).
-- **2. Mahalliy Hugging Face Modeli (`OvozifyLabs/nllb-200-uz-en-v1`):**
+- **4. Mahalliy Hugging Face Modeli (`OvozifyLabs/nllb-200-uz-en-v1`):**
   - Foydalanuvchi ushbu modelni tanlaganda, lokal `models/OvozifyLabs/...` papkasidan yuklanadi.
   - Hech qanday tashqi internet yoki token talab qilmaydi.
-  - `HF_TRANSLATION_LOCK` (Thread-Safety Lock) orqali oqimlararo parallel chaqiruvlarda xotira buzilishidan himoyalangan.
-  - Foydalanuvchi ushbu modelni tanlaganda, tizim Google Translate ga o'tib ketmaydi — faqat foydalanuvchi tanlagan modelda qat'iy ishlaydi.
-- **4. Tashqi API-larni Tejamkor Boshqarish (Zero-Redundant & Deduplication):**
-  - **Bir Xil Tillar Uchun To'g'ridan-To'g'ri O'tish (`are_same_languages`)**: Subtitr tili va maqsadli til bir xil bo'lsa (`en` ➔ `en`, `ru` ➔ `ru`, `uz` ➔ `uz`), Google Translate, OpenRouter va HF API-lari **100% chetlab o'tiladi** (0 ta HTTP chaqiruv).
+  - `HF_TRANSLATION_LOCK` (Thread-Safety Lock) orqali parallel chaqiruvlarda xotira buzilishidan himoyalangan.
+- **5. Qat'iy Model Tanlovi (Zero-Google Stealth Fallback):**
+  - Foydalanuvchi qaysi tarjima modelini tanlasa (OpenAI, OpenRouter, HF), tizim dastlabki daqiqalarda ham, fonda ham faqat shu modeldan foydalanadi.
+  - Ilgari mavjud bo'lgan "dastlabki 45s Google Translate orqali boshlash" butunlay olib tashlangan.
+  - API kaliti bo'lmasa yoki API xatolik bersa, Google Translate ga o'tmaydi — foydalanuvchiga aniq ogohlantirish xabari chiqariladi.
+- **6. Tashqi API-larni Tejamkor Boshqarish (Zero-Redundant & Deduplication):**
+  - **Bir Xil Tillar Uchun To'g'ridan-To'g'ri O'tish (`are_same_languages`)**: Subtitr tili va maqsadli til bir xil bo'lsa (`en` ➔ `en`, `ru` ➔ `ru`, `uz` ➔ `uz`), Google Translate, OpenAI, OpenRouter va HF API-lari **100% chetlab o'tiladi** (0 ta HTTP chaqiruv).
   - **In-Batch Deduplication**: Bir vaqt oynasida takroriy gaplar ("Thank you.", "Okay.") faqat 1 marta tarjima API ga uzatiladi va natijalar xaritalanadi.
   - **Belgi va Musiqa Ramzlarini O'tkazish**: `[Music]`, `♪`, raqamlar va tinish belgilari tarjimaga yuborilmaydi.
-- **5. Maxsus Neyron Modellari (`tahrirchi/dilmash` va `nllb-200`):**
+- **7. Maxsus Neyron Modellari (`tahrirchi/dilmash` va `nllb-200`):**
   - O'zbek, Qoraqalpoq, Rus va Ingliz tillari uchun Dilmash neyron korpusi qo'llab-quvvatlanadi (`kaa_Latn`, `uzn_Latn`, `rus_Cyrl`, `eng_Latn`).
 
 ---

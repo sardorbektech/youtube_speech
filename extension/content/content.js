@@ -596,6 +596,9 @@ function updateSubtitleDisplay(text, source = "google", model = "") {
       badge.className = "yt-uz-source-badge ai";
       const shortName = model.includes('/') ? model.split('/')[1] : model;
       badgeText.textContent = `🤗 HF (${shortName || "NLLB"})`;
+    } else if (source === "openai") {
+      badge.className = "yt-uz-source-badge openai";
+      badgeText.textContent = `🟢 OpenAI (${model || "GPT"})`;
     } else if (source === "openrouter") {
       badge.className = "yt-uz-source-badge ai";
       const shortName = model.includes('/') ? model.split('/')[1] : model;
@@ -920,7 +923,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
           const matchIdx = timeline.findIndex(s => Math.abs(s.start - seg.start) < 0.55);
           if (matchIdx === -1) {
             timeline.push(seg);
-          } else if (timeline[matchIdx].source === "google" && (seg.source === "openrouter" || seg.source === "huggingface")) {
+          } else if (timeline[matchIdx].source === "google" && (seg.source === "openai" || seg.source === "openrouter" || seg.source === "huggingface")) {
             // Faqat Google bo'lsa AI ga ko'taramiz, AI bo'lsa Google ga aslo qaytarmaymiz!
             timeline[matchIdx] = seg;
           }
@@ -934,7 +937,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false) {
           }
         }
 
-        if ((currentEngine === "huggingface" || currentEngine === "openrouter") && lastTranslationEngine !== "original") {
+        if ((currentEngine === "openai" || currentEngine === "huggingface" || currentEngine === "openrouter") && lastTranslationEngine !== "original") {
           startAiUpgradeWatcher(videoId, currentVoice);
         }
       } else {

@@ -9,9 +9,11 @@ YouTube platformasidagi istalgan chet tili (ingliz, rus, turk, nemis va h.k.) vi
 - **Asosiy imkoniyatlar**:
   - **Ko'p tilli qo'llab-quvvatlash**: 🇺🇿 O'zbek (`uz`), 🇺🇿 Qoraqalpoq (`kaa`), 🇷🇺 Rus (`ru`), 🇬🇧 Ingliz (`en`).
   - **Gibrid tarjima arxitekturasi**:
+    - *OpenAI LLM AI* — `gpt-4o-mini`, `gpt-4o` (to'g'ridan-to'g'ri rasmiy OpenAI API kaliti orqali).
     - *Google Translate (Semantik)* — 0.2s ultra-tezkor standart tarjima.
     - *Lokal Hugging Face AI* — `OvozifyLabs/nllb-200-uz-en-v1` va `tahrirchi/dilmash` maxsus neyron modellari.
     - *OpenRouter LLM AI* — `openrouter/free`, `gemini-2.0-flash` va boshqa zamonaviy modellar.
+    - *Qat'iy tanlov (Zero-Google Fallback)* — foydalanuvchi qaysi tarjima usulini tanlasa, faqat o'sha olinadi (Google ga avtomatik o'tib ketilmaydi).
   - **Tashqi API-larni tejash (Zero-Redundant Calls)**: Agar manba tili va dublyaj tili bir xil bo'lsa (`en` ➔ `en`, `ru` ➔ `ru`), tarjima API-lari umuman chaqirilmaydi (0 ta ortiqcha so'rov).
   - **In-Batch Deduplikatsiya**: Bir oynada takrorlanuvchi iboralar ("Thank you", "Okay") API ga faqat 1 marta yuboriladi.
   - **Podkastlar uchun ko'p ovozli ajratish**: YouTube subtitrlaridagi suxandon belgilari (`>>`, `—`, `Host:`, `Guest:`) orqali har bir so'zlovchining gapi o'z vaqtida, boshqalari bilan aralashmasdan ijro etiladi.
@@ -61,6 +63,9 @@ cp .env.example .env
 ```
 Fayl mazmuni:
 ```env
+# OpenAI API kaliti (ixtiyoriy, agar GPT-4o yoki GPT-4o mini tanlansa)
+OPENAI_API_KEY=your_openai_api_key_here
+
 # OpenRouter API kaliti (ixtiyoriy, agar OpenRouter LLM modellaridan foydalanmoqchi bo'lsangiz)
 OPENROUTER_API_KEY=your_openrouter_api_key_here
 

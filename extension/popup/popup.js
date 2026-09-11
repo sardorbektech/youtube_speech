@@ -156,6 +156,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const knownModels = [
     "google",
+    "openai:gpt-4o-mini",
+    "openai:gpt-4o",
     "hf:OvozifyLabs/nllb-200-uz-en-v1",
     "openrouter/free"
   ];
@@ -185,10 +187,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function getEffectiveEngine() {
     const val = modelSelect.value;
+    if (val.startsWith("openai:") || val === "openai") return "openai";
     if (val.startsWith("hf:") || val === "huggingface") return "huggingface";
     if (val === "google") return "google";
     if (val === "custom") {
       const cVal = customModelInput.value.trim().toLowerCase();
+      if (cVal.startsWith("openai:") || cVal.startsWith("gpt-") || cVal === "openai") {
+        return "openai";
+      }
       if (cVal.startsWith("hf:") || cVal.includes("nllb") || cVal.includes("ovozify") || cVal.includes("dilmash") || cVal.includes("tahrirchi")) {
         return "huggingface";
       }
@@ -197,12 +203,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function getEffectiveModel() {
+    if (modelSelect.value.startsWith("openai:")) {
+      return modelSelect.value.substring(7);
+    }
     if (modelSelect.value.startsWith("hf:")) {
       return modelSelect.value.substring(3);
     }
     if (modelSelect.value === "custom") {
       const cVal = customModelInput.value.trim();
-      return cVal.startsWith("hf:") ? cVal.substring(3) : (cVal || "openrouter/free");
+      if (cVal.startsWith("openai:")) return cVal.substring(7);
+      if (cVal.startsWith("hf:")) return cVal.substring(3);
+      return cVal || "openrouter/free";
     }
     return modelSelect.value;
   }
@@ -221,6 +232,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         sourceBadge.className = "source-badge original";
         sourceName.textContent = "🌐 Asl Til (Tarjimasiz)";
         sourceBadge.title = "Subtitrlar tanlangan til bilan bir xil, tarjima qilinmaydi";
+      } else if (effEngine === "openai") {
+        sourceBadge.className = "source-badge openai";
+        sourceName.textContent = `🟢 OpenAI (${effModel})`;
+        sourceBadge.title = `OpenAI modeli: ${effModel}`;
       } else if (effEngine === "huggingface") {
         sourceBadge.className = "source-badge ai";
         const shortName = effModel.includes('/') ? effModel.split('/')[1] : effModel;

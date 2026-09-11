@@ -186,6 +186,20 @@ body {
   background: #38bdf8;
 }
 
+.source-badge.openai {
+  background: rgba(16, 163, 127, 0.2);
+  border: 1px solid rgba(16, 163, 127, 0.6);
+  color: #10a37f;
+}
+
+.source-badge.openai .badge-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10a37f;
+  box-shadow: 0 0 6px #10a37f;
+}
+
 .source-badge.original {
   background: rgba(16, 185, 129, 0.18);
   border: 1px solid rgba(52, 211, 153, 0.5);

@@ -353,4 +353,89 @@ def test_in_batch_deduplication(monkeypatch):
     assert res["segments"][3]["uzbek_text"] == "Tr_Thank you."
 
 
+def test_openai_translation_mock(monkeypatch):
+    import json
+    import urllib.request
+    from unittest.mock import MagicMock
+
+    mock_resp = MagicMock()
+    mock_resp.__enter__.return_value = mock_resp
+    mock_resp.__exit__.return_value = False
+    success_payload = {
+        "choices": [{
+            "message": {
+                "content": '[{"id": 0, "tr": "Salom dunyo"}]'
+            }
+        }]
+    }
+    mock_resp.read.return_value = json.dumps(success_payload).encode("utf-8")
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=30.0: mock_resp)
+
+    translator = UzbekTranslator()
+    res, err = translator.translate_with_openai(["Hello world"], api_key="sk-test", model="gpt-4o-mini", target_lang="uz")
+    assert err is None
+    assert res == ["Salom dunyo"]
+
+
+def test_openai_no_key_does_not_fallback_to_google():
+    translator = UzbekTranslator()
+    translator.cache = {}
+    test_segs = [{"start": 0.0, "end": 2.0, "duration": 2.0, "text": "Hello world"}]
+    res = translator.translate_segments(
+        test_segs,
+        engine="openai",
+        openai_key=None,
+        model_name="openai:gpt-4o-mini",
+        source_lang="en",
+        target_lang="uz"
+    )
+    assert res["engine"] == "openai"
+    assert res["warning"] is not None
+    assert "OPENAI_API_KEY" in res["warning"]
+    assert res["segments"][0]["source"] == "openai"
+
+
+def test_openrouter_no_key_does_not_fallback_to_google():
+    translator = UzbekTranslator()
+    translator.cache = {}
+    test_segs = [{"start": 0.0, "end": 2.0, "duration": 2.0, "text": "Hello world"}]
+    res = translator.translate_segments(
+        test_segs,
+        engine="openrouter",
+        openrouter_key=None,
+        model_name="openrouter/free",
+        source_lang="en",
+        target_lang="uz"
+    )
+    assert res["engine"] == "openrouter"
+    assert res["warning"] is not None
+    assert "OPENROUTER_API_KEY" in res["warning"]
+    assert res["segments"][0]["source"] == "openrouter"
+
+
+def test_openai_translate_segments_with_key(monkeypatch):
+    translator = UzbekTranslator()
+    translator.cache = {}
+
+    def mock_oa(texts, api_key, model, target_lang="uz", source_lang="auto", video_title="", max_retries=2):
+        return [f"OA_{t}" for t in texts], None
+
+    monkeypatch.setattr(translator, "translate_with_openai", mock_oa)
+
+    test_segs = [{"start": 0.0, "end": 2.0, "duration": 2.0, "text": "Artificial intelligence"}]
+    res = translator.translate_segments(
+        test_segs,
+        engine="openai",
+        openai_key="sk-test",
+        model_name="openai:gpt-4o-mini",
+        source_lang="en",
+        target_lang="uz"
+    )
+    assert res["engine"] == "openai"
+    assert res["warning"] is None
+    assert res["segments"][0]["uzbek_text"] == "OA_Artificial intelligence"
+    assert res["segments"][0]["source"] == "openai"
+
+
+
 

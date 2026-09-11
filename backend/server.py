@@ -273,6 +273,8 @@ class DubRequest(BaseModel):
     engine: str | None = "google"
     openrouter_model: str | None = "openrouter/free"
     openrouter_key: str | None = None
+    openai_model: str | None = "gpt-4o-mini"
+    openai_key: str | None = None
     video_title: str | None = ""
 
 
@@ -280,6 +282,7 @@ class DubRequest(BaseModel):
 def get_status():
     load_dotenv(ENV_PATH, override=True)
     has_openrouter = bool(os.getenv("OPENROUTER_API_KEY", "").strip())
+    has_openai = bool(os.getenv("OPENAI_API_KEY", "").strip())
 
     return {
         "status": "online",
@@ -293,9 +296,12 @@ def get_status():
             {"id": "en", "code": "en", "name": "English", "flag": "🇬🇧", "default_voice": "en-US-GuyNeural"}
         ],
         "has_openrouter": has_openrouter,
+        "has_openai": has_openai,
         "voices": VOICES,
         "default_models": [
             {"id": "google", "name": "Google Translate (Semantik) Standart & Tezkor", "is_default": True},
+            {"id": "openai:gpt-4o-mini", "name": "🟢 OpenAI (GPT-4o mini) ⚡ Tavsiya etiladi", "is_default": False},
+            {"id": "openai:gpt-4o", "name": "🟢 OpenAI (GPT-4o) 🧠 Yuqori aniqlik", "is_default": False},
             {"id": "hf:OvozifyLabs/nllb-200-uz-en-v1", "name": "🤗 HF (nllb-200-uz-en-v1)", "is_default": False},
             {"id": "openrouter/free", "name": "OpenRouter Free Model (AI)", "is_default": False},
             {"id": "custom", "name": "Boshqa model nomini kiritish...", "is_default": False}
@@ -442,12 +448,13 @@ async def background_continuous_ai_worker(
     target_engine: str,
     target_model: str,
     openrouter_key: str,
+    openai_key: str | None = None,
     source_lang: str = "auto",
     target_lang: str = "uz",
     video_title: str = ""
 ):
     """
-    Fonda tanlangan AI (Lokal Hugging Face yoki OpenRouter) orqali butun videoni
+    Fonda tanlangan AI (Lokal Hugging Face, OpenAI yoki OpenRouter) orqali butun videoni
     uzluksiz partiyalarda tarjima qilib boradi.
     1-partiya 5 ta gap bo'lib (2-3s ichida AI ga o'tadi), keyingilari 8-12 tadan boradi.
     Natijada video davomida hech qachon Google Translate ga qaytib ketilmaydi!
@@ -488,8 +495,8 @@ async def background_continuous_ai_worker(
                 print(f"[Continuous AI] {video_id} to'xtatildi, yangi video: {CURRENT_ACTIVE_VIDEO_ID}")
                 break
 
-            # Partiya o'lchami: Hugging Face CPU uchun 6 ta gap (tez va yengil), OpenRouter uchun 8 ta gap
-            batch_size = 8 if target_engine == "openrouter" else (6 if target_engine == "huggingface" else 12)
+            # Partiya o'lchami: Hugging Face CPU uchun 6 ta gap (tez va yengil), OpenAI/OpenRouter uchun 10 ta gap
+            batch_size = 10 if target_engine in ["openai", "openrouter"] else (6 if target_engine == "huggingface" else 12)
             batch = future_segments[curr_idx:curr_idx + batch_size]
 
             try:
@@ -499,6 +506,7 @@ async def background_continuous_ai_worker(
                     source_lang=source_lang,
                     engine=target_engine,
                     openrouter_key=openrouter_key,
+                    openai_key=openai_key,
                     model_name=target_model,
                     target_lang=t_lang,
                     video_title=video_title
@@ -629,13 +637,28 @@ async def process_video_dub(req: DubRequest):
     load_dotenv(ENV_PATH, override=True)
 
     openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip() or req.openrouter_key
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip() or req.openai_key
     engine_choice = req.engine or "google"
     model_name = req.openrouter_model or "openrouter/free"
     target_lang = (req.target_lang or "uz").strip().lower()
     video_title = (req.video_title or "").strip()
 
-    # Smart-detection: Hugging Face modelini OpenRouter ga aslo yubormaslik
+    # Smart-detection: OpenAI
     if (
+        engine_choice in ["openai", "oa"]
+        or engine_choice.startswith("openai:")
+        or model_name.startswith("openai:")
+        or (model_name.lower().startswith("gpt-") and "/" not in model_name)
+    ):
+        engine_choice = "openai"
+        if model_name.startswith("openai:"):
+            model_name = model_name[7:]
+        elif model_name.startswith("openai/"):
+            model_name = model_name[7:]
+        if not model_name or model_name in ["openai", "oa", "openrouter/free", "google"]:
+            model_name = req.openai_model or "gpt-4o-mini"
+    # Smart-detection: Hugging Face modelini OpenRouter ga aslo yubormaslik
+    elif (
         "ovozify" in model_name.lower()
         or "nllb" in model_name.lower()
         or "dilmash" in model_name.lower()
@@ -698,7 +721,7 @@ async def process_video_dub(req: DubRequest):
     ]
 
     # 3. TEKSHIRUV: Ushbu oyna uchun AI segmentlari allaqachon tayyormi?
-    needs_ai_upgrade = engine_choice in ["openrouter", "huggingface"]
+    needs_ai_upgrade = engine_choice in ["openai", "openrouter", "huggingface"]
     upgrade_key = f"{video_id}_{voice}_{target_lang}"
     existing_ai_data = AI_UPGRADES.get(upgrade_key) or AI_UPGRADES.get(f"{video_id}_{voice}")
 
@@ -707,7 +730,7 @@ async def process_video_dub(req: DubRequest):
         ready_ai_timeline = existing_ai_data.get("timeline", [])
         ready_ai_segments = [
             s for s in ready_ai_timeline
-            if s["end"] >= c_time and s["start"] <= window_end and s.get("source") in ["openrouter", "huggingface"]
+            if s["end"] >= c_time and s["start"] <= window_end and s.get("source") in ["openai", "openrouter", "huggingface"]
         ]
 
     # Agar bu oynadagi barcha gaplar allaqachon AI da tayyor bo'lsa:
@@ -715,6 +738,7 @@ async def process_video_dub(req: DubRequest):
     if needs_ai_upgrade and len(ready_ai_segments) == len(window_segments) and len(window_segments) > 0:
         timeline = ready_ai_segments
         ai_count = len(timeline)
+        oa_count = sum(1 for t in timeline if t.get("source") == "openai")
         hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
 
         result = {
@@ -725,6 +749,7 @@ async def process_video_dub(req: DubRequest):
             "total_video_segments": len(all_subtitles),
             "count": len(timeline),
             "ai_count": ai_count,
+            "oa_count": oa_count,
             "hf_count": hf_count,
             "google_count": 0,
             "translation_engine": engine_choice,
@@ -752,7 +777,7 @@ async def process_video_dub(req: DubRequest):
         model_name = "Asl matn (tarjimasiz)"
 
     # 4. 1-BOSQICH:
-    # Agar foydalanuvchi AI (OpenRouter / Hugging Face) tanlagan bo'lsa, to'g'ridan-to'g'ri o'sha dvijok bilan boshlaymiz!
+    # Agar foydalanuvchi AI (OpenAI / OpenRouter / Hugging Face) tanlagan bo'lsa, to'g'ridan-to'g'ri o'sha dvijok bilan boshlaymiz!
     # Shunda dastlabki gaplar ham, keyingilar ham bir xil modelda bo'ladi va tarjimalar aslo almashib ketmaydi.
     init_engine = engine_choice if needs_ai_upgrade else ("original" if is_same_lang else "google")
     init_model = model_name if needs_ai_upgrade else ("Asl matn (tarjimasiz)" if is_same_lang else "Google Translate")
@@ -763,6 +788,7 @@ async def process_video_dub(req: DubRequest):
         source_lang=effective_source_lang,
         engine=init_engine,
         openrouter_key=openrouter_key,
+        openai_key=openai_key,
         model_name=init_model,
         target_lang=target_lang,
         video_title=video_title
@@ -817,7 +843,7 @@ async def process_video_dub(req: DubRequest):
         is_same_orig = s.get("original_text", "").strip().lower() == prev.get("original_text", "").strip().lower()
         is_close_time = abs(s["start"] - prev["start"]) < 0.65
         if is_close_time or is_same_text or is_same_orig:
-            if s.get("source") in ["openrouter", "huggingface"] and prev.get("source") == "google":
+            if s.get("source") in ["openai", "openrouter", "huggingface"] and prev.get("source") == "google":
                 deduped_timeline[-1] = s
             continue
 
@@ -879,6 +905,7 @@ async def process_video_dub(req: DubRequest):
                 target_engine=engine_choice,
                 target_model=model_name,
                 openrouter_key=openrouter_key,
+                openai_key=openai_key,
                 source_lang=effective_source_lang,
                 target_lang=target_lang,
                 video_title=video_title
@@ -886,7 +913,8 @@ async def process_video_dub(req: DubRequest):
         )
         ACTIVE_AI_TASKS[video_id] = task
 
-    ai_count = sum(1 for t in timeline if t.get("source") in ["openrouter", "huggingface"])
+    ai_count = sum(1 for t in timeline if t.get("source") in ["openai", "openrouter", "huggingface"])
+    oa_count = sum(1 for t in timeline if t.get("source") == "openai")
     hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
     google_count = sum(1 for t in timeline if t.get("source") == "google")
 
@@ -911,6 +939,7 @@ async def process_video_dub(req: DubRequest):
         "total_video_segments": len(all_subtitles),
         "count": len(timeline),
         "ai_count": ai_count,
+        "oa_count": oa_count,
         "hf_count": hf_count,
         "google_count": google_count,
         "translation_engine": ret_engine,
