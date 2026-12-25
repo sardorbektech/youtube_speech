@@ -1,0 +1,20 @@
+# YouTube Uzbek Speaker
+
+@AGENTS.md
+@GEMINI.md
+
+Uzbek alphabet: converted 2026-12-26
+
+## Stack
+FastAPI backend (`backend/`, Python 3.12, `127.0.0.1:8000`) and a Manifest V3 Chrome extension (`extension/`). Edge TTS for speech, FFmpeg for audio.
+
+## Rules
+- Free first: every feature must work without a paid API and, where possible, without any key. Paid engines are optional and never the default.
+- No NVIDIA GPU: local models must run on CPU.
+- Uzbek LLM prompts in `backend/translator.py` and the tables in `backend/uzbek_normalizer.py` keep the old spelling on purpose: Edge TTS needs `oʻ`, `gʻ`, `sh`, `ch` as input.
+
+## Commands
+- Run: `run_backend.bat`
+- Test: `.venv/Scripts/python.exe -m pytest -q`
+- Lint: `.venv/Scripts/python.exe -m ruff check .`
+- JS syntax: `node --check extension/content/content.js`
