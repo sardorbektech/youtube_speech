@@ -71,8 +71,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   const appVersion = document.getElementById("app-version");
   if (appVersion) appVersion.textContent = `v${chrome.runtime.getManifest().version}`;
 
-  // Content script javob bermasa, uni popup ochiq turgan vaqtda faqat bir marta qayta ulaymiz
-  // (har 700 ms da qayta inject qilish sahifada takroriy skriptlar va xatolarga olib kelardi)
+  // Content script javob bermasa, uni popup oçiq turgan vaqtda faqat bir marta qayta ulaymiz
+  // (har 700 ms da qayta inject qiliş sahifada takroriy skriptlar va xatolarga olib kelardi)
   let injectAttempted = false;
 
   function updateVoiceList(lang, preferredVoice = null) {
@@ -112,7 +112,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  // 1. Saqlangan sozlamalarni yuklash
+  // 1. Saqlangan sozlamalarni yuklaş
   const settings = await chrome.storage.local.get({
     dubEnabled: false,
     targetLang: "uz",
@@ -134,7 +134,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   updateVoiceList(currentLang, settings.voice);
 
   dubToggle.checked = settings.dubEnabled;
-  toggleDesc.textContent = settings.dubEnabled ? "Faol (Yoqilgan)" : "O'chirilgan";
+  toggleDesc.textContent = settings.dubEnabled ? "Faol (Yoqilgan)" : "Öçirilgan";
   dubVolumeSlider.value = settings.dubVolume !== undefined ? settings.dubVolume : 100;
   dubVolumeVal.textContent = `${dubVolumeSlider.value}%`;
   subtitlesToggle.checked = settings.showSubtitles || false;
@@ -155,7 +155,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     sendSettingsToTab();
   });
 
-  // Model tanlash holati (Standart: "google")
+  // Model tanlaş holati (Standart: "google")
   let savedModel = settings.openrouterModel || "google";
   if (savedModel.includes("nllb") || savedModel.includes("ovozify")) {
     savedModel = "hf:OvozifyLabs/nllb-200-uz-en-v1";
@@ -234,7 +234,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       sourceBadge.className = "source-badge pending";
       const targetName = targetModel ? (targetModel.includes('/') ? targetModel.split('/')[1] : targetModel) : "AI";
       sourceName.textContent = `⚡ Google (0.8s) ➔ ⏳ ${targetName}...`;
-      sourceBadge.title = "Ovoz Google orqali darhol boshlandi, fonida tanlangan AI modeli tarjima qilmoqda";
+      sourceBadge.title = "Ovoz Google orqali darhol boşlandi, fonida tanlangan AI modeli tarjima qilmoqda";
     } else {
       const effEngine = engine || getEffectiveEngine();
       const effModel = model || getEffectiveModel();
@@ -260,7 +260,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else {
         sourceBadge.className = "source-badge google";
         sourceName.textContent = "🌐 Google Translate";
-        sourceBadge.title = "Google Translate (Semantik) 0.2s tezlikda ishlaydi";
+        sourceBadge.title = "Google Translate (Semantik) 0.2s tezlikda işlaydi";
       }
     }
 
@@ -272,7 +272,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  // 2. Server holatini tekshirish
+  // 2. Server holatini tekşiriş
   async function checkServer() {
     try {
       const controller = new AbortController();
@@ -292,17 +292,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     } catch (e) {}
 
     statusDot.className = "status-dot offline";
-    statusDot.title = "Serverga ulanmadi (run_backend.bat ishga tushiring)";
+    statusDot.title = "Serverga ulanmadi (run_backend.bat işga tuşiring)";
     serverWarning.classList.remove("hidden");
     return false;
   }
 
-  // 3. Faol YouTube sahifasini tekshirish
+  // 3. Faol YouTube sahifasini tekşiriş
   async function checkActiveTab() {
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab || !tab.url) {
-        if (videoTitleText) videoTitleText.textContent = "Sahifa ochilmagan";
+        if (videoTitleText) videoTitleText.textContent = "Sahifa oçilmagan";
         if (liveDot) liveDot.className = "live-indicator-dot idle";
         if (soundwave) soundwave.classList.add("hidden");
         processStatus.textContent = "Kutilmoqda";
@@ -317,7 +317,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (videoTitleText) videoTitleText.textContent = "YouTube video sahifasi emas";
         if (liveDot) liveDot.className = "live-indicator-dot idle";
         if (soundwave) soundwave.classList.add("hidden");
-        processStatus.textContent = "Videoni oching";
+        processStatus.textContent = "Videoni oçing";
         if (progressBar) progressBar.style.width = "0%";
         if (progressMetaLeft) progressMetaLeft.textContent = "YouTube sahifasi emas";
         if (progressMetaRight) progressMetaRight.textContent = "";
@@ -327,7 +327,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       const urlObj = new URL(tab.url);
       const videoId = urlObj.searchParams.get("v");
-      if (videoId && (!videoTitleText || !videoTitleText.textContent || videoTitleText.textContent === "YouTube sahifasi ochilmagan")) {
+      if (videoId && (!videoTitleText || !videoTitleText.textContent || videoTitleText.textContent === "YouTube sahifasi oçilmagan")) {
         videoTitleText.textContent = `Video ID: ${videoId}`;
       }
 
@@ -363,7 +363,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           const isEnabled = !!response.dubEnabled;
           if (response.dubEnabled !== undefined) {
             dubToggle.checked = response.dubEnabled;
-            toggleDesc.textContent = response.dubEnabled ? "Faol (Yoqilgan)" : "O'chirilgan";
+            toggleDesc.textContent = response.dubEnabled ? "Faol (Yoqilgan)" : "Öçirilgan";
           }
 
           // Activity, Soundwave va Progress Bar holatlari
@@ -373,12 +373,12 @@ document.addEventListener("DOMContentLoaded", async () => {
               liveDot.classList.remove("hidden");
             }
             if (soundwave) soundwave.classList.add("hidden");
-            processStatus.textContent = "Dublyaj o'chirilgan";
+            processStatus.textContent = "Dublyaj öçirilgan";
             if (progressBar) {
               progressBar.style.width = "0%";
               progressBar.classList.remove("preparing");
             }
-            if (progressMetaLeft) progressMetaLeft.textContent = "Dublyaj o'chirilgan";
+            if (progressMetaLeft) progressMetaLeft.textContent = "Dublyaj öçirilgan";
             if (progressMetaRight) progressMetaRight.textContent = "";
             if (nextSpeechRow) nextSpeechRow.classList.add("hidden");
           } else if (response.isLoading) {
@@ -415,7 +415,7 @@ document.addEventListener("DOMContentLoaded", async () => {
               liveDot.classList.remove("hidden");
             }
             if (soundwave) soundwave.classList.add("hidden");
-            processStatus.textContent = "⏸️ Video to'xtatilgan";
+            processStatus.textContent = "⏸️ Video töxtatilgan";
             if (progressBar) progressBar.classList.remove("preparing");
             if (nextSpeechRow) nextSpeechRow.classList.add("hidden");
           } else {
@@ -510,14 +510,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  // 4. Diagnostika jurnalini yuklash
+  // 4. Diagnostika jurnalini yuklaş
   async function loadDiagnostics() {
     const { diagnosticLogs = [] } = await chrome.storage.local.get("diagnosticLogs");
     if (diagnosticLogs.length === 0) {
-      diagnosticsLogBox.textContent = "Hozircha xatoliklar yoki hodisalar yo'q";
+      diagnosticsLogBox.textContent = "Hozirça xatoliklar yoki hodisalar yöq";
       return;
     }
-    // Log matnlari (xato xabarlari, model nomlari) HTML sifatida emas, oddiy matn sifatida chiqariladi
+    // Log matnlari (xato xabarlari, model nomlari) HTML sifatida emas, oddiy matn sifatida çiqariladi
     diagnosticsLogBox.replaceChildren(...diagnosticLogs.map(l => {
       const row = document.createElement("div");
       row.className = `log-entry ${l.level === "error" ? "log-err" : (l.level === "user" ? "log-user" : "log-sys")}`;
@@ -541,7 +541,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   copyLogsBtn.addEventListener("click", async () => {
     const { diagnosticLogs = [] } = await chrome.storage.local.get("diagnosticLogs");
     const text = diagnosticLogs.map(l => `[${l.timestamp}] [${l.level.toUpperCase()}] ${l.message}`).join("\n");
-    await navigator.clipboard.writeText(text || "Jurnal bo'sh");
+    await navigator.clipboard.writeText(text || "Jurnal böş");
     const origText = copyLogsBtn.textContent;
     copyLogsBtn.textContent = "Nusxalandi! ✅";
     setTimeout(() => { copyLogsBtn.textContent = origText; }, 1800);
@@ -553,7 +553,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   dubToggle.addEventListener("change", () => {
-    toggleDesc.textContent = dubToggle.checked ? "Faol (Yoqilgan)" : "O'chirilgan";
+    toggleDesc.textContent = dubToggle.checked ? "Faol (Yoqilgan)" : "Öçirilgan";
     sendSettingsToTab();
   });
 
@@ -580,18 +580,18 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   refreshBtn.addEventListener("click", () => {
-    processStatus.textContent = "Tekshirilmoqda...";
+    processStatus.textContent = "Tekşirilmoqda...";
     modelWarningBox.classList.add("hidden");
     checkServer();
     checkActiveTab();
     loadDiagnostics();
   });
 
-  // Parallel fonda zudlik bilan ishga tushirish (UI ni aslo kechiktirmaslik)
+  // Parallel fonda zudlik bilan işga tuşiriş (UI ni aslo keçiktirmaslik)
   checkServer();
   checkActiveTab();
 
-  // Jonli avtomatik yangilash sikli (Popup ochiq bo'lganda har 700 ms)
+  // Jonli avtomatik yangilaş sikli (Popup oçiq bölganda har 700 ms)
   setInterval(() => {
     checkActiveTab();
   }, 700);

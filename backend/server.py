@@ -1,10 +1,10 @@
 """
-FastAPI backend serveri v7.3 (Ishonchli Mahsulot):
-- Windows asyncio Proactor ConnectionResetError [WinError 10054] to'liq bartaraf etilgan.
-- LRU avtomatik kesh tozalash siyosati (disk to'lib ketishini oldini oladi, max 1.5 GB).
-- Xavfsizlik: Origin va CSRF tekshiruvi (faqat Chrome Extension, YouTube va lokal manbalar).
-- So'rovlar deduplikatsiyasi va fon vazifalarining xavfsiz boshqaruvi.
-- Faqat http://127.0.0.1:8000 da ishlaydi.
+FastAPI backend serveri v7.3 (Işonçli Mahsulot):
+- Windows asyncio Proactor ConnectionResetError [WinError 10054] töliq bartaraf etilgan.
+- LRU avtomatik keş tozalaş siyosati (disk tölib ketişini oldini oladi, max 1.5 GB).
+- Xavfsizlik: Origin va CSRF tekşiruvi (faqat Chrome Extension, YouTube va lokal manbalar).
+- Sörovlar deduplikatsiyasi va fon vazifalarining xavfsiz boşqaruvi.
+- Faqat http://127.0.0.1:8000 da işlaydi.
 """
 import asyncio
 import json
@@ -68,13 +68,13 @@ AUDIO_TEXT_MAP: dict[str, dict] = {}
 CURRENT_ACTIVE_VIDEO_ID: str | None = None
 ACTIVE_AI_TASKS: dict[str, asyncio.Task] = {}
 
-# Audio fayl nomlari faqat tts_engine.get_audio_filename() formatida bo'ladi: <md5>.mp3
-# (yo'l bo'laklari orqali kesh papkasidan tashqariga chiqishni — path traversal — bloklaydi)
+# Audio fayl nomlari faqat tts_engine.get_audio_filename() formatida böladi: <md5>.mp3
+# (yöl bölaklari orqali keş papkasidan taşqariga çiqişni — path traversal — bloklaydi)
 AUDIO_FILENAME_RE = re.compile(r"^[0-9a-f]{32}\.mp3$")
 
 
 def record_audio_text(filename: str, text: str, voice: str, duration: float):
-    """Xotira to'lib ketishini oldini oluvchi xavfsiz audio matn xaritasi."""
+    """Xotira tölib ketişini oldini oluvçi xavfsiz audio matn xaritasi."""
     if len(AUDIO_TEXT_MAP) > 3000:
         for k in list(AUDIO_TEXT_MAP.keys())[:1000]:
             AUDIO_TEXT_MAP.pop(k, None)
@@ -87,7 +87,7 @@ def record_audio_text(filename: str, text: str, voice: str, duration: float):
 
 def cleanup_cache_lru(max_size_gb: float = 1.5, max_age_days: int = 14):
     """
-    Diskni to'lib ketishini oldini oluvchi avtomatik LRU (Least Recently Used) kesh tozalovchisi.
+    Diskni tölib ketişini oldini oluvçi avtomatik LRU (Least Recently Used) keş tozalovçisi.
     """
     try:
         if not os.path.exists(AUDIO_CACHE_DIR):
@@ -106,11 +106,11 @@ def cleanup_cache_lru(max_size_gb: float = 1.5, max_age_days: int = 14):
                 continue
             try:
                 st = os.stat(fpath)
-                # Buzilgan 0 baytli yoki temp fayllarni darhol tozalash
+                # Buzilgan 0 baytli yoki temp fayllarni darhol tozalaş
                 if fname.startswith("temp_") or st.st_size < 500:
                     os.remove(fpath)
                     continue
-                # 14 kundan oshgan eski fayllarni tozalash
+                # 14 kundan oşgan eski fayllarni tozalaş
                 if (now - st.st_atime) > max_age_seconds:
                     os.remove(fpath)
                     continue
@@ -118,9 +118,9 @@ def cleanup_cache_lru(max_size_gb: float = 1.5, max_age_days: int = 14):
                 total_size += st.st_size
                 files.append((st.st_atime, st.st_size, fpath))
             except Exception as e:
-                logger.debug("Fayl statistikasini olishda xatolik (%s): %s", fpath, e)
+                logger.debug("Fayl statistikasini olişda xatolik (%s): %s", fpath, e)
 
-        # Agar hajm belgilangan limitdan (1.5 GB) oshib ketsa, eng eski fayllarni tozalash
+        # Agar hajm belgilangan limitdan (1.5 GB) oşib ketsa, eng eski fayllarni tozalaş
         if total_size > max_bytes:
             files.sort(key=lambda x: x[0])
             target_size = max_bytes * 0.7
@@ -131,9 +131,9 @@ def cleanup_cache_lru(max_size_gb: float = 1.5, max_age_days: int = 14):
                     if total_size <= target_size:
                         break
                 except Exception as e:
-                    logger.debug("Kesh faylini o'chirishda xatolik (%s): %s", fpath, e)
+                    logger.debug("Keş faylini öçirişda xatolik (%s): %s", fpath, e)
     except Exception as e:
-        logger.warning("[LRU Cache Cleaner] Ogohlantirish: %s", e)
+        logger.warning("[LRU Cache Cleaner] Ogohlantiriş: %s", e)
 
 
 @asynccontextmanager
@@ -157,12 +157,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="YouTube Uzbek Speaker API",
-    description="YouTube videolarini o'zbekcha dublyaj qilish uchun barqaror va xavfsiz API",
+    description="YouTube videolarini özbekça dublyaj qiliş uçun barqaror va xavfsiz API",
     version="8.1.0",
     lifespan=lifespan
 )
 
-# Ruxsat etilgan xavfsiz manbalar (Origin tekshiruvi)
+# Ruxsat etilgan xavfsiz manbalar (Origin tekşiruvi)
 ALLOWED_ORIGIN_PREFIXES = (
     "chrome-extension://",
     "https://www.youtube.com",
@@ -176,12 +176,12 @@ ALLOWED_ORIGIN_PREFIXES = (
 
 class SecurityOriginMiddleware:
     """
-    Zararli saytlar orqali localhost CSRF / DNS rebinding hujumlaridan himoya qiluvchi
-    va Chrome Private Network Access (PNA) ni to'liq qo'llab-quvvatlovchi sof ASGI middleware.
+    Zararli saytlar orqali localhost CSRF / DNS rebinding hujumlaridan himoya qiluvçi
+    va Chrome Private Network Access (PNA) ni töliq qöllab-quvvatlovçi sof ASGI middleware.
 
-    MUHIM: BaseHTTPMiddleware ishlatilmaydi, chunki u audio oqimlari (range requests / partial content)
-    va mijoz aloqani uzganda (masalan videoni almashtirganda yoki seeking qilganda)
-    Starlette'da 'RuntimeError: No response returned' xatosini keltirib chiqaradi.
+    MUHIM: BaseHTTPMiddleware işlatilmaydi, çunki u audio oqimlari (range requests / partial content)
+    va mijoz aloqani uzganda (masalan videoni almaştirganda yoki seeking qilganda)
+    Starlette'da 'RuntimeError: No response returned' xatosini keltirib çiqaradi.
     """
     def __init__(self, app):
         self.app = app
@@ -196,7 +196,7 @@ class SecurityOriginMiddleware:
         origin = raw_origin.decode("utf-8", errors="ignore") if raw_origin else None
         method = scope.get("method", "GET")
 
-        # 1. CORS Preflight (OPTIONS) va Chrome Private Network Access (PNA) so'rovlari
+        # 1. CORS Preflight (OPTIONS) va Chrome Private Network Access (PNA) sörovlari
         if method == "OPTIONS":
             resp_headers = [
                 (b"content-type", b"application/json"),
@@ -211,7 +211,7 @@ class SecurityOriginMiddleware:
             await send({"type": "http.response.body", "body": b'{"ok":true}'})
             return
 
-        # 2. Begona / zararli saytlarni (origin) tekshirish va bloklash
+        # 2. Begona / zararli saytlarni (origin) tekşiriş va bloklaş
         if origin:
             is_allowed = any(origin.startswith(prefix) for prefix in ALLOWED_ORIGIN_PREFIXES)
             if not is_allowed:
@@ -227,7 +227,7 @@ class SecurityOriginMiddleware:
 
         response_started = False
 
-        # 3. Javob sarlavhalariga PNA va CORS ruxsatlarini xavfsiz qo'shish
+        # 3. Javob sarlavhalariga PNA va CORS ruxsatlarini xavfsiz qöşiş
         async def send_with_security_headers(message):
             nonlocal response_started
             if message["type"] == "http.response.start":
@@ -247,8 +247,8 @@ class SecurityOriginMiddleware:
         try:
             await self.app(scope, receive, send_with_security_headers)
         except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError, OSError):
-            # Agar mijoz aloqani uzgan bo'lsa va javob hali boshlanmagan bo'lsa,
-            # Uvicorn 500 yoki traceback chiqarmasligi uchun 204 yuborib yopamiz
+            # Agar mijoz aloqani uzgan bölsa va javob hali boşlanmagan bölsa,
+            # Uvicorn 500 yoki traceback çiqarmasligi uçun 204 yuborib yopamiz
             if not response_started:
                 try:
                     await send({"type": "http.response.start", "status": 204, "headers": [(b"content-length", b"0")]})
@@ -291,12 +291,12 @@ def get_status():
 
     return {
         "status": "online",
-        "service": "YouTube Speaker Backend v9.0 (Ko'p Tilli Dublyaj)",
+        "service": "YouTube Speaker Backend v9.0 (Köp Tilli Dublyaj)",
         "default_engine": "google",
         "default_lang": "uz",
         "target_languages": [
-            {"id": "uz", "code": "uz", "name": "O'zbekcha", "flag": "🇺🇿", "default_voice": "uz-UZ-SardorNeural"},
-            {"id": "kaa", "code": "kaa", "name": "Qoraqalpoqcha", "flag": "🇺🇿", "default_voice": "uz-UZ-SardorNeural"},
+            {"id": "uz", "code": "uz", "name": "Özbekça", "flag": "🇺🇿", "default_voice": "uz-UZ-SardorNeural"},
+            {"id": "kaa", "code": "kaa", "name": "Qoraqalpoqça", "flag": "🇺🇿", "default_voice": "uz-UZ-SardorNeural"},
             {"id": "ru", "code": "ru", "name": "Русский", "flag": "🇷🇺", "default_voice": "ru-RU-DmitryNeural"},
             {"id": "en", "code": "en", "name": "English", "flag": "🇬🇧", "default_voice": "en-US-GuyNeural"}
         ],
@@ -310,7 +310,7 @@ def get_status():
             {"id": "openai:gpt-4o-mini", "name": "🟢 OpenAI (GPT-4o mini)", "is_default": False},
             {"id": "hf:OvozifyLabs/nllb-200-uz-en-v1", "name": "🤗 HF (nllb-200-uz-en-v1)", "is_default": False},
             {"id": "openrouter/free", "name": "OpenRouter Free Model (AI)", "is_default": False},
-            {"id": "custom", "name": "Boshqa model nomini kiritish...", "is_default": False}
+            {"id": "custom", "name": "Boşqa model nomini kiritiş...", "is_default": False}
         ]
     }
 
@@ -349,14 +349,14 @@ async def get_audio(filename: str):
                 err_msg = type(e).__name__ if not str(e) else str(e)
                 logger.warning("[Audio API] On-demand sintez (%s): %s", filename, err_msg)
 
-        # Agar fayl fondagi tts_queue tomonidan generatsiya qilinayotgan bo'lsa, kutib turamiz
+        # Agar fayl fondagi tts_queue tomonidan generatsiya qilinayotgan bölsa, kutib turamiz
         for _ in range(30):
             if os.path.exists(file_path) and os.path.getsize(file_path) > 1000:
                 return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
             await asyncio.sleep(0.1)
 
-        # Agar audio yaratilmagan bo'lsa, fayl keshini ZARARLAMASLIK uchun
-        # alohida vaqtinchalik sukunatli fayl qaytaramiz (file_path ustiga yozilmaydi)
+        # Agar audio yaratilmagan bölsa, fayl keşini ZARARLAMASLIK uçun
+        # alohida vaqtinçalik sukunatli fayl qaytaramiz (file_path ustiga yozilmaydi)
         fallback_silent = os.path.join(AUDIO_CACHE_DIR, "_temp_silent_fallback.mp3")
         try:
             if not os.path.exists(fallback_silent) or os.path.getsize(fallback_silent) < 500:
@@ -379,7 +379,7 @@ ENQUEUED_AUDIO_KEYS: set[str] = set()
 
 
 async def tts_queue_worker():
-    """Fonda barcha gaplarni ketma-ket sintezlovchi mustaqil ishchi."""
+    """Fonda barça gaplarni ketma-ket sintezlovçi mustaqil işçi."""
     while True:
         try:
             item = await TTS_QUEUE.get()
@@ -414,7 +414,7 @@ async def tts_queue_worker():
 
 
 def enqueue_segments_for_tts(video_id: str, segments: list[dict], voice: str):
-    """Segmentlarni fonda sintezlash navbatiga qo'shish."""
+    """Segmentlarni fonda sintezlaş navbatiga qöşiş."""
     global TTS_WORKER_TASK
     if TTS_WORKER_TASK is None or TTS_WORKER_TASK.done():
         TTS_WORKER_TASK = asyncio.create_task(tts_queue_worker())
@@ -440,7 +440,7 @@ def enqueue_segments_for_tts(video_id: str, segments: list[dict], voice: str):
 
 
 async def background_synthesize_remaining(video_id: str, timeline_segments: list[dict], voice: str, start_index: int = 0):
-    """Qolgan barcha gaplarning audiosini navbat orqali to'liq sintezlash."""
+    """Qolgan barça gaplarning audiosini navbat orqali töliq sintezlaş."""
     segs = timeline_segments[start_index:] if start_index > 0 else timeline_segments
     enqueue_segments_for_tts(video_id, segs, voice)
 
@@ -464,8 +464,8 @@ async def background_continuous_ai_worker(
     """
     Fonda tanlangan AI (Lokal Hugging Face, OpenAI yoki OpenRouter) orqali butun videoni
     uzluksiz partiyalarda tarjima qilib boradi.
-    1-partiya 5 ta gap bo'lib (2-3s ichida AI ga o'tadi), keyingilari 8-12 tadan boradi.
-    Natijada video davomida hech qachon Google Translate ga qaytib ketilmaydi!
+    1-partiya 5 ta gap bölib (2-3s içida AI ga ötadi), keyingilari 8-12 tadan boradi.
+    Natijada video davomida heç qaçon Google Translate ga qaytib ketilmaydi!
     """
     t_lang = (target_lang or "uz").strip().lower()
     if are_same_languages(source_lang, t_lang):
@@ -487,7 +487,7 @@ async def background_continuous_ai_worker(
         }
 
     try:
-        # Hozirgi ijro vaqtidan boshlab kelgusi barcha segmentlarni olamiz
+        # Hozirgi ijro vaqtidan boşlab kelgusi barça segmentlarni olamiz
         future_segments = [s for s in all_segments if s["end"] >= start_time]
         if not future_segments:
             future_segments = all_segments
@@ -495,15 +495,15 @@ async def background_continuous_ai_worker(
         curr_idx = 0
         batch_num = 0
         total_segs = len(future_segments)
-        logger.info("[Continuous AI] %s (%s) uchun uzluksiz tarjima boshlandi (%d ta gap)", video_id, t_lang, total_segs)
+        logger.info("[Continuous AI] %s (%s) uçun uzluksiz tarjima boşlandi (%d ta gap)", video_id, t_lang, total_segs)
 
         while curr_idx < total_segs:
-            # Agar foydalanuvchi boshqa videoga o'tgan bo'lsa, zudlik bilan to'xtatamiz!
+            # Agar foydalanuvçi boşqa videoga ötgan bölsa, zudlik bilan töxtatamiz!
             if CURRENT_ACTIVE_VIDEO_ID and CURRENT_ACTIVE_VIDEO_ID != video_id:
-                logger.info("[Continuous AI] %s to'xtatildi, yangi video: %s", video_id, CURRENT_ACTIVE_VIDEO_ID)
+                logger.info("[Continuous AI] %s töxtatildi, yangi video: %s", video_id, CURRENT_ACTIVE_VIDEO_ID)
                 break
 
-            # Partiya o'lchami: Hugging Face CPU uchun 6 ta gap (tez va yengil), OpenAI/OpenRouter uchun 10 ta gap
+            # Partiya ölçami: Hugging Face CPU uçun 6 ta gap (tez va yengil), OpenAI/OpenRouter uçun 10 ta gap
             batch_size = 10 if target_engine in ["openai", "openrouter"] else (6 if target_engine == "huggingface" else 12)
             batch = future_segments[curr_idx:curr_idx + batch_size]
 
@@ -520,7 +520,7 @@ async def background_continuous_ai_worker(
                     video_title=video_title
                 )
             except Exception as batch_err:
-                logger.warning("[Continuous AI] Partiya tarjimasida xatolik: %s. 2.5s dan so'ng qayta uriniladi", batch_err)
+                logger.warning("[Continuous AI] Partiya tarjimasida xatolik: %s. 2.5s dan söng qayta uriniladi", batch_err)
                 await asyncio.sleep(2.5)
                 continue
 
@@ -554,7 +554,7 @@ async def background_continuous_ai_worker(
                     "audio_url": audio_url
                 })
 
-            # Dastlabki 2 ta audio faylni tezkor sintezlash
+            # Dastlabki 2 ta audio faylni tezkor sintezlaş
             tts_count = min(2, len(upgraded_batch))
             tts_tasks = [
                 tts_engine.generate_speech_async(
@@ -567,14 +567,14 @@ async def background_continuous_ai_worker(
             if tts_tasks:
                 await asyncio.gather(*tts_tasks, return_exceptions=True)
 
-            # AI_UPGRADES ga birlashtiramiz (mavjud gaplarni takrorlamasdan)
+            # AI_UPGRADES ga birlaştiramiz (mavjud gaplarni takrorlamasdan)
             cur_timeline = AI_UPGRADES[upgrade_key]["timeline"]
             existing_starts = {round(s["start"], 2) for s in cur_timeline}
             for ub in upgraded_batch:
                 if round(ub["start"], 2) not in existing_starts:
                     cur_timeline.append(ub)
             cur_timeline.sort(key=lambda s: s["start"])
-            # Ketma-ket gaplar orasidagi so'z takrorini tozalash
+            # Ketma-ket gaplar orasidagi söz takrorini tozalaş
             for ci in range(len(cur_timeline) - 1):
                 prev_u = cur_timeline[ci].get("uzbek_text", "").strip()
                 curr_u = cur_timeline[ci + 1].get("uzbek_text", "").strip()
@@ -603,20 +603,20 @@ async def background_continuous_ai_worker(
             AI_UPGRADES[upgrade_key]["target_lang"] = t_lang
             AI_UPGRADES[upgrade_key]["timestamp"] = time.time()
             logger.info(
-                "[Continuous AI] %s %d-partiya (%d ta gap) tayyor. Jami %d ta AI gap keshda",
+                "[Continuous AI] %s %d-partiya (%d ta gap) tayyor. Jami %d ta AI gap keşda",
                 video_id, batch_num, len(upgraded_batch), len(cur_timeline)
             )
 
-            # Barcha audio fayllarni navbat orqali fonda to'liq sintezlash
+            # Barça audio fayllarni navbat orqali fonda töliq sintezlaş
             enqueue_segments_for_tts(video_id, upgraded_batch, voice)
 
-            # Pacing: OpenRouter bepul limitiga tushmaslik uchun 1.8s kutish
+            # Pacing: OpenRouter bepul limitiga tuşmaslik uçun 1.8s kutiş
             sleep_time = 1.8 if target_engine == "openrouter" else 0.1
             await asyncio.sleep(sleep_time)
 
-        logger.info("[Continuous AI] %s uchun barcha %d ta gap AI orqali tayyor", video_id, total_segs)
+        logger.info("[Continuous AI] %s uçun barça %d ta gap AI orqali tayyor", video_id, total_segs)
     except asyncio.CancelledError:
-        logger.info("[Continuous AI] %s fon vazifasi bekor qilindi (boshqa video ochildi)", video_id)
+        logger.info("[Continuous AI] %s fon vazifasi bekor qilindi (boşqa video oçildi)", video_id)
         return
     except Exception as e:
         logger.error("[Continuous AI] Xatolik: %s", e)
@@ -633,11 +633,11 @@ def get_dub_upgrades(
     since: float = 0.0,
 ):
     """
-    Kengaytma uchun tayyor bo'lgan AI tarjimalarni qaytarish.
+    Kengaytma uçun tayyor bölgan AI tarjimalarni qaytariş.
 
-    `since` — mijoz oxirgi marta olgan yangilanish vaqti (timestamp). Shundan beri yangi
-    partiya tayyor bo'lmagan bo'lsa, butun timeline qayta yuborilmaydi (uzun videolarda
-    har 2.5 soniyada yuzlab gaplarni qayta jo'natishning oldini oladi).
+    `since` — mijoz oxirgi marta olgan yangilaniş vaqti (timestamp). Şundan beri yangi
+    partiya tayyor bölmagan bölsa, butun timeline qayta yuborilmaydi (uzun videolarda
+    har 2.5 soniyada yuzlab gaplarni qayta jönatişning oldini oladi).
     """
     t_lang = (target_lang or "uz").strip().lower()
     upgrade_key = f"{video_id.strip()}_{voice.strip()}_{t_lang}"
@@ -707,9 +707,9 @@ async def process_video_dub(req: DubRequest):
     global CURRENT_ACTIVE_VIDEO_ID, ACTIVE_AI_TASKS
     video_id = req.video_id.strip()
 
-    # Boshqa videoga o'tilganda avvalgi videoning barcha AI jarayonlarini darhol to'xtatish
+    # Boşqa videoga ötilganda avvalgi videoning barça AI jarayonlarini darhol töxtatiş
     if CURRENT_ACTIVE_VIDEO_ID and CURRENT_ACTIVE_VIDEO_ID != video_id:
-        logger.info("[Server] Yangi video ochildi (%s). Avvalgi video (%s) AI vazifalari to'xtatilmoqda...", video_id, CURRENT_ACTIVE_VIDEO_ID)
+        logger.info("[Server] Yangi video oçildi (%s). Avvalgi video (%s) AI vazifalari töxtatilmoqda...", video_id, CURRENT_ACTIVE_VIDEO_ID)
         for _old_vid, old_task in list(ACTIVE_AI_TASKS.items()):
             if not old_task.done():
                 old_task.cancel()
@@ -724,10 +724,10 @@ async def process_video_dub(req: DubRequest):
         )
     )
     c_time = max(0.0, float(req.current_time or 0.0))
-    # Tezkor (0.3s) boshlash uchun dastlabki oyna 45-60 sekund (8-15 ta gap) bo'ladi
+    # Tezkor (0.3s) boşlaş uçun dastlabki oyna 45-60 sekund (8-15 ta gap) böladi
     w_secs = max(35.0, min(90.0, float(req.window_seconds or 45.0)))
 
-    # 1. Subtitrlarni olish (agar extension yuborgan bo'lsa yoki server keshi/API orqali)
+    # 1. Subtitrlarni oliş (agar extension yuborgan bölsa yoki server keshi/API orqali)
     if req.client_subtitles and isinstance(req.client_subtitles, list) and len(req.client_subtitles) > 0:
         logger.info("Brauzer kengaytmasidan %d ta subtitr qabul qilindi", len(req.client_subtitles))
         all_subtitles = clean_and_semantic_group(req.client_subtitles)
@@ -740,26 +740,26 @@ async def process_video_dub(req: DubRequest):
                 with open(cache_file, "w", encoding="utf-8") as f:
                     json.dump(all_subtitles, f, ensure_ascii=False, indent=2)
             except Exception as e:
-                logger.debug("Mijoz subtitrlarini keshga yozib bo'lmadi (%s): %s", video_id, e)
+                logger.debug("Mijoz subtitrlarini keşga yozib bölmadi (%s): %s", video_id, e)
     else:
         all_subtitles = await asyncio.to_thread(get_video_subtitles, video_id, target_lang)
 
     if not all_subtitles:
         return {
             "success": False,
-            "error": "Ushbu videoda subtitrlar topilmadi. Videoda subtitr mavjudligini tekshiring.",
+            "error": "Uşbu videoda subtitrlar topilmadi. Videoda subtitr mavjudligini tekşiring.",
             "video_id": video_id,
             "timeline": []
         }
 
-        # 2. Oynadagi qismlarni ajratish
+        # 2. Oynadagi qismlarni ajratiş
     window_end = c_time + w_secs
     window_segments = [
         s for s in all_subtitles
         if s["end"] >= c_time and s["start"] <= window_end
     ]
 
-    # 3. TEKSHIRUV: Ushbu oyna uchun AI segmentlari allaqachon tayyormi?
+    # 3. TEKSHIRUV: Uşbu oyna uçun AI segmentlari allaqaçon tayyormi?
     needs_ai_upgrade = engine_choice in ["openai", "openrouter", "huggingface"]
     upgrade_key = f"{video_id}_{voice}_{target_lang}"
     existing_ai_data = AI_UPGRADES.get(upgrade_key) or AI_UPGRADES.get(f"{video_id}_{voice}")
@@ -772,8 +772,8 @@ async def process_video_dub(req: DubRequest):
             if s["end"] >= c_time and s["start"] <= window_end and s.get("source") in ["openai", "openrouter", "huggingface"]
         ]
 
-    # Agar bu oynadagi barcha gaplar allaqachon AI da tayyor bo'lsa:
-    # TO'G'RIDAN-TO'G'RI 100% AI TIMELINE QAYTARAMIZ!
+    # Agar bu oynadagi barça gaplar allaqaçon AI da tayyor bölsa:
+    # TÖĞRIDAN-TÖĞRI 100% AI TIMELINE QAYTARAMIZ!
     if needs_ai_upgrade and len(ready_ai_segments) == len(window_segments) and len(window_segments) > 0:
         timeline = ready_ai_segments
         ai_count = len(timeline)
@@ -804,7 +804,7 @@ async def process_video_dub(req: DubRequest):
         enqueue_segments_for_tts(video_id, timeline, voice)
         return result
 
-    # Manba tilini aniqlash (har qanday til: ingliz, rus, turk, nemis, ispan, arab va b.)
+    # Manba tilini aniqlaş (har qanday til: ingliz, rus, turk, nemis, ispan, arab va b.)
     effective_source_lang = req.source_lang or "auto"
     if all_subtitles and all_subtitles[0].get("source_lang") and all_subtitles[0]["source_lang"] != "auto":
         effective_source_lang = all_subtitles[0]["source_lang"]
@@ -816,8 +816,8 @@ async def process_video_dub(req: DubRequest):
         model_name = "Asl matn (tarjimasiz)"
 
     # 4. 1-BOSQICH:
-    # Agar foydalanuvchi AI (OpenAI / OpenRouter / Hugging Face) tanlagan bo'lsa, to'g'ridan-to'g'ri o'sha dvijok bilan boshlaymiz!
-    # Shunda dastlabki gaplar ham, keyingilar ham bir xil modelda bo'ladi va tarjimalar aslo almashib ketmaydi.
+    # Agar foydalanuvçi AI (OpenAI / OpenRouter / Hugging Face) tanlagan bölsa, töğridan-töğri ösha dvijok bilan boşlaymiz!
+    # Şunda dastlabki gaplar ham, keyingilar ham bir xil modelda böladi va tarjimalar aslo almaşib ketmaydi.
     init_engine = engine_choice if needs_ai_upgrade else ("original" if is_same_lang else "google")
     init_model = model_name if needs_ai_upgrade else ("Asl matn (tarjimasiz)" if is_same_lang else "Google Translate")
 
@@ -841,7 +841,7 @@ async def process_video_dub(req: DubRequest):
     translated_segs = trans_res["segments"]
 
     for i, seg in enumerate(translated_segs):
-        # Agar ushbu gap AI_UPGRADES da allaqachon tayyor bo'lsa, uni AI da qoldiramiz (aslo Google ga qaytarmaymiz!)
+        # Agar uşbu gap AI_UPGRADES da allaqaçon tayyor bölsa, uni AI da qoldiramiz (aslo Google ga qaytarmaymiz!)
         match_ai = next((ai_s for ai_s in ready_ai_segments if abs(ai_s["start"] - seg["start"]) < 0.55), None)
         if match_ai:
             timeline.append(match_ai)
@@ -871,7 +871,7 @@ async def process_video_dub(req: DubRequest):
             "audio_url": audio_url
         })
 
-    # Backend darajasida timeline dublikatlarini qat'iy tozalash
+    # Backend darajasida timeline dublikatlarini qat'iy tozalaş
     deduped_timeline = []
     for s in timeline:
         if not deduped_timeline:
@@ -886,7 +886,7 @@ async def process_video_dub(req: DubRequest):
                 deduped_timeline[-1] = s
             continue
 
-        # Ketma-ket gaplar orasidagi so'z takrorini (tail-to-head overlap) tozalash
+        # Ketma-ket gaplar orasidagi söz takrorini (tail-to-head overlap) tozalaş
         prev_uz = prev.get("uzbek_text", "").strip()
         curr_uz = s.get("uzbek_text", "").strip()
         if prev_uz and curr_uz:
@@ -911,7 +911,7 @@ async def process_video_dub(req: DubRequest):
         s["index"] = idx
     timeline = deduped_timeline
 
-    # Dastlabki 1-ta audio bo'lakni tezkor sintezlash (0.5s da tayyor bo'ladi)
+    # Dastlabki 1-ta audio bölakni tezkor sintezlaş (0.5s da tayyor böladi)
     first_synthesized = False
     if timeline and timeline[0].get("uzbek_text"):
         try:
@@ -926,14 +926,14 @@ async def process_video_dub(req: DubRequest):
             first_synthesized = True
         except Exception as e:
             err = type(e).__name__ if not str(e) else str(e)
-            logger.warning("[TTS Initial Fast-Path] Ogohlantirish: %s", err)
+            logger.warning("[TTS Initial Fast-Path] Ogohlantiriş: %s", err)
 
-    # Qolgan barcha gaplarning audiosini fonda to'liq va ketma-ket sintezlab borish
+    # Qolgan barça gaplarning audiosini fonda töliq va ketma-ket sintezlab boriş
     next_start_idx = 1 if first_synthesized else 0
     if len(timeline) > next_start_idx:
         enqueue_segments_for_tts(video_id, timeline[next_start_idx:], voice)
 
-    # 5. 2-BOSQICH: Agar AI tanlangan bo'lsa (va bir xil til bo'lmasa!), butun videoni uzluksiz fonda AI ga tarjima qilamiz!
+    # 5. 2-BOSQICH: Agar AI tanlangan bölsa (va bir xil til bölmasa!), butun videoni uzluksiz fonda AI ga tarjima qilamiz!
     if needs_ai_upgrade and not is_same_lang:
         task = asyncio.create_task(
             background_continuous_ai_worker(

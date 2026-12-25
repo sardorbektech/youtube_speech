@@ -1,56 +1,56 @@
-# YouTube Uzbek Speaker — To'liq Texnik Arxitektura va Ishonchli Mahsulot Spetsifikatsiyasi (ABOUT.md)
+# YouTube Uzbek Speaker — Töliq Texnik Arxitektura va Işonçli Mahsulot Spetsifikatsiyasi (ABOUT.md)
 
-Ushbu hujjat **YouTube Uzbek Speaker** loyihasining to'liq texnik arxitekturasi, ma'lumotlar oqimi, xavfsizlik protokollari, podkastlar uchun suxandonlarni ajratish algoritmlari, gibrid sun'iy intellekt tarjima tizimlari va barcha amaliy yechimlarini o'z ichiga oladi. Ushbu qo'llanma boshqa dasturchi yoki Sun'iy Intellekt (AI) agentiga loyihani noldan 100% qayta yaratish (recreate), kengaytirish va qo'llab-quvvatlash imkoniyatini beradi.
+Uşbu hujjat **YouTube Uzbek Speaker** loyihasining töliq texnik arxitekturasi, ma'lumotlar oqimi, xavfsizlik protokollari, podkastlar uçun suxandonlarni ajratiş algoritmlari, gibrid sun'iy intellekt tarjima tizimlari va barça amaliy yeçimlarini öz içiga oladi. Uşbu qöllanma boşqa dasturçi yoki Sun'iy Intellekt (AI) agentiga loyihani noldan 100% qayta yaratiş (recreate), kengaytiriş va qöllab-quvvatlaş imkoniyatini beradi.
 
 ---
 
 ## 1. Loyihaning Maqsadi va Asosiy Imkoniyatlari
 
 ### 1.1. Asosiy Maqsad
-YouTube platformasidagi istalgan videoni (ma'ruzalar, intervyular, podkastlar, hujjatli filmlar, IT-darsliklar va ko'ngilochar kontentlar) to'g'ridan-to'g'ri brauzer ichida o'zbek, qoraqalpoq, rus yoki ingliz tillariga real-vaqt rejimida (real-time) sinxron tarjima qilish, insoniy neyron ovozda (TTS) dublyaj qilish hamda video kadrlariga millisekund darajasida moslashtirib eshittirish.
+YouTube platformasidagi istalgan videoni (ma'ruzalar, intervyular, podkastlar, hujjatli filmlar, IT-darsliklar va köngiloçar kontentlar) töğridan-töğri brauzer içida özbek, qoraqalpoq, rus yoki ingliz tillariga real-vaqt rejimida (real-time) sinxron tarjima qiliş, insoniy neyron ovozda (TTS) dublyaj qiliş hamda video kadrlariga millisekund darajasida moslaştirib eşittiriş.
 
 ### 1.2. Asosiy Imkoniyatlari
-- **Ko'p Tilli Dublyaj (Multilingual Target Support):**
-  - 🇺🇿 **O'zbekcha (`uz`)**: `uz-UZ-SardorNeural` (Erkak), `uz-UZ-MadinaNeural` (Ayol).
-  - 🇺🇿 **Qoraqalpoqcha (`kaa`)**: Qoraqalpoq tili uchun maxsus moslashtirilgan ovoz va tarjima.
-  - 🇷🇺 **Ruscha (`ru`)**: `ru-RU-DmitryNeural` (Erkak), `ru-RU-SvetlanaNeural` (Ayol).
-  - 🇬🇧 **Inglizcha (`en`)**: `en-US-GuyNeural` (Erkak), `en-US-JennyNeural` (Ayol).
-- **Podcast va Ko'p Ovozli Suhbatlarni To'g'ri Ajratish (Multi-Speaker Dialogue Separation):**
-  - Podkast va intervyularda YouTube subtitrlaridagi suxandon almashish belgilari (`>>`, `— `, `- [Katta harf]`, `Speaker 1:`, `Host:`, `Guest:`) saqlanadi va yangi suxandon chegarasi sifatida aniqlanadi.
-  - Bitta subtitr qatori ichida bir nechta odam gapirsa (`split_multi_speaker_snippets`), ular har bir suxandon uchun mustaqil vaqt oralig'i bilan bo'lib chiqiladi.
-  - Savoldan so'ng to'xtalish (`ends_with_q and gap >= 0.18s`) bo'lsa, javob beruvchi odam uchun yangi segment ochiladi. Odamlarning gaplari bir-birinikiga chalkashib ketmaydi.
-  - Podkastlarda gap davomiyligi 6.0 soniyadan oshmasligi ta'minlanadi (kadr almashuvlariga moslashadi).
-- **Uzluksiz Dublyaj va So'zlarni Boshidan Yeyilmasligi (Zero-Gap Continuous Dubbing):**
-  - Taymline kelishi bilanoq dastlabki 4 ta audio segment (`0, 1, 2, 3`) darhol fonda keshlanadi.
-  - Ijro davomida doimiy ravishda oldindagi 3 ta segment avans tariqasida yuklab boriladi (`preloadUpcoming`).
-  - `playSegment` da so'zlarni boshidan yutib yuboruvchi `seekOffset` xatosi yo'qotilgan: har bir gap 0-sekunddan toza va jarangdor boshlanadi.
-  - Suxandon almashinuvida avvalgi audio dumi `<= 0.35s` qolgan bo'lsa, keyingi suxandon o'z vaqtida, hech qanday to'xtalishsiz gap boshlaydi.
-- **Takrorlanishlarga Qarshi Kuchli Deduplikatsiya (Anti-Stuttering & De-duplication):**
-  - Ketma-ket bir xil subtitrlarni qayta aytishni to'liq bloklash (`playedSegmentKeys`).
-  - Rolling window (siljuvchi qatorlar) takrorlarini tozalash.
-  - Gap ichidagi duduqlanishlar (masalan, 'biz biz bugun') va so'z takrorlarini avtomatik tozalash (`clean_repeated_phrases`).
-  - **Tail-to-head overlap trimming:** Yangi gapning boshlanishi avvalgi gapning oxirgi so'zlarini takrorlasa, kesh va taymline darajasida avtomatik kesib tashlanadi.
-- **Gibrid va Ko'p Pog'onali Tarjima Tizimi:**
-  - **OpenAI LLM AI (`gpt-5.6-luna`, `gpt-4o`, `gpt-4o-mini`):** Rasmiy OpenAI API kaliti (`OPENAI_API_KEY`) orqali to'g'ridan-to'g'ri integratsiya. Standart GPT modeli sifatida `gpt-5.6-luna` tanlangan. Tarjima modeli o'zgartirilishi bilan pleyerning veb dizayni, suzuvchi nishoni va dublyaj oynasi bir zumda sinxronlashadi.
+- **Köp Tilli Dublyaj (Multilingual Target Support):**
+  - 🇺🇿 **Özbekça (`uz`)**: `uz-UZ-SardorNeural` (Erkak), `uz-UZ-MadinaNeural` (Ayol).
+  - 🇺🇿 **Qoraqalpoqça (`kaa`)**: Qoraqalpoq tili uçun maxsus moslaştirilgan ovoz va tarjima.
+  - 🇷🇺 **Rusça (`ru`)**: `ru-RU-DmitryNeural` (Erkak), `ru-RU-SvetlanaNeural` (Ayol).
+  - 🇬🇧 **Inglizça (`en`)**: `en-US-GuyNeural` (Erkak), `en-US-JennyNeural` (Ayol).
+- **Podcast va Köp Ovozli Suhbatlarni Töğri Ajratiş (Multi-Speaker Dialogue Separation):**
+  - Podkast va intervyularda YouTube subtitrlaridagi suxandon almaşiş belgilari (`>>`, `— `, `- [Katta harf]`, `Speaker 1:`, `Host:`, `Guest:`) saqlanadi va yangi suxandon çegarasi sifatida aniqlanadi.
+  - Bitta subtitr qatori içida bir neçta odam gapirsa (`split_multi_speaker_snippets`), ular har bir suxandon uçun mustaqil vaqt oraliği bilan bölib çiqiladi.
+  - Savoldan söng töxtaliş (`ends_with_q and gap >= 0.18s`) bölsa, javob beruvçi odam uçun yangi segment oçiladi. Odamlarning gaplari bir-birinikiga çalkaşib ketmaydi.
+  - Podkastlarda gap davomiyligi 6.0 soniyadan oşmasligi ta'minlanadi (kadr almaşuvlariga moslaşadi).
+- **Uzluksiz Dublyaj va Sözlarni Boşidan Yeyilmasligi (Zero-Gap Continuous Dubbing):**
+  - Taymline kelişi bilanoq dastlabki 4 ta audio segment (`0, 1, 2, 3`) darhol fonda keşlanadi.
+  - Ijro davomida doimiy ravişda oldindagi 3 ta segment avans tariqasida yuklab boriladi (`preloadUpcoming`).
+  - `playSegment` da sözlarni boşidan yutib yuboruvçi `seekOffset` xatosi yöqotilgan: har bir gap 0-sekunddan toza va jarangdor boşlanadi.
+  - Suxandon almaşinuvida avvalgi audio dumi `<= 0.35s` qolgan bölsa, keyingi suxandon öz vaqtida, heç qanday töxtalişsiz gap boşlaydi.
+- **Takrorlanişlarga Qarşi Kuçli Deduplikatsiya (Anti-Stuttering & De-duplication):**
+  - Ketma-ket bir xil subtitrlarni qayta aytişni töliq bloklaş (`playedSegmentKeys`).
+  - Rolling window (siljuvçi qatorlar) takrorlarini tozalaş.
+  - Gap içidagi duduqlanişlar (masalan, 'biz biz bugun') va söz takrorlarini avtomatik tozalaş (`clean_repeated_phrases`).
+  - **Tail-to-head overlap trimming:** Yangi gapning boşlanişi avvalgi gapning oxirgi sözlarini takrorlasa, keş va taymline darajasida avtomatik kesib taşlanadi.
+- **Gibrid va Köp Poğonali Tarjima Tizimi:**
+  - **OpenAI LLM AI (`gpt-5.6-luna`, `gpt-4o`, `gpt-4o-mini`):** Rasmiy OpenAI API kaliti (`OPENAI_API_KEY`) orqali töğridan-töğri integratsiya. Standart GPT modeli sifatida `gpt-5.6-luna` tanlangan. Tarjima modeli özgartirilişi bilan pleyerning veb dizayni, suzuvçi nişoni va dublyaj oynasi bir zumda sinxronlaşadi.
   - **Google Translate (Semantik GTX + translate.google.com/m fallback):** 0.2 soniyada ultra-tezkor, xarajatlarsiz va 100% barqaror.
-  - **Lokal Hugging Face AI (`OvozifyLabs/nllb-200-uz-en-v1`):** Mahalliy kompyuterda oflayn, token va internet talab qilmasdan ishlaydigan neyron model.
-  - **OpenRouter AI (LLM):** `openrouter/free`, `gemini-2.0-flash:free`, `llama-3.3-70b-instruct`, `deepseek-chat` va barcha maxsus modellar.
-  - **Qat'iy Tanlangan Model (Zero-Google Stealth Fallback):** Foydalanuvchi qaysi tarjima modelini tanlasa, faqat o'sha model olinadi. Boshlang'ich oynada ham, keyingilarida ham Google Translate ga yashirin o'tish yoki fallback butunlay yo'q qilingan. Agar kalit topilmasa yoki API xato bersa, tushunarli xabar chiqariladi.
-  - **Video Kontekstini Tushunish:** YouTube video nomi (`video_title`) AI promptiga uzatilib, AI qaysi mavzuda gap ketayotganini bilib tarjima qiladi.
-  - **Edge TTS Fonetik Moslashtiruvchisi:** AI tarjimani shunchaki yozmasdan, Edge TTS to'g'ri o'qishi uchun `oʻ` va `gʻ` harflari, sonlar va sanalarni so'z bilan, ilmiy atamalarni tushunarli qilib yozadi.
-  - **Uzluksiz Continuous AI Worker:** Tanlangan AI orqali butun video partiyalarda uzluksiz tarjima qilib chiqiladi.
-- **Soddalashtirilgan Video Pleyer HUD (Ekranni Toza Saqlash):**
-  - Pleyerning yuqori chap burchagidagi ko'rsatkich faqat video boshida yoki yuklanayotganda `⏳ Dublyaj tayyorlanmoqda...` deb chiqadi.
-  - Tayyor bo'lgach, `✅ Dublyaj tayyor` deb 2.5 soniya ko'rinadi va **butunlay yashirinadi**.
-  - Video davomida ekranda xalaqit beruvchi bildirishnomalar chiqmaydi. To'liq jonli monitoring esa kengaytma Popup oynasida ko'rinadi.
+  - **Lokal Hugging Face AI (`OvozifyLabs/nllb-200-uz-en-v1`):** Mahalliy kompyuterda oflayn, token va internet talab qilmasdan işlaydigan neyron model.
+  - **OpenRouter AI (LLM):** `openrouter/free`, `gemini-2.0-flash:free`, `llama-3.3-70b-instruct`, `deepseek-chat` va barça maxsus modellar.
+  - **Qat'iy Tanlangan Model (Zero-Google Stealth Fallback):** Foydalanuvçi qaysi tarjima modelini tanlasa, faqat ösha model olinadi. Boşlanğiç oynada ham, keyingilarida ham Google Translate ga yaşirin ötiş yoki fallback butunlay yöq qilingan. Agar kalit topilmasa yoki API xato bersa, tuşunarli xabar çiqariladi.
+  - **Video Kontekstini Tuşuniş:** YouTube video nomi (`video_title`) AI promptiga uzatilib, AI qaysi mavzuda gap ketayotganini bilib tarjima qiladi.
+  - **Edge TTS Fonetik Moslaştiruvçisi:** AI tarjimani şunçaki yozmasdan, Edge TTS töğri öqişi uçun `oʻ` va `gʻ` harflari, sonlar va sanalarni söz bilan, ilmiy atamalarni tuşunarli qilib yozadi.
+  - **Uzluksiz Continuous AI Worker:** Tanlangan AI orqali butun video partiyalarda uzluksiz tarjima qilib çiqiladi.
+- **Soddalaştirilgan Video Pleyer HUD (Ekranni Toza Saqlaş):**
+  - Pleyerning yuqori çap burçagidagi körsatkiç faqat video boşida yoki yuklanayotganda `⏳ Dublyaj tayyorlanmoqda...` deb çiqadi.
+  - Tayyor bölgaç, `✅ Dublyaj tayyor` deb 2.5 soniya körinadi va **butunlay yaşirinadi**.
+  - Video davomida ekranda xalaqit beruvçi bildirişnomalar çiqmaydi. Töliq jonli monitoring esa kengaytma Popup oynasida körinadi.
 - **Fondagi YouTube Pleyeri va Fon Jarayonlari (Background Keepalive):**
-  - Boshqa dasturga o'tilganda yoki brauzer minimallashtirilganda ham audio sinxronizatsiyasi to'xtab qolmaydi.
-- **Ikki Yo'nalishli Mustaqil Ovoz (Dual-Track Audio):**
-  - YouTube'ning asl ovozi o'chmaydi; dublyaj alohida o'ynaladi va foydalanuvchi tarjima balandligini (0%–100%) sozlashi mumkin.
-- **Tezkor Klaviatura Buyrug'i (`Alt+U`):**
-  - Kengaytma popupini ochmasdan, YouTube sahifasining o'zida `Alt+U` orqali dublyajni yoqish/to'xtatish.
-- **Avtomatik LRU Kesh Tozalash (1.5 GB limit):**
-  - Disk to'lib ketishini oldini oluvchi Least-Recently-Used tozalash mexanizmi.
+  - Boşqa dasturga ötilganda yoki brauzer minimallaştirilganda ham audio sinxronizatsiyasi töxtab qolmaydi.
+- **Ikki Yönalişli Mustaqil Ovoz (Dual-Track Audio):**
+  - YouTube'ning asl ovozi öçmaydi; dublyaj alohida öynaladi va foydalanuvçi tarjima balandligini (0%–100%) sozlaşi mumkin.
+- **Tezkor Klaviatura Buyruği (`Alt+U`):**
+  - Kengaytma popupini oçmasdan, YouTube sahifasining özida `Alt+U` orqali dublyajni yoqish/to'xtatish.
+- **Avtomatik LRU Keş Tozalaş (1.5 GB limit):**
+  - Disk tölib ketişini oldini oluvçi Least-Recently-Used tozalaş mexanizmi.
 
 ---
 
@@ -204,159 +204,159 @@ YouTube Speaker/
 
 ## 4. Backend Modullari Texnik Spetsifikatsiyasi
 
-### 4.1. `backend/server.py` — API Shlyuzi, Xavfsizlik va Kesh Menejeri
+### 4.1. `backend/server.py` — API Şlyuzi, Xavfsizlik va Keş Menejeri
 - **Asosiy manzil:** `http://127.0.0.1:8000`.
 - **Origin & CSRF Himoyasi (`SecurityOriginMiddleware`):**
-  Zararli saytlar orqali foydalanuvchining lokal tarmog'iga uyushtiriladigan localhost CSRF yoki DNS rebinding hujumlarini bartaraf etish uchun har bir kiruvchi so'rov tekshiriladi:
+  Zararli saytlar orqali foydalanuvçining lokal tarmoğiga uyuştiriladigan localhost CSRF yoki DNS rebinding hujumlarini bartaraf etiş uçun har bir kiruvçi sörov tekşiriladi:
   - Ruxsat etilgan: `chrome-extension://*`, `https://www.youtube.com`, `https://m.youtube.com`, `https://music.youtube.com`, `http://127.0.0.1`, `http://localhost`.
-  - Noma'lum manbalar uchun: `403 Forbidden` qaytariladi.
-  - Chrome Private Network Access (PNA) va CORS Preflight (OPTIONS) to'liq qo'llab-quvvatlanadi.
-  - Range so'rovlari va mijoz aloqani uzganda (seeking) Starlette `RuntimeError` bermasligi uchun sof ASGI middleware qo'llanilgan.
-- **LRU Kesh Tozalash Siyosati (`cleanup_cache_lru`):**
-  `cache/audio` papkasi tekshiriladi. Agar umumiy hajm 1.5 GB dan oshsa, eng oxirgi marta foydalanilgan vaqti (`st_atime`) bo'yicha eng eski fayllar avtomatik o'chiriladi. 14 kundan oshgan yoki 0 baytli fayllar tozalanadi.
+  - Noma'lum manbalar uçun: `403 Forbidden` qaytariladi.
+  - Chrome Private Network Access (PNA) va CORS Preflight (OPTIONS) töliq qöllab-quvvatlanadi.
+  - Range sörovlari va mijoz aloqani uzganda (seeking) Starlette `RuntimeError` bermasligi uçun sof ASGI middleware qöllanilgan.
+- **LRU Keş Tozalaş Siyosati (`cleanup_cache_lru`):**
+  `cache/audio` papkasi tekşiriladi. Agar umumiy hajm 1.5 GB dan oşsa, eng oxirgi marta foydalanilgan vaqti (`st_atime`) böyiça eng eski fayllar avtomatik öçiriladi. 14 kundan oşgan yoki 0 baytli fayllar tozalanadi.
 - **Windows Proactor Bug Patch:**
-  Chrome ulanishni to'satdan uzganda (`TCP RST`) `ConnectionResetError: [WinError 10054]` xatosi bilan server qulamasligi uchun `_call_connection_lost` xavfsiz holatga keltirilgan.
-- **TTS Navbati va Mustaqil Ishchi (`TTS_QUEUE` & `tts_queue_worker`):**
-  Segmentlar tarjima qilingach, ularning audiosi fonda ketma-ket generatsiya qilinadi. Brauzer so'raganda audio allaqachon tayyor turadi.
+  Chrome ulanişni tösatdan uzganda (`TCP RST`) `ConnectionResetError: [WinError 10054]` xatosi bilan server qulamasligi uçun `_call_connection_lost` xavfsiz holatga keltirilgan.
+- **TTS Navbati va Mustaqil Işçi (`TTS_QUEUE` & `tts_queue_worker`):**
+  Segmentlar tarjima qilingaç, ularning audiosi fonda ketma-ket generatsiya qilinadi. Brauzer söraganda audio allaqaçon tayyor turadi.
 - **Uzluksiz Continuous AI Worker (`background_continuous_ai_worker`):**
-  OpenRouter yoki Mahalliy HF tanlanganda, dastlabki 5 ta gap tezkor generatsiya qilinib 2-3 soniyada AI ga o'tiladi, qolgan barcha gaplar fonda 6-8 tadan partiyalarda uzluksiz tarjima qilinadi. Natijada video davomida Google Translate ga qaytish bo'lmaydi.
+  OpenRouter yoki Mahalliy HF tanlanganda, dastlabki 5 ta gap tezkor generatsiya qilinib 2-3 soniyada AI ga ötiladi, qolgan barça gaplar fonda 6-8 tadan partiyalarda uzluksiz tarjima qilinadi. Natijada video davomida Google Translate ga qaytiş bölmaydi.
 - **Audio Matn Xaritasi (`record_audio_text`):**
-  Keshda bo'lmagan audio fayl so'ralsa, 404 berish o'rniga on-demand (joyida) sintez qilib uzatadi.
+  Keşda bölmagan audio fayl söralsa, 404 beriş örniga on-demand (joyida) sintez qilib uzatadi.
 
 ---
 
-### 4.2. `backend/transcriber.py` — Subtitrlarni Olish, Podkast Suxandon Ajratish va Deduplikatsiya
-- **1-Bosqich: Zaxira Zanjiri (Fallback Chain):**
-  1. `YouTubeTranscriptApi` orqali rasmiy yoki avtomatik subtitrlarni olish.
-  2. Topilmasa, `yt-dlp --write-auto-subs` orqali VTT formatida yuklab olish.
-- **2-Bosqich: Podkast va Ko'p Ovozli Suhbatlarni Ajratish:**
-  - Subtitrlardagi suxandon almashish teglari (`>>`, `— `, `- [Katta harf]`, `Speaker \d+:`, `Host:`, `Guest:`) aniqlanadi.
-  - `split_multi_speaker_snippets`: Bitta subtitr ichida ikki kishi gapirsa (masalan, `">> How are you? >> Good."`), ularning matni alohida ajratilib, belgi uzunligiga qarab vaqt oraliqlari taqsimlanadi.
-  - `strip_speaker_markers`: Matn TTS ga yuborilishidan oldin `>>` va tire kabi belgilar tozalanadi (Edge TTS ularni o'qib yubormaydi).
-  - Savol-javob to'xtalishi (`ends_with_q and gap >= 0.18s`) paydo bo'lganda yangi suxandon uchun darhol yangi segment ochiladi.
-  - Podkastlarda maksimal gap davomiyligi 6.0s bilan cheklanadi (kadrlar kesilishiga mos keladi).
-- **3-Bosqich: Mazmuniy Yaxlitlash (`clean_and_semantic_group`):**
-  - Uzuq-yuluq so'zlarni to'liq gaplarga birlashtiradi (`. ? !` belgilari va o'tish so'zlari orqali).
-  - Har bir segment uchun `max_window = round(dur + pause_after, 2)` aniq hisoblanadi.
-- **4-Bosqich: 4 Qavatli Deduplikatsiya:**
-  1. `deduplicate_identical_consecutive_snippets`: Ketma-ket kelgan bir xil subtitrlarni o'chirish.
-  2. `deduplicate_rolling_window_captions`: YouTube'ning siljuvchi va takrorlanuvchi avtomatik subtitrlarini tekislash.
-  3. `deduplicate_internal_stutters`: Gap ichidagi so'z takrorlarini tozalash.
-  4. `tail_to_head_overlap_trimming`: Yangi gapning boshlanishi avvalgi gapning oxirgi so'zlarini takrorlasa (1..4 so'z), avtomatik qirqib tashlash.
+### 4.2. `backend/transcriber.py` — Subtitrlarni Oliş, Podkast Suxandon Ajratiş va Deduplikatsiya
+- **1-Bosqiç: Zaxira Zanjiri (Fallback Chain):**
+  1. `YouTubeTranscriptApi` orqali rasmiy yoki avtomatik subtitrlarni oliş.
+  2. Topilmasa, `yt-dlp --write-auto-subs` orqali VTT formatida yuklab oliş.
+- **2-Bosqiç: Podkast va Köp Ovozli Suhbatlarni Ajratiş:**
+  - Subtitrlardagi suxandon almaşiş teglari (`>>`, `— `, `- [Katta harf]`, `Speaker \d+:`, `Host:`, `Guest:`) aniqlanadi.
+  - `split_multi_speaker_snippets`: Bitta subtitr içida ikki kişi gapirsa (masalan, `">> How are you? >> Good."`), ularning matni alohida ajratilib, belgi uzunligiga qarab vaqt oraliqlari taqsimlanadi.
+  - `strip_speaker_markers`: Matn TTS ga yuborilişidan oldin `>>` va tire kabi belgilar tozalanadi (Edge TTS ularni öqib yubormaydi).
+  - Savol-javob töxtalişi (`ends_with_q and gap >= 0.18s`) paydo bölganda yangi suxandon uçun darhol yangi segment oçiladi.
+  - Podkastlarda maksimal gap davomiyligi 6.0s bilan çeklanadi (kadrlar kesilişiga mos keladi).
+- **3-Bosqiç: Mazmuniy Yaxlitlaş (`clean_and_semantic_group`):**
+  - Uzuq-yuluq sözlarni töliq gaplarga birlaştiradi (`. ? !` belgilari va ötiş sözlari orqali).
+  - Har bir segment uçun `max_window = round(dur + pause_after, 2)` aniq hisoblanadi.
+- **4-Bosqiç: 4 Qavatli Deduplikatsiya:**
+  1. `deduplicate_identical_consecutive_snippets`: Ketma-ket kelgan bir xil subtitrlarni öçiriş.
+  2. `deduplicate_rolling_window_captions`: YouTube'ning siljuvçi va takrorlanuvçi avtomatik subtitrlarini tekislaş.
+  3. `deduplicate_internal_stutters`: Gap içidagi söz takrorlarini tozalaş.
+  4. `tail_to_head_overlap_trimming`: Yangi gapning boşlanişi avvalgi gapning oxirgi sözlarini takrorlasa (1..4 söz), avtomatik qirqib taşlaş.
 
 ---
 
-### 4.3. `backend/translator.py` — Gibrid va Ko'p Pog'onali Tarjima Tizimi
+### 4.3. `backend/translator.py` — Gibrid va Köp Poğonali Tarjima Tizimi
 - **1. OpenAI LLM Integratsiyasi (`translate_with_openai`):**
-  - `https://api.openai.com/v1/chat/completions` endpointi orqali to'g'ridan-to'g'ri bog'lanish.
+  - `https://api.openai.com/v1/chat/completions` endpointi orqali töğridan-töğri boğlaniş.
   - `OPENAI_API_KEY` (Bearer token) orqali autentifikatsiya.
-  - Modellari: `gpt-5.6-luna` (standart GPT modeli), `gpt-4o`, `gpt-4o-mini`, `o1` va barcha chat completion modellari.
-  - JSON ID-based prompt (`[{"id": 0, "tr": "..."}]`) orqali har bir gap aniq tartibda o'z o'rniga tushadi va desinxronizatsiya bo'lmaydi.
-  - Edge TTS fonetik moslashuvi: oʻ, gʻ harflari, son va sanalarni so'z bilan yozish, video nomi kontekstini hisobga olish.
+  - Modellari: `gpt-5.6-luna` (standart GPT modeli), `gpt-4o`, `gpt-4o-mini`, `o1` va barça chat completion modellari.
+  - JSON ID-based prompt (`[{"id": 0, "tr": "..."}]`) orqali har bir gap aniq tartibda öz örniga tuşadi va desinxronizatsiya bölmaydi.
+  - Edge TTS fonetik moslaşuvi: ö, ğ harflari, son va sanalarni söz bilan yoziş, video nomi kontekstini hisobga oliş.
 - **2. OpenRouter AI Integratsiyasi (`translate_with_openrouter`):**
   - `https://openrouter.ai/api/v1/chat/completions` endpointi orqali erkin va tijoriy LLM modellari.
-  - `OPENROUTER_API_KEY` orqali ishlaydi, HTTP 429 xatoliklarida avtomatik eksponentsial qayta urinish (`retry-after`).
+  - `OPENROUTER_API_KEY` orqali işlaydi, HTTP 429 xatoliklarida avtomatik eksponentsial qayta uriniş (`retry-after`).
 - **3. Google Translate Semantik (Standart):**
-  - 0.20–0.25 soniyada butun oynani tanlangan tilga (uz, kaa, ru, en) o'giradi.
-  - Agar GTX endpointi vaqtincha 429 xatolik bersa, avtomatik ravishda `translate.google.com/m` zaxirasiga o'tadi (100% kafolatlangan barqarorlik).
+  - 0.20–0.25 soniyada butun oynani tanlangan tilga (uz, kaa, ru, en) ögiradi.
+  - Agar GTX endpointi vaqtinça 429 xatolik bersa, avtomatik ravişda `translate.google.com/m` zaxirasiga ötadi (100% kafolatlangan barqarorlik).
 - **4. Mahalliy Hugging Face Modeli (`OvozifyLabs/nllb-200-uz-en-v1`):**
-  - Foydalanuvchi ushbu modelni tanlaganda, lokal `models/OvozifyLabs/...` papkasidan yuklanadi.
-  - Hech qanday tashqi internet yoki token talab qilmaydi.
-  - `HF_TRANSLATION_LOCK` (Thread-Safety Lock) orqali parallel chaqiruvlarda xotira buzilishidan himoyalangan.
+  - Foydalanuvçi uşbu modelni tanlaganda, lokal `models/OvozifyLabs/...` papkasidan yuklanadi.
+  - Heç qanday taşqi internet yoki token talab qilmaydi.
+  - `HF_TRANSLATION_LOCK` (Thread-Safety Lock) orqali parallel çaqiruvlarda xotira buzilişidan himoyalangan.
 - **5. Qat'iy Model Tanlovi (Zero-Google Stealth Fallback):**
-  - Foydalanuvchi qaysi tarjima modelini tanlasa (OpenAI, OpenRouter, HF), tizim dastlabki daqiqalarda ham, fonda ham faqat shu modeldan foydalanadi.
-  - Ilgari mavjud bo'lgan "dastlabki 45s Google Translate orqali boshlash" butunlay olib tashlangan.
-  - API kaliti bo'lmasa yoki API xatolik bersa, Google Translate ga o'tmaydi — foydalanuvchiga aniq ogohlantirish xabari chiqariladi.
-- **6. Tashqi API-larni Tejamkor Boshqarish (Zero-Redundant & Deduplication):**
-  - **Bir Xil Tillar Uchun To'g'ridan-To'g'ri O'tish (`are_same_languages`)**: Subtitr tili va maqsadli til bir xil bo'lsa (`en` ➔ `en`, `ru` ➔ `ru`, `uz` ➔ `uz`), Google Translate, OpenAI, OpenRouter va HF API-lari **100% chetlab o'tiladi** (0 ta HTTP chaqiruv).
+  - Foydalanuvçi qaysi tarjima modelini tanlasa (OpenAI, OpenRouter, HF), tizim dastlabki daqiqalarda ham, fonda ham faqat şu modeldan foydalanadi.
+  - Ilgari mavjud bölgan "dastlabki 45s Google Translate orqali boşlaş" butunlay olib taşlangan.
+  - API kaliti bölmasa yoki API xatolik bersa, Google Translate ga ötmaydi — foydalanuvçiga aniq ogohlantiriş xabari çiqariladi.
+- **6. Taşqi API-larni Tejamkor Boşqariş (Zero-Redundant & Deduplication):**
+  - **Bir Xil Tillar Uçun Töğridan-Töğri Ötiş (`are_same_languages`)**: Subtitr tili va maqsadli til bir xil bölsa (`en` ➔ `en`, `ru` ➔ `ru`, `uz` ➔ `uz`), Google Translate, OpenAI, OpenRouter va HF API-lari **100% çetlab ötiladi** (0 ta HTTP çaqiruv).
   - **In-Batch Deduplication**: Bir vaqt oynasida takroriy gaplar ("Thank you.", "Okay.") faqat 1 marta tarjima API ga uzatiladi va natijalar xaritalanadi.
-  - **Belgi va Musiqa Ramzlarini O'tkazish**: `[Music]`, `♪`, raqamlar va tinish belgilari tarjimaga yuborilmaydi.
+  - **Belgi va Musiqa Ramzlarini Ötkaziş**: `[Music]`, `♪`, raqamlar va tiniş belgilari tarjimaga yuborilmaydi.
 - **7. Maxsus Neyron Modellari (`tahrirchi/dilmash` va `nllb-200`):**
-  - O'zbek, Qoraqalpoq, Rus va Ingliz tillari uchun Dilmash neyron korpusi qo'llab-quvvatlanadi (`kaa_Latn`, `uzn_Latn`, `rus_Cyrl`, `eng_Latn`).
+  - Özbek, Qoraqalpoq, Rus va Ingliz tillari uçun Dilmaş neyron korpusi qöllab-quvvatlanadi (`kaa_Latn`, `uzn_Latn`, `rus_Cyrl`, `eng_Latn`).
 
 ---
 
 ### 4.4. `backend/logger.py` — Strukturalangan Markaziy Logging Moduli
-- Global GEMINI.md Qoida 12 talablariga to'liq mos keladi.
+- Global GEMINI.md Qoida 12 talablariga töliq mos keladi.
 - Standart `logging.Formatter` orqali sana, vaqt, log darajasi (`DEBUG`, `INFO`, `WARNING`, `ERROR`) va submodul nomi bilan xabarlar yoziladi.
-- Maxfiy kalitlar va tokenlar loglarga aslo tushmaydi.
-- `except: pass` kabi xatoliklarni yutish o'rniga, barcha tashqi chaqiruvlar `logger.debug` yoki `logger.warning` orqali qayd etiladi.
+- Maxfiy kalitlar va tokenlar loglarga aslo tuşmaydi.
+- `except: pass` kabi xatoliklarni yutiş örniga, barça taşqi çaqiruvlar `logger.debug` yoki `logger.warning` orqali qayd etiladi.
 
 ---
 
-### 4.4. `backend/tts_engine.py` — Neyron Nutq Sintezi va FFmpeg Tezlashtirish
-- **Ko'p Tilli Ovozlar:**
+### 4.4. `backend/tts_engine.py` — Neyron Nutq Sintezi va FFmpeg Tezlaştiriş
+- **Köp Tilli Ovozlar:**
   - `uz`: `uz-UZ-SardorNeural`, `uz-UZ-MadinaNeural`.
   - `ru`: `ru-RU-DmitryNeural`, `ru-RU-SvetlanaNeural`.
   - `en`: `en-US-GuyNeural`, `en-US-JennyNeural`.
 - **Dublikat Generatsiya Qulfi (`IN_FLIGHT_TASKS`):**
-  Bir vaqtda bir xil matn va ovoz uchun TTS so'rovi kelsa, ikkinchi so'rov qayta sintez qilmasdan birinchisining natijasini kutib oladi. Bu Windows tizimidagi fayl bloklanishi (`WinError 32`) va 0 baytli fayllarni yo'qotadi.
-- **Dinamik `atempo` Tezlashtirish:**
-  O'zbekcha audio davomiyligi asl gap davomiyligidan uzun bo'lsa, audio ohangini (pitch) buzmasdan `atempo` filtri orqali 1.40x gacha mayin tezlashtirilib, `max_window` ichiga kiritiladi.
+  Bir vaqtda bir xil matn va ovoz uçun TTS sörovi kelsa, ikkinçi sörov qayta sintez qilmasdan birinçisining natijasini kutib oladi. Bu Windows tizimidagi fayl bloklanişi (`WinError 32`) va 0 baytli fayllarni yöqotadi.
+- **Dinamik `atempo` Tezlaştiriş:**
+  Özbekça audio davomiyligi asl gap davomiyligidan uzun bölsa, audio ohangini (pitch) buzmasdan `atempo` filtri orqali 1.40x gaça mayin tezlaştirilib, `max_window` içiga kiritiladi.
 - **Xavfsiz Sukunatli Fallback:**
-  Kutilmagan xatoliklarda audio keshini zararlamaslik uchun vaqtinchalik sukunatli fayl qaytariladi.
+  Kutilmagan xatoliklarda audio keşini zararlamaslik uçun vaqtinçalik sukunatli fayl qaytariladi.
 
 ---
 
-### 4.5. `backend/uzbek_normalizer.py` — O'zbek Tili Fonetik Normalizatori
-- **O'zbek Tili Normalizatori:**
-  - Apostroflar va tutuq belgilarini standartlashtirish (`o'`, `oʻ`, `g'`, `gʻ`).
-  - Raqamlarni, sanalarni, yillarni va o'lchov birliklarini matnga aylantirish.
-  - Duduqlanish va iboralar takrorini tozalash (`clean_repeated_phrases`).
+### 4.5. `backend/uzbek_normalizer.py` — Özbek Tili Fonetik Normalizatori
+- **Özbek Tili Normalizatori:**
+  - Apostroflar va tutuq belgilarini standartlaştiriş (`o'`, `oʻ`, `g'`, `gʻ`).
+  - Raqamlarni, sanalarni, yillarni va ölçov birliklarini matnga aylantiriş.
+  - Duduqlaniş va iboralar takrorini tozalaş (`clean_repeated_phrases`).
 
 ---
 
 ## 5. Frontend (Chrome Extension Manifest V3) Spetsifikatsiyasi
 
 ### 5.1. `background/background.js` — Background Service Worker
-- `chrome.commands` global tinglovchisi: `Alt+U` bosilganda faol YouTube tabiga `TOGGLE_DUBBING` xabarini yuboradi.
-- Oxirgi 50 ta diagnostika jurnallarini saqlaydi va popup bilan sinxronlashtiradi.
-- Brauzer orqa fonga o'tganda aloqani tirik saqlaydi.
+- `chrome.commands` global tinglovçisi: `Alt+U` bosilganda faol YouTube tabiga `TOGGLE_DUBBING` xabarini yuboradi.
+- Oxirgi 50 ta diagnostika jurnallarini saqlaydi va popup bilan sinxronlaştiradi.
+- Brauzer orqa fonga ötganda aloqani tirik saqlaydi.
 
 ### 5.2. `content/content.js` — Sinxronizator, Audio Pool va Pleyer Nazorati
 - **40ms Fast-Sync Sikli (`checkFastSync`):**
   - Video ijro vaqtini millisekund darajasida kuzatadi.
-  - Jonli drift korreksiyasi: video va audio orasidagi farqqa qarab ovoz tezligini ohangni buzmasdan (`preservesPitch = true`) 0.85x–1.25x oralig'ida mayin sozlaydi.
+  - Jonli drift korreksiyasi: video va audio orasidagi farqqa qarab ovoz tezligini ohangni buzmasdan (`preservesPitch = true`) 0.85x–1.25x oraliğida mayin sozlaydi.
 - **Avans Preloading (Zero-Gap Dubbing):**
-  - Dastlabki 4 ta audio segment darhol keshlanadi.
+  - Dastlabki 4 ta audio segment darhol keşlanadi.
   - Ijro davomida oldindagi 3 ta segment oldindan yuklanadi.
-- **Suxandon Almashinuvi (Smooth Handoff):**
-  - Agar avvalgi suxandonning faqat oxirgi nafasi / 0.35s gacha dumi qolgan bo'lsa, yangi odamning nutqi kechikmasligi uchun avvalgi audio darhol to'xtatilib, yangi odam 0-sekunddan to'liq boshlanadi.
-- **So'zlarni Yutilmasligi Kafolati:**
-  - `playSegment` da boshlang'ich so'zlarni kesib tashlovchi `seekOffset` olib tashlangan — har bir gap 0-sekunddan to'liq aytiladi.
-- **Takrorlanish Himoyasi:**
-  - Bir marta aytilgan gap `playedSegmentKeys` to'plamiga kiritiladi va oddiy oqimda qayta takrorlanmaydi.
-  - `audio._hasEnded` bayrog'i HTML5 audio `ended` hodisasidagi cheksiz sikllarni oldini oladi.
+- **Suxandon Almaşinuvi (Smooth Handoff):**
+  - Agar avvalgi suxandonning faqat oxirgi nafasi / 0.35s gaça dumi qolgan bölsa, yangi odamning nutqi keçikmasligi uçun avvalgi audio darhol töxtatilib, yangi odam 0-sekunddan töliq boşlanadi.
+- **Sözlarni Yutilmasligi Kafolati:**
+  - `playSegment` da boşlanğiç sözlarni kesib taşlovçi `seekOffset` olib taşlangan — har bir gap 0-sekunddan töliq aytiladi.
+- **Takrorlaniş Himoyasi:**
+  - Bir marta aytilgan gap `playedSegmentKeys` töplamiga kiritiladi va oddiy oqimda qayta takrorlanmaydi.
+  - `audio._hasEnded` bayroği HTML5 audio `ended` hodisasidagi çeksiz sikllarni oldini oladi.
 - **YouTube SPA Navigatsiyasi:**
-  - `yt-navigate-start` da eski audio darhol to'xtatiladi va keshlar tozalanadi.
+  - `yt-navigate-start` da eski audio darhol töxtatiladi va keşlar tozalanadi.
   - `yt-navigate-finish` da yangi video aniqlanib, pleyer avtomatik ulanadi.
 - **Fondagi Ijro (Background Keepalive):**
-  - Foydalanuvchi boshqa dasturni ochganda yoki brauzerni minimallashtirganda dublyaj to'xtamasdan uzluksiz davom etadi.
+  - Foydalanuvçi boşqa dasturni oçganda yoki brauzerni minimallaştirganda dublyaj töxtamasdan uzluksiz davom etadi.
 
 ### 5.3. `content/content.css` — Pleyer HUD va Subtitr Dizayni
-- **Ixcham Pleyer HUD (`yt-uzbek-status-pill`):**
-  - Pleyerning yuqori chap burchagida joylashgan.
+- **Ixçam Pleyer HUD (`yt-uzbek-status-pill`):**
+  - Pleyerning yuqori çap burçagida joylaşgan.
   - Yuklanayotganda: `⏳ Dublyaj tayyorlanmoqda...` (sariq spinner).
-  - Tayyor bo'lgach: `✅ Dublyaj tayyor` (yashil belgi) deb chiqib, **2.5 soniyadan keyin to'liq yo'qoladi**.
-  - Gap aytilganda yoki pauza bo'lganda ekranda paydo bo'lmaydi — video ekrani 100% toza qoladi.
-- **Pleyer Boshqaruv Tugmasi (`ytp-uzbek-native-btn`):**
-  - YouTube pleyerining pastki paneliga mahalliy uslubda qo'shiladi.
-  - Tayyorlanish paytida miltillovchi animatsiya, faol holatda neon-ko'k qoplama.
+  - Tayyor bölgaç: `✅ Dublyaj tayyor` (yaşil belgi) deb çiqib, **2.5 soniyadan keyin töliq yöqoladi**.
+  - Gap aytilganda yoki pauza bölganda ekranda paydo bölmaydi — video ekrani 100% toza qoladi.
+- **Pleyer Boşqaruv Tugmasi (`ytp-uzbek-native-btn`):**
+  - YouTube pleyerining pastki paneliga mahalliy uslubda qöşiladi.
+  - Tayyorlaniş paytida miltillovçi animatsiya, faol holatda neon-kök qoplama.
 - **Subtitr Qutisi (`yt-uzbek-subtitle-display`):**
-  - Zamonaviy glassmorphism effekti, orqa foni xiralashtirilgan, matn o'lchami video ekraniga mutanosib ravishda kattalashadi.
+  - Zamonaviy glassmorphism effekti, orqa foni xiralaştirilgan, matn ölçami video ekraniga mutanosib ravişda kattalaşadi.
 
-### 5.4. `popup/` — Kengaytma Boshqaruv Paneli
+### 5.4. `popup/` — Kengaytma Boşqaruv Paneli
 - **Jonli Faollik Kartasi (Real-time Status Card):**
-  - 700ms intervalli avtomatik polling (qo'lda yangilash shart emas).
+  - 700ms intervalli avtomatik polling (qölda yangilaş şart emas).
   - Video nomi (`🎬 [Video Sarlavhasi]`).
-  - Dinamik progress bar va gaplar hisoblagichi (masalan: `Ijro: 4 / 18 ta gap (22%)`).
+  - Dinamik progress bar va gaplar hisoblagiçi (masalan: `Ijro: 4 / 18 ta gap (22%)`).
 - **Sozlamalar:**
-  - Til tanlash: O'zbekcha (🇺🇿), Qoraqalpoqcha (🇺🇿), Ruscha (🇷🇺), Inglizcha (🇬🇧).
+  - Til tanlaş: Özbekça (🇺🇿), Qoraqalpoqça (🇺🇿), Rusça (🇷🇺), Inglizça (🇬🇧).
   - Suxandon ovozi va mustaqil ovoz balandligi slayderi (0%–100%).
   - Tarjima dvijogi: Google Translate, Lokal Hugging Face, OpenRouter AI.
-  - Model tanlash: Bepul modellar yoki foydalanuvchining o'z modeli.
+  - Model tanlaş: Bepul modellar yoki foydalanuvçining öz modeli.
 - **Diagnostika Jurnali:**
-  - Oxirgi 50 ta voqea va xatoliklarni ko'rish, bir bosishda nusxalash (Copy) va tozalash (Clear).
+  - Oxirgi 50 ta voqea va xatoliklarni köriş, bir bosişda nusxalaş (Copy) va tozalaş (Clear).
 
 ---
 
@@ -384,8 +384,8 @@ Server holati, mavjud tillar, ovozlar va modellarni qaytaradi.
 ```
 
 ### 6.2. `POST /api/dub`
-Videoning ma'lum vaqt oralig'i uchun dublyaj vaqt shkalasi (timeline) va dastlabki audio fayllarni tayyorlaydi.
-- **So'rov tanasi:**
+Videoning ma'lum vaqt oraliği uçun dublyaj vaqt şkalasi (timeline) va dastlabki audio fayllarni tayyorlaydi.
+- **Sörov tanasi:**
 ```json
 {
   "video_id": "dQw4w9WgXcQ",
@@ -424,7 +424,7 @@ Videoning ma'lum vaqt oralig'i uchun dublyaj vaqt shkalasi (timeline) va dastlab
 ```
 
 ### 6.3. `GET /api/audio/{filename}`
-Sintezlangan `.mp3` faylni HTTP 206 Partial Content (Accept-Ranges) rejimida uzatadi. Agar audio hali yaratilmagan bo'lsa, on-demand yaratadi yoki xavfsiz sukunatli fallback qaytaradi.
+Sintezlangan `.mp3` faylni HTTP 206 Partial Content (Accept-Ranges) rejimida uzatadi. Agar audio hali yaratilmagan bölsa, on-demand yaratadi yoki xavfsiz sukunatli fallback qaytaradi.
 
 ### 6.4. `GET /api/dub/ai-upgrade`
 Fonda `background_continuous_ai_worker` tomonidan tarjima qilingan AI segmentlarini oladi va frontend taymlaynini silliq yangilaydi.
@@ -433,81 +433,81 @@ Fonda `background_continuous_ai_worker` tomonidan tarjima qilingan AI segmentlar
 
 ## 7. Sifat Kafolati (Unit Testlar va CI/CD)
 
-Loyihada **37 ta to'liq avtomatlashtirilgan unit va integratsion testlar** mavjud bo'lib, ular `pytest` orqali 100% muvaffaqiyatli o'tadi:
+Loyihada **37 ta töliq avtomatlaştirilgan unit va integratsion testlar** mavjud bölib, ular `pytest` orqali 100% muvaffaqiyatli ötadi:
 
 1. **`tests/test_server.py` (5 ta test):**
-   - Server maqomi va sog'lig'i (`test_server_status`).
-   - Ovozlar ro'yxati va filtrlash (`test_server_voices`).
-   - Origin va CSRF xavfsizlik tekshiruvi (`test_security_origin_check`).
-   - Video sarlavhasini qabul qilish (`test_dub_request_accepts_video_title`).
-   - Dublyaj taymlaynidagi kesishuvchi takrorlarni tozalash (`test_dub_timeline_tail_to_head_overlap_trimming`).
+   - Server maqomi va soğliği (`test_server_status`).
+   - Ovozlar röyxati va filtrlaş (`test_server_voices`).
+   - Origin va CSRF xavfsizlik tekşiruvi (`test_security_origin_check`).
+   - Video sarlavhasini qabul qiliş (`test_dub_request_accepts_video_title`).
+   - Dublyaj taymlaynidagi kesişuvçi takrorlarni tozalaş (`test_dub_timeline_tail_to_head_overlap_trimming`).
 2. **`tests/test_transcriber.py` (12 ta test):**
-   - Matnni tozalash va normallashuv (`test_clean_and_normalize_text`).
-   - Semantik guruhlash (`test_semantic_grouping_basic`).
-   - Bo'sh subtitrlar bilan xavfsiz ishlash (`test_empty_snippets`).
-   - Pauzalarni hurmat qilish (`test_semantic_grouping_respects_pauses`).
-   - Ketma-ket bir xil subtitrlarni o'chirish (`test_deduplicate_identical_consecutive_snippets`).
+   - Matnni tozalaş va normallaşuv (`test_clean_and_normalize_text`).
+   - Semantik guruhlaş (`test_semantic_grouping_basic`).
+   - Böş subtitrlar bilan xavfsiz işlaş (`test_empty_snippets`).
+   - Pauzalarni hurmat qiliş (`test_semantic_grouping_respects_pauses`).
+   - Ketma-ket bir xil subtitrlarni öçiriş (`test_deduplicate_identical_consecutive_snippets`).
    - Rolling window deduplikatsiyasi (`test_deduplicate_rolling_window_captions`).
-   - Gap ichidagi duduqlanishlarni tozalash (`test_deduplicate_internal_stutters`).
-   - Yangi gap boshidagi takrorlarni qirqish (`test_tail_to_head_overlap_trimming`).
-   - **Podkast: `>>` belgisi bilan suxandon almashishi** (`test_podcast_speaker_turn_with_chevrons`).
-   - **Podkast: Dialog tirelari bilan suxandon almashishi** (`test_podcast_speaker_turn_with_dialogue_dashes`).
-   - **Podkast: Savol-javob to'xtalishlarida ajratish** (`test_podcast_conversational_turn_on_question_mark`).
-   - **Podkast: Bitta qator ichidagi ko'p ovozli jumlalarni bo'lish** (`test_multi_speaker_within_single_snippet`).
+   - Gap içidagi duduqlanişlarni tozalaş (`test_deduplicate_internal_stutters`).
+   - Yangi gap boşidagi takrorlarni qirqiş (`test_tail_to_head_overlap_trimming`).
+   - **Podkast: `>>` belgisi bilan suxandon almaşişi** (`test_podcast_speaker_turn_with_chevrons`).
+   - **Podkast: Dialog tirelari bilan suxandon almaşişi** (`test_podcast_speaker_turn_with_dialogue_dashes`).
+   - **Podkast: Savol-javob töxtalişlarida ajratiş** (`test_podcast_conversational_turn_on_question_mark`).
+   - **Podkast: Bitta qator içidagi köp ovozli jumlalarni böliş** (`test_multi_speaker_within_single_snippet`).
 3. **`tests/test_translator.py` (18 ta test):**
-   - LLM JSON tozalash: oddiy massiv, think/safety teglari, markdown bloklar.
+   - LLM JSON tozalaş: oddiy massiv, think/safety teglari, markdown bloklar.
    - Google Translate batch va yakka rejim.
-   - Hugging Face xatoliklarda xavfsiz ishlash va foydalanuvchi tanlagan HF modelidan chiqib ketmaslik.
-   - Ko'p tilli tarjima (uz, ru, en) va bir xil til o'tishi (passthrough).
-   - Dilmash va NLLB modellari xaritasi.
-   - ID-asosli JSON ajratish orqali gaplar almashib ketmasligi kafolati.
-   - Ichki qo'shtirnoqlarga chidamlilik.
+   - Hugging Face xatoliklarda xavfsiz işlaş va foydalanuvçi tanlagan HF modelidan çiqib ketmaslik.
+   - Köp tilli tarjima (uz, ru, en) va bir xil til ötişi (passthrough).
+   - Dilmaş va NLLB modellari xaritasi.
+   - ID-asosli JSON ajratiş orqali gaplar almaşib ketmasligi kafolati.
+   - Içki qöştirnoqlarga çidamlilik.
    - OpenRouter HTTP 429 Retry mock testi.
    - Video sarlavhasi va Edge TTS qoidalarining promptga inyeksiyasi.
    - `normalize_lang_code` va `are_same_languages` tillar muvofiqligi.
-   - Bir xil til tanlanganda barcha tashqi API larni chetlab o'tish kafolati (`test_same_language_skips_all_external_apis`).
-   - Bitta oyna ichidagi takroriy gaplar deduplikatsiyasi (`test_in_batch_deduplication`).
+   - Bir xil til tanlanganda barça taşqi API larni çetlab ötiş kafolati (`test_same_language_skips_all_external_apis`).
+   - Bitta oyna içidagi takroriy gaplar deduplikatsiyasi (`test_in_batch_deduplication`).
 4. **`tests/test_server.py` (6 ta test):**
-   - Server holati va qo'llab-quvvatlanuvchi tillar (`test_server_status`).
-   - Ko'p tilli ovozlar ro'yxati va filtrlash (`test_server_voices`).
-   - Xavfsizlik: Origin tekshiruvi (YouTube, Chrome Extension ruxsat etilgan, zararli saytlar bloklangan).
-   - Video sarlavhasini qabul qilish (`test_dub_request_accepts_video_title`).
-   - Taymline so'nggi dumi va yangi gap boshidagi takrorlarni qirqish.
-   - Bir xil tilda fon AI workerini to'xtatish (`test_server_same_language_skips_ai_worker`).
+   - Server holati va qöllab-quvvatlanuvçi tillar (`test_server_status`).
+   - Köp tilli ovozlar röyxati va filtrlaş (`test_server_voices`).
+   - Xavfsizlik: Origin tekşiruvi (YouTube, Chrome Extension ruxsat etilgan, zararli saytlar bloklangan).
+   - Video sarlavhasini qabul qiliş (`test_dub_request_accepts_video_title`).
+   - Taymline sönggi dumi va yangi gap boşidagi takrorlarni qirqiş.
+   - Bir xil tilda fon AI workerini töxtatiş (`test_server_same_language_skips_ai_worker`).
 5. **`tests/test_tts.py` (5 ta test):**
-   - Ovozlar konfiguratsiyasi to'g'riligi.
-   - Bo'sh matn tekshiruvi.
-   - Edge TTS o'zbekcha normalizatori va tutuq belgilari.
-   - Umumiy o'zbek normalizatori (sonlar va harflar).
-   - Takroriy iboralarni tozalovchi `clean_repeated_phrases` testi.
+   - Ovozlar konfiguratsiyasi töğriligi.
+   - Böş matn tekşiruvi.
+   - Edge TTS özbekça normalizatori va tutuq belgilari.
+   - Umumiy özbek normalizatori (sonlar va harflar).
+   - Takroriy iboralarni tozalovçi `clean_repeated_phrases` testi.
 6. **Jami Test Natijasi:**
-   - **41 ta test** 100% muvaffaqiyatli o'tgan (`41 passed in 10s`).
-   - `ruff check .` — 0 ta xatolik, to'liq toza kod bazasi.
+   - **41 ta test** 100% muvaffaqiyatli ötgan (`41 passed in 10s`).
+   - `ruff check .` — 0 ta xatolik, töliq toza kod bazasi.
    - `node -c extension/**/*.js` — JavaScript sintaksisi 100% toza.
 
 ---
 
-## 8. Bitta Bosishda O'rnatish va Ishga Tushirish
+## 8. Bitta Bosişda Örnatiş va Işga Tuşiriş
 
-### 8.1. O'rnatish (Installation)
+### 8.1. Örnatiş (Installation)
 1. Windows tizimida **`install.bat`** faylini ikki marta bosing (yoki terminalda `python install.py`).
-2. Skript quyidagilarni to'liq avtomatlashtirilgan tarzda bajaradi:
-   - Python versiyasini tekshiradi (3.10+).
+2. Skript quyidagilarni töliq avtomatlaştirilgan tarzda bajaradi:
+   - Python versiyasini tekşiradi (3.10+).
    - `.venv` virtual muhitini yaratadi.
-   - `requirements.txt`dagi barcha kutubxonalarni o'rnatadi.
-   - FFmpeg o'rnatilganligini tekshiradi.
+   - `requirements.txt`dagi barça kutubxonalarni örnatadi.
+   - FFmpeg örnatilganligini tekşiradi.
    - `.env` faylini yaratadi.
-   - Barcha unit testlarni yurgizib, tizim shayligini tasdiqlaydi.
+   - Barça unit testlarni yurgizib, tizim şayligini tasdiqlaydi.
 
-### 8.2. Backend Serverni Ishga Tushirish
-- **`run_backend.bat`** faylini ikki marta bosing. Server `http://127.0.0.1:8000` manzilida ishga tushadi.
+### 8.2. Backend Serverni Işga Tuşiriş
+- **`run_backend.bat`** faylini ikki marta bosing. Server `http://127.0.0.1:8000` manzilida işga tuşadi.
 
-### 8.3. Chrome Kengaytmasini Ulash
-1. Google Chrome brauzerida `chrome://extensions` sahifasiga o'ting.
-2. O'ng yuqori burchakdagi **'Developer mode' (Dasturchi rejimi)** switchini yoqing.
-3. **'Load unpacked' (Yuklanmagan kengaytmani yuklash)** tugmasini bosing va loyihadagi `extension` papkasini tanlang.
+### 8.3. Chrome Kengaytmasini Ulaş
+1. Google Chrome brauzerida `chrome://extensions` sahifasiga öting.
+2. Öng yuqori burçakdagi **'Developer mode' (Dasturçi rejimi)** switchini yoqing.
+3. **'Load unpacked' (Yuklanmagan kengaytmani yuklaş)** tugmasini bosing va loyihadagi `extension` papkasini tanlang.
 
-### 8.4. Foydalanish
-1. YouTube'da istalgan videoni oching.
-2. Video pleyeridagi **'UZ'** tugmasini bosing yoki klaviaturada **`Alt+U`** yorlig'ini bosing.
-3. Ekranning chap yuqorisida dastlab `⏳ Dublyaj tayyorlanmoqda...` ko'rinadi, bir zumda `✅ Dublyaj tayyor` deb 2.5 soniya ko'rinib, butunlay yo'qoladi va video sof, tiniq neyron ovozda o'zbekcha yangraydi!
+### 8.4. Foydalaniş
+1. YouTube'da istalgan videoni oçing.
+2. Video pleyeridagi **'UZ'** tugmasini bosing yoki klaviaturada **`Alt+U`** yorliğini bosing.
+3. Ekranning çap yuqorisida dastlab `⏳ Dublyaj tayyorlanmoqda...` körinadi, bir zumda `✅ Dublyaj tayyor` deb 2.5 soniya körinib, butunlay yöqoladi va video sof, tiniq neyron ovozda özbekça yangraydi!

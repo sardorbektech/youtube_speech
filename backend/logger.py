@@ -1,6 +1,6 @@
 """
 YouTube Uzbek Speaker - Unified Structured Logger Module.
-Global GEMINI.md Qoida 12 (Logging va Xatoliklarni Boshqarish) asosida yaratilgan.
+Global GEMINI.md Qoida 12 (Logging va Xatoliklarni Boşqariş) asosida yaratilgan.
 """
 
 import logging
@@ -32,7 +32,7 @@ if not _logger.handlers:
 
 def get_logger(submodule: str = "") -> logging.Logger:
     """
-    Submodul uchun moslashtirilgan structured logger qaytaradi.
+    Submodul uçun moslaştirilgan structured logger qaytaradi.
     Masalan: get_logger("translator") -> youtube_speaker.translator
     """
     if submodule:

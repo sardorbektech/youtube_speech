@@ -1,8 +1,8 @@
 """
-YouTube subtitrlarini tahlil qilish va ma'no jihatdan yaxlit gaplarga birlashtirish moduli v4.0.
-- Nutqni aniqlash (ASR) xatolarini to'g'rilash (masalan: throw pick -> Anthropic).
-- Inglizcha iboralar (idiomalar)ni ma'no darajasida tozalash.
-- 10-20 soatlik videolarni xotira va diskda keshlaydi.
+YouTube subtitrlarini tahlil qiliş va ma'no jihatdan yaxlit gaplarga birlaştiriş moduli v4.0.
+- Nutqni aniqlaş (ASR) xatolarini töğrilaş (masalan: throw pick -> Anthropic).
+- Inglizça iboralar (idiomalar)ni ma'no darajasida tozalaş.
+- 10-20 soatlik videolarni xotira va diskda keşlaydi.
 """
 
 import json
@@ -22,7 +22,7 @@ logger = get_logger("transcriber")
 TRANSCRIPT_CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cache", "transcripts"))
 os.makedirs(TRANSCRIPT_CACHE_DIR, exist_ok=True)
 
-# ASR xatoliklarini va iboralarni ma'noga qarab to'g'rilash jadvali
+# ASR xatoliklarini va iboralarni ma'noga qarab töğrilaş jadvali
 PHONETIC_AND_IDIOM_FIXES = [
     (r'\bthrow pick\b', 'Anthropic'),
     (r'\bthro pick\b', 'Anthropic'),
@@ -55,26 +55,26 @@ TRANSITION_STARTERS = {
 
 
 def remove_internal_stutters(text: str) -> str:
-    """Matn ichidagi bir xil iboralar takrorini tozalash (masalan: 'Start the timer! Start the timer!')."""
+    """Matn içidagi bir xil iboralar takrorini tozalaş (masalan: 'Start the timer! Start the timer!')."""
     if not text:
         return ""
-    # 1. 4 dan 60 belgigacha bo'lgan iboralar ketma-ket takrorlangan bo'lsa
+    # 1. 4 dan 60 belgigaça bölgan iboralar ketma-ket takrorlangan bölsa
     text = re.sub(r'(?i)(?:^|\s)([\w\s\',-]{4,60}[.!?]?\s*)\1+', r' \1', text)
-    # 2. 2 dan ortiq bir xil so'z ketma-ket kelsa: 'hahH hahH hahH' -> 'hahH'
+    # 2. 2 dan ortiq bir xil söz ketma-ket kelsa: 'hahH hahH hahH' -> 'hahH'
     text = re.sub(r'(?i)\b([A-Za-z0-9\']{2,15})\b(?:\s+\1\b)+', r'\1', text)
     return re.sub(r'\s+', ' ', text).strip()
 
 
 def split_multi_speaker_snippets(snippets: list[dict]) -> list[dict]:
     """
-    Agar bitta subtitr snippetining ichida bir nechta so'zlovchilar
+    Agar bitta subtitr snippetining içida bir neçta sözlovçilar
     (masalan: 'Are you sure? >> Yes.' yoki '- First speaker. - Second speaker.')
-    bo'lsa, ularni alohida vaqt oralig'idagi snippetlarga ajratadi.
+    bölsa, ularni alohida vaqt oraliğidagi snippetlarga ajratadi.
     """
     if not snippets:
         return []
     result = []
-    # Qator ichida yangi so'zlovchi belgisi (>> yoki dialog chizig'i -)
+    # Qator içida yangi sözlovçi belgisi (>> yoki dialog çiziği -)
     speaker_split_pat = re.compile(r'(?<=\S)\s*(?:(?:\r?\n)?>>+(?:\s*)|(?:\r?\n)[-–—]\s+)')
 
     for s in snippets:
@@ -105,7 +105,7 @@ def split_multi_speaker_snippets(snippets: list[dict]) -> list[dict]:
 
 
 def strip_speaker_markers(text: str) -> str:
-    """Yakuniy TTS va tarjimadan oldin so'zlovchi belgilarini tozalash."""
+    """Yakuniy TTS va tarjimadan oldin sözlovçi belgilarini tozalaş."""
     if not text:
         return ""
     t = text.strip()
@@ -115,7 +115,7 @@ def strip_speaker_markers(text: str) -> str:
 
 
 def clean_and_normalize_text(text: str, preserve_speaker_turn: bool = False) -> str:
-    """Matnni tozalash va iboralarni ma'nosiga qarab moslashtirish."""
+    """Matnni tozalaş va iboralarni ma'nosiga qarab moslaştiriş."""
     text = re.sub(r'\[.*?\]', '', text)  # [Music], [Applause]
     text = re.sub(r'\(.*?\)', '', text)
     text = text.replace('&gt;', '>').replace('&lt;', '<').replace('&amp;', '&').replace('&quot;', '"').replace('&#39;', "'")
@@ -135,19 +135,19 @@ def clean_and_normalize_text(text: str, preserve_speaker_turn: bool = False) -> 
 def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min_dur: float = 1.4) -> list[dict]:
     """
     Subtitrlarni ustma-ustlikdan, takroriy gaplardan va rolling-window qaytariqlaridan
-    to'liq tozalab, mazmunli to'liq fikrlarga birlashtiradi.
-    PODCAST VA KO'P SO'ZLOVCHILAR (Intervyular):
-    - So'zlovchilar almashinuvi (>>, -, dialog belgilari, Speaker:) da qat'iy yangi segment boshlaydi.
+    töliq tozalab, mazmunli töliq fikrlarga birlaştiradi.
+    PODCAST VA KÖP SÖZLOVÇILAR (Intervyular):
+    - Sözlovçilar almaşinuvi (>>, -, dialog belgilari, Speaker:) da qat'iy yangi segment boşlaydi.
     - Savollar (?) va 0.38s dan ortiq sukunatlarni alohida odam nutqi sifatida ajratadi.
-    - Odamlarning gaplari bir-biriga qo'shilib ketmaydi va har bir odamning gapi o'z vaqtida aytiladi.
+    - Odamlarning gaplari bir-biriga qöşilib ketmaydi va har bir odamning gapi öz vaqtida aytiladi.
     """
     if not raw_snippets:
         return []
 
-    # 1. Bitta qatordagi bir nechta so'zlovchilarni alohida vaqtli snippetlarga ajratish
+    # 1. Bitta qatordagi bir neçta sözlovçilarni alohida vaqtli snippetlarga ajratiş
     expanded_snippets = split_multi_speaker_snippets(raw_snippets)
 
-    # 2. Dastlabki tozalash va so'zlovchi belgilarini saqlagan holda normallashtirish
+    # 2. Dastlabki tozalaş va sözlovçi belgilarini saqlagan holda normallaştiriş
     cleaned_items = []
     for c in expanded_snippets:
         orig_text = c.get('text', '')
@@ -165,7 +165,7 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
     if not cleaned_items:
         return []
 
-    # 3. Snippet darajasidagi dublikatlarni tozalash (Broadcast/VTT roll-up deduplication)
+    # 3. Snippet darajasidagi dublikatlarni tozalaş (Broadcast/VTT roll-up deduplication)
     deduped = []
     for item in cleaned_items:
         if not deduped:
@@ -173,7 +173,7 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
             continue
         prev = deduped[-1]
 
-        # Yangi so'zlovchi boshlangan bo'lsa (>> yoki dialog -), avvalgi odamning gapi bilan aslo birlashtirmaymiz!
+        # Yangi sözlovçi boşlangan bölsa (>> yoki dialog -), avvalgi odamning gapi bilan aslo birlaştirmaymiz!
         if item['text'].startswith(">>") or re.match(r'^[-–—]\s+', item['text']):
             deduped.append(item)
             continue
@@ -184,20 +184,20 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
             prev['duration'] = round(prev['end'] - prev['start'], 2)
             continue
 
-        # B) Rolling caption: prev item ning boshlanishi bo'lsa
+        # B) Rolling caption: prev item ning boşlanişi bölsa
         if item['text'].lower().startswith(prev['text'].lower()) and (item['start'] - prev['start'] < 3.5):
             item['start'] = prev['start']
             item['duration'] = round(item['end'] - item['start'], 2)
             deduped[-1] = item
             continue
 
-        # C) Rolling caption: item prev ning boshlanishi bo'lsa
+        # C) Rolling caption: item prev ning boşlanişi bölsa
         if prev['text'].lower().startswith(item['text'].lower()) and (item['start'] - prev['start'] < 3.5):
             prev['end'] = max(prev['end'], item['end'])
             prev['duration'] = round(prev['end'] - prev['start'], 2)
             continue
 
-        # D) So'zlar darajasidagi ustma-ustlik (rolling window overlap)
+        # D) Sözlar darajasidagi ustma-ustlik (rolling window overlap)
         prev_words = prev['text'].split()
         item_words = item['text'].split()
         max_overlap = min(len(prev_words), len(item_words))
@@ -216,7 +216,7 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
 
         deduped.append(item)
 
-    # 4. Mazmuniy, so'zlovchiga va pauzaga sezgir guruhlash
+    # 4. Mazmuniy, sözlovçiga va pauzaga sezgir guruhlaş
     sentences = []
     c_start = None
     c_end = None
@@ -242,16 +242,16 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
         current_dur = c_end - c_start
 
         should_split = False
-        # 1. Boshqa odam gap boshlagan bo'lsa (Speaker change) - 100% ajratish
+        # 1. Boşqa odam gap boşlagan bölsa (Speaker change) - 100% ajratiş
         if is_speaker_turn:
             should_split = True
-        # 2. Ustma-ust intervyu nutqi (yangi odam gapni bo'lib boshlagan)
+        # 2. Ustma-ust intervyu nutqi (yangi odam gapni bölib boşlagan)
         elif gap < -0.15:
             should_split = True
-        # 3. Savol tugagan bo'lsa (intervyuda savol-javob almashinuvi)
+        # 3. Savol tugagan bölsa (intervyuda savol-javob almaşinuvi)
         elif ends_with_q and gap >= 0.18:
             should_split = True
-        # 4. Nuqta/undov bilan tugagan to'liq gap (>= 1.2s)
+        # 4. Nuqta/undov bilan tugagan töliq gap (>= 1.2s)
         elif ends_with_punct and current_dur >= 1.2:
             should_split = True
         # 5. Dialog va suhbatdagi tabiiy pauza (>= 0.38s)
@@ -259,7 +259,7 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
             should_split = True
         elif gap >= 0.65:
             should_split = True
-        # 6. Gap davomiyligi (podkastlar uchun 5.5-6.0 soniyadan oshmasligi kerak)
+        # 6. Gap davomiyligi (podkastlar uçun 5.5-6.0 soniyadan oşmasligi kerak)
         elif current_dur >= min_dur:
             if starts_new_clause or current_dur >= max_dur:
                 should_split = True
@@ -297,16 +297,16 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
             clean_sentences.append(s)
             continue
         prev = clean_sentences[-1]
-        # Bir xil ketma-ket gaplarni birlashtirish
+        # Bir xil ketma-ket gaplarni birlaştiriş
         if s['text'].strip().lower() == prev['text'].strip().lower():
             prev['end'] = max(prev['end'], s['end'])
             prev['duration'] = round(prev['end'] - prev['start'], 2)
             continue
-        # Biri ikkinchisining ichida bo'lsa va juda yaqin boshlangan bo'lsa
+        # Biri ikkinçisining içida bölsa va juda yaqin boşlangan bölsa
         if (s['text'].strip().lower() in prev['text'].strip().lower()) and (s['start'] - prev['start'] < 1.5):
             continue
 
-        # Ketma-ket gaplar orasidagi so'z takrorini (tail-to-head overlap) tozalash
+        # Ketma-ket gaplar orasidagi söz takrorini (tail-to-head overlap) tozalaş
         prev_w = prev['text'].strip().split()
         curr_w = s['text'].strip().split()
         max_overlap = min(len(prev_w), len(curr_w), 4)
@@ -321,14 +321,14 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
 
         clean_sentences.append(s)
 
-    # 6. Vaqt bo'yicha qat'iy tartiblash va nol-overlap
+    # 6. Vaqt böyiça qat'iy tartiblaş va nol-overlap
     clean_sentences.sort(key=lambda s: s['start'])
     for i in range(len(clean_sentences) - 1):
         if clean_sentences[i]['end'] > clean_sentences[i + 1]['start']:
             clean_sentences[i]['end'] = clean_sentences[i + 1]['start']
         clean_sentences[i]['duration'] = round(max(0.4, clean_sentences[i]['end'] - clean_sentences[i]['start']), 2)
 
-    # 7. Nutq moslashuvi (Speech Alignment) va pauzalarni hisoblash
+    # 7. Nutq moslaşuvi (Speech Alignment) va pauzalarni hisoblaş
     for i in range(len(clean_sentences)):
         dur = round(max(0.4, clean_sentences[i]['end'] - clean_sentences[i]['start']), 2)
         clean_sentences[i]['duration'] = dur
@@ -344,8 +344,8 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
 
 def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]:
     """
-    Video ID bo'yicha dunyoning istalgan tilidagi (ingliz, rus, turk, nemis, ispan, arab va barcha)
-    subtitrlarini oladi, manba tilini aniqlaydi va diskda keshlaydi.
+    Video ID böyiça dunyoning istalgan tilidagi (ingliz, rus, turk, nemis, ispan, arab va barça)
+    subtitrlarini oladi, manba tilini aniqlaydi va diskda keşlaydi.
     """
     pref_lang = (preferred_lang or "en").strip().lower()
     if "-" in pref_lang:
@@ -354,7 +354,7 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
     cache_pref = os.path.join(TRANSCRIPT_CACHE_DIR, f"{video_id}_{pref_lang}.json")
     cache_default = os.path.join(TRANSCRIPT_CACHE_DIR, f"{video_id}.json")
 
-    # 1. Til bo'yicha maxsus kesh mavjud bo'lsa:
+    # 1. Til böyiça maxsus keş mavjud bölsa:
     if os.path.exists(cache_pref):
         try:
             with open(cache_pref, encoding="utf-8") as f:
@@ -369,7 +369,7 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
         except Exception:
             pass
 
-    # 2. Standart kesh mavjud bo'lsa:
+    # 2. Standart keş mavjud bölsa:
     cached_default_data = None
     if os.path.exists(cache_default):
         try:
@@ -377,8 +377,8 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
                 cached_default_data = json.load(f)
             if cached_default_data and isinstance(cached_default_data, list) and len(cached_default_data) > 0:
                 c_lang = cached_default_data[0].get("source_lang", "auto") if isinstance(cached_default_data[0], dict) else "auto"
-                # Agar keshdagi til so'ralgan til bilan bir xil bo'lsa, YOKI so'ralgan til o'zbek/qoraqalpoq
-                # (YouTube-da xorijiy videolarda bo'lmaydigan til) bo'lsa, darhol mavjud keshdan foydalanamiz!
+                # Agar keşdagi til söralgan til bilan bir xil bölsa, YOKI söralgan til o'zbek/qoraqalpoq
+                # (YouTube-da xorijiy videolarda bölmaydigan til) bölsa, darhol mavjud keşdan foydalanamiz!
                 if c_lang == pref_lang or pref_lang in ["uz", "kaa"]:
                     cleaned_cached = clean_and_semantic_group(cached_default_data)
                     for s in cleaned_cached:
@@ -391,7 +391,7 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
     raw_snippets = []
     detected_lang = "auto"
 
-    # 3. YouTubeTranscriptApi orqali har qanday tildagi subtitrni topish (brauzer sessiyasi bilan)
+    # 3. YouTubeTranscriptApi orqali har qanday tildagi subtitrni topiş (brauzer sessiyasi bilan)
     try:
         session = requests.Session()
         session.headers.update({
@@ -409,7 +409,7 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
         try:
             transcript = transcript_list.find_transcript(priority_langs)
         except Exception:
-            # Agar ustuvor tillar bo'lmasa, mavjud birinchi subtitrni olamiz
+            # Agar ustuvor tillar bölmasa, mavjud birinçi subtitrni olamiz
             for t in transcript_list:
                 transcript = t
                 break
@@ -427,8 +427,8 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
         err_line = str(e).strip().split("\n")[0]
         logger.warning("YouTubeTranscriptApi orqali subtitr olinmadi (%s): %s", video_id, err_line)
 
-    # Agar YouTubeTranscriptApi yangi til topa olmagan bo'lsa va avvalgi default kesh mavjud bo'lsa,
-    # qayta yt-dlp orqali uzoq kutmasdan, mavjud keshdan foydalanamiz!
+    # Agar YouTubeTranscriptApi yangi til topa olmagan bölsa va avvalgi default keş mavjud bölsa,
+    # qayta yt-dlp orqali uzoq kutmasdan, mavjud keşdan foydalanamiz!
     if not raw_snippets and cached_default_data and isinstance(cached_default_data, list):
         cleaned_cached = clean_and_semantic_group(cached_default_data)
         c_lang = cached_default_data[0].get("source_lang", "auto") if isinstance(cached_default_data[0], dict) else "auto"
@@ -442,7 +442,7 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
                 pass
             return cleaned_cached
 
-    # 4. Fallback: yt-dlp orqali dunyodagi barcha tillardagi subtitrlarni qidirish
+    # 4. Fallback: yt-dlp orqali dunyodagi barça tillardagi subtitrlarni qidiriş
     if not raw_snippets:
         ytdlp_bin = shutil.which("yt-dlp")
         if not ytdlp_bin:
@@ -470,7 +470,7 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
             try:
                 subprocess.run(cmd, capture_output=True, text=True, timeout=10.0)
             except Exception as e:
-                logger.debug("yt-dlp ishga tushirishda xatolik: %s", e)
+                logger.debug("yt-dlp işga tuşirişda xatolik: %s", e)
             vtt_file = None
             for f in os.listdir(tmpdir):
                 if f.endswith(".vtt"):
@@ -512,8 +512,8 @@ def get_video_subtitles(video_id: str, preferred_lang: str = "en") -> list[dict]
             target_cache_file = cache_pref if detected_lang == pref_lang else cache_default
             with open(target_cache_file, "w", encoding="utf-8") as f:
                 json.dump(segments, f, ensure_ascii=False, indent=2)
-            logger.info("Subtitrlar keshga saqlandi: %s (%d ta segment)", target_cache_file, len(segments))
+            logger.info("Subtitrlar keşga saqlandi: %s (%d ta segment)", target_cache_file, len(segments))
         except Exception as e:
-            logger.warning("Subtitrlarni keshga saqlashda xatolik: %s", e)
+            logger.warning("Subtitrlarni keşga saqlaşda xatolik: %s", e)
 
     return segments

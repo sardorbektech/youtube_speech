@@ -1,17 +1,17 @@
 /**
  * YouTube Uzbek Speaker - Background Service Worker (Manifest V3)
- * - Klaviatura yorliqlari (Alt+U) orqali tezkor boshqaruv.
- * - Xatoliklar va diagnostika jurnalini yuritish (oxirgi 50 ta voqea).
- * - Kengaytma holati va sozlamalarini xavfsiz sinxronlash.
+ * - Klaviatura yorliqlari (Alt+U) orqali tezkor boşqaruv.
+ * - Xatoliklar va diagnostika jurnalini yuritiş (oxirgi 50 ta voqea).
+ * - Kengaytma holati va sozlamalarini xavfsiz sinxronlaş.
  */
 
 const MAX_LOG_ENTRIES = 50;
 
-// Kengaytma o'rnatilganda yoki yangilanganda
+// Kengaytma örnatilganda yoki yangilanganda
 chrome.runtime.onInstalled.addListener(async (details) => {
   const existing = await chrome.storage.local.get("securityToken");
   if (!existing.securityToken) {
-    // Kengaytma va backend aloqasi uchun unikal xavfsizlik tokeni
+    // Kengaytma va backend aloqasi uçun unikal xavfsizlik tokeni
     const token = Array.from(crypto.getRandomValues(new Uint8Array(16)))
       .map(b => b.toString(16).padStart(2, "0"))
       .join("");
@@ -21,7 +21,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   addDiagnosticLog("system", `Kengaytma o'rnatildi/yangilandi: ${details.reason} (v${chrome.runtime.getManifest().version})`);
 });
 
-// Klaviatura yorlig'i (Alt+U) bosilganda
+// Klaviatura yorliği (Alt+U) bosilganda
 chrome.commands.onCommand.addListener(async (command) => {
   if (command === "toggle-dubbing") {
     try {
@@ -41,7 +41,7 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
 });
 
-// Diagnostika jurnaliga yozish
+// Diagnostika jurnaliga yoziş
 async function addDiagnosticLog(level, message) {
   try {
     const timestamp = new Date().toLocaleTimeString();
@@ -57,7 +57,7 @@ async function addDiagnosticLog(level, message) {
   }
 }
 
-// Xabarlarni eshitish
+// Xabarlarni eşitiş
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "LOG_DIAGNOSTIC") {
     addDiagnosticLog(request.level || "info", request.message || "");

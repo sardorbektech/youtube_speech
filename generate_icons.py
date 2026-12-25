@@ -1,10 +1,10 @@
 """
-Kengaytma piktogrammalarini (16/32/48/128 px) yaratish skripti.
+Kengaytma piktogrammalarini (16/32/48/128 px) yaratiş skripti.
 
-Logotip `extension/icons/logo.svg` bilan bir xil: bayroq ranglaridagi (moviy → yashil)
-yumaloq kvadrat fon, oq nutq pufakchasi va ichida ovoz to'lqini.
-Silliq qirralar uchun rasm 16x katta o'lchamda chiziladi va LANCZOS bilan kichraytiriladi.
-16 px versiyada to'lqin 3 ta qalin ustunga soddalashtiriladi (kichik o'lchamda o'qilishi uchun).
+Logotip `extension/icons/logo.svg` bilan bir xil: bayroq ranglaridagi (moviy → yaşil)
+yumaloq kvadrat fon, oq nutq pufakçasi va içida ovoz tölqini.
+Silliq qirralar uçun rasm 16x katta ölçamda çiziladi va LANCZOS bilan kiçraytiriladi.
+16 px versiyada tölqin 3 ta qalin ustunga soddalaştiriladi (kiçik ölçamda öqilişi uçun).
 """
 
 import os
@@ -16,15 +16,15 @@ SIZES = (16, 32, 48, 128)
 SUPERSAMPLE = 16
 
 COLOR_START = (14, 165, 233)   # #0EA5E9 — moviy
-COLOR_END = (16, 185, 129)     # #10B981 — yashil
+COLOR_END = (16, 185, 129)     # #10B981 — yaşil
 
-# Barcha koordinatalar logo.svg dagi 128x128 viewBox bo'yicha
+# Barça koordinatalar logo.svg dagi 128x128 viewBox böyiça
 BARS_FULL = [(35, 55, 16), (49, 45, 36), (63, 39, 48), (77, 47, 32), (91, 56, 14)]
 BARS_SMALL = [(38, 50, 26), (58, 40, 46), (78, 50, 26)]
 
 
 def _diagonal_gradient(px: int) -> Image.Image:
-    """Chap-yuqoridan o'ng-pastga (moviy → yashil) gradient rasmi."""
+    """Çap-yuqoridan öng-pastga (moviy → yaşil) gradient rasmi."""
     horizontal = Image.linear_gradient("L").rotate(90).resize((px, px))
     vertical = Image.linear_gradient("L").resize((px, px))
     mask = ImageChops.add(horizontal, vertical, scale=2.0)
@@ -36,7 +36,7 @@ def _diagonal_gradient(px: int) -> Image.Image:
 
 
 def render_icon(size: int) -> Image.Image:
-    """Berilgan o'lchamdagi piktogrammani yaratish."""
+    """Berilgan ölçamdagi piktogrammani yaratiş."""
     px = size * SUPERSAMPLE
     s = px / 128.0
     gradient = _diagonal_gradient(px)
@@ -47,12 +47,12 @@ def render_icon(size: int) -> Image.Image:
     img = Image.new("RGBA", (px, px), (0, 0, 0, 0))
     img.paste(gradient, (0, 0), bg_mask)
 
-    # 2. Oq nutq pufakchasi (dumi chap-pastda)
+    # 2. Oq nutq pufakçasi (dumi çap-pastda)
     draw = ImageDraw.Draw(img)
     draw.rounded_rectangle([18 * s, 30 * s, 110 * s, 92 * s], radius=14 * s, fill=(255, 255, 255, 255))
     draw.polygon([(40 * s, 88 * s), (64 * s, 88 * s), (40 * s, 108 * s)], fill=(255, 255, 255, 255))
 
-    # 3. Gradient rangidagi ovoz to'lqini ustunlari
+    # 3. Gradient rangidagi ovoz tölqini ustunlari
     bars = BARS_SMALL if size <= 16 else BARS_FULL
     bar_w = 12 if size <= 16 else 8
     bar_mask = Image.new("L", (px, px), 0)

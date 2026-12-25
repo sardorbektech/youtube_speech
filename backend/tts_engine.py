@@ -1,8 +1,8 @@
 """
-O'zbek tili uchun yuqori sifatli Edge Neural TTS moduli v7.1:
+Özbek tili uçun yuqori sifatli Edge Neural TTS moduli v7.1:
 - uz-UZ-SardorNeural (Sardor - Erkak) Standart
 - uz-UZ-MadinaNeural (Madina - Ayol)
-- Dublikat generatsiyani oldini oluvchi in-flight task qulfi.
+- Dublikat generatsiyani oldini oluvçi in-flight task qulfi.
 - FFmpeg atempo time-stretching async thread da bajariladi (event loop bloklanmaydi).
 """
 
@@ -47,7 +47,7 @@ IN_FLIGHT_TASKS: dict[str, asyncio.Future] = {}
 
 
 def get_audio_duration(file_path: str) -> float:
-    """FFprobe yordamida audio davomiyligini aniqlash."""
+    """FFprobe yordamida audio davomiyligini aniqlaş."""
     try:
         cmd = [
             "ffprobe",
@@ -64,7 +64,7 @@ def get_audio_duration(file_path: str) -> float:
 
 
 def _run_ffmpeg_atempo(input_file: str, output_file: str, speed_ratio: float):
-    """FFmpeg ni alohida oqimda ishga tushirish (ovoz balandligi/pitch buzilmaydi)."""
+    """FFmpeg ni alohida oqimda işga tuşiriş (ovoz balandligi/pitch buzilmaydi)."""
     ratio = min(max(speed_ratio, 0.92), 1.35)
     temp_stretched = output_file + f".tmp_{int(time.time()*1000)}.mp3"
     cmd = [
@@ -95,7 +95,7 @@ def _run_ffmpeg_atempo(input_file: str, output_file: str, speed_ratio: float):
 
 
 def create_silent_mp3(file_path: str, duration: float = 0.5) -> bool:
-    """Buzilgan yoki nutqsiz segmentlar uchun soqov MP3 generatsiya qilish."""
+    """Buzilgan yoki nutqsiz segmentlar uçun soqov MP3 generatsiya qiliş."""
     try:
         dur = max(0.2, min(duration, 3.0))
         cmd = [
@@ -143,13 +143,13 @@ class UzbekTTSEngine:
 
         active_voice = voice if voice in SUPPORTED_VOICES else self.default_voice
 
-        # Kesh kaliti va fayl nomi
+        # Keş kaliti va fayl nomi
         final_filename = self.get_audio_filename(clean_text, active_voice, target_duration)
         content_hash = final_filename.replace(".mp3", "")
         final_path = os.path.join(AUDIO_CACHE_DIR, final_filename)
 
-        # 1. Agar keshda allaqachon mavjud bo'lsa
-        # (ffprobe/ffmpeg subprocess'lari event loop'ni bloklamasligi uchun alohida oqimda ishlaydi)
+        # 1. Agar keşda allaqaçon mavjud bölsa
+        # (ffprobe/ffmpeg subprocess'lari event loop'ni bloklamasligi uçun alohida oqimda işlaydi)
         if os.path.exists(final_path) and os.path.getsize(final_path) > 1000:
             duration = await asyncio.to_thread(get_audio_duration, final_path)
             if duration <= 0.0:
@@ -161,7 +161,7 @@ class UzbekTTSEngine:
                 "cached": True
             }
 
-        # 2. Agar ayni paytda boshqa so'rov ushbu faylni generatsiya qilayotgan bo'lsa, o'shani kutamiz!
+        # 2. Agar ayni paytda boşqa sörov uşbu faylni generatsiya qilayotgan bölsa, öşani kutamiz!
         if content_hash in IN_FLIGHT_TASKS:
             try:
                 return await asyncio.shield(IN_FLIGHT_TASKS[content_hash])
@@ -170,12 +170,12 @@ class UzbekTTSEngine:
             except Exception:
                 return None
 
-        # 3. Yangi generatsiya vazifasi yaratish
+        # 3. Yangi generatsiya vazifasi yaratiş
         loop = asyncio.get_running_loop()
         future = loop.create_future()
         IN_FLIGHT_TASKS[content_hash] = future
 
-        # Nutqsiz belgilarni tekshirish (masalan '>>', '...', '---', '♪')
+        # Nutqsiz belgilarni tekşiriş (masalan '>>', '...', '---', '♪')
         has_letters = bool(re.search(r'[\w\u0400-\u04FF]', clean_text))
         if not has_letters:
             dur = max(0.5, target_duration or 1.0)
@@ -198,7 +198,7 @@ class UzbekTTSEngine:
                 try:
                     sem = self._get_semaphore()
                     async with sem:
-                        # O'zbek tili fonetik normalizatsiyasi (o', g', ch, sh, kirill va sonlar)
+                        # Özbek tili fonetik normalizatsiyasi (o', g', ch, sh, kirill va sonlar)
                         is_uzbek_voice = active_voice.startswith("uz-") or active_voice.startswith("kaa-")
                         tts_text = normalize_uzbek_for_edge_tts(clean_text) if is_uzbek_voice else clean_text
                         communicate = edge_tts.Communicate(tts_text, active_voice, rate="+0%")
@@ -256,18 +256,18 @@ class UzbekTTSEngine:
                     return result
                 except Exception as e:
                     err_name = type(e).__name__ if not str(e) else str(e)
-                    logger.warning("[TTS Engine] Urinish %d (%s): %s", attempt + 1, active_voice, err_name)
+                    logger.warning("[TTS Engine] Uriniş %d (%s): %s", attempt + 1, active_voice, err_name)
                     if attempt == 0 and active_voice != self.default_voice:
                         active_voice = self.default_voice
                     try:
                         if os.path.exists(temp_path):
                             os.remove(temp_path)
                     except Exception as clean_err:
-                        logger.debug("Vaqtinchalik faylni o'chirishda xatolik: %s", clean_err)
+                        logger.debug("Vaqtinçalik faylni öçirişda xatolik: %s", clean_err)
                     if attempt == 0:
                         await asyncio.sleep(0.4)
 
-            # Agar ikkala urinish ham omadsiz bo'lsa, faylga sukunat YOZMAYMIZ (keshni zararlamaslik uchun)
+            # Agar ikkala uriniş ham omadsiz bölsa, faylga sukunat YOZMAYMIZ (keşni zararlamaslik uçun)
             if not future.done():
                 future.set_result(None)
             return None
