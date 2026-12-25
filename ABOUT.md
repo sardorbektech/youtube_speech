@@ -193,7 +193,6 @@ YouTube Speaker/
 ├── .env.example                     # Namuna konfiguratsiya fayli
 ├── .gitignore                       # Git istisnolar (.venv, .env, cache, __pycache__, models)
 ├── ABOUT.md                         # Loyihaning to'liq texnik spetsifikatsiyasi (ushbu fayl)
-├── CLAUDE_ABOUT.md                  # Mahsulot tahlili va arxitektura qo'llanmasi
 ├── README.md                        # Foydalanuvchi uchun tezkor qo'llanma
 ├── requirements.txt                 # Barcha Python bog'liqliklari
 ├── install.py                       # Bitta bosishda to'liq avtomatik o'rnatuvchi skript
