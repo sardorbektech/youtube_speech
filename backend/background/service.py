@@ -18,7 +18,8 @@ from .separator import SEPARATION_RATE, Separator, separator_available
 
 logger = get_logger("background")
 
-CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "cache", "background"))
+CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "cache", "background", "v2"))
+# Papkadagi versiya bölik tarkibi özgarsa oşiriladi, eski böliklar işlatilmaydi
 VIDEO_ID_RE = re.compile(r"^[\w-]{11}$")
 CHUNK_SECONDS = 60
 CHUNKS_AHEAD = 2

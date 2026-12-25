@@ -100,3 +100,11 @@ def test_background_file_names_are_checked():
     client = TestClient(server.app)
     assert client.get("/api/background/..%2F..%2Fsecret.mp3").status_code == 404
     assert client.get("/api/background/abcdefghijk_0.txt").status_code == 404
+
+
+def test_dubbed_lines_missed_by_the_speaker_analysis_are_still_speech(monkeypatch):
+    monkeypatch.setitem(server.SUBTITLE_SPANS, VIDEO, [(1.0, 2.0), (22.4, 23.4), (70.0, 71.0)])
+    monkeypatch.setattr(server.speaker_service, "speech_spans", lambda *_: [(5.0, 6.0)])
+    assert server.background_speech_spans(VIDEO, 0, 60) == [(5.0, 6.0), (1.0, 2.0), (22.4, 23.4)]
+    monkeypatch.setattr(server.speaker_service, "speech_spans", lambda *_: None)
+    assert server.background_speech_spans(VIDEO, 0, 60) is None

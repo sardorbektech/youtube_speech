@@ -42,6 +42,11 @@ function nextUnplayedIndex(segments, afterIndex, videoTime, isPlayed) {
   return -1;
 }
 
+/** Popup modelni "gemini:nom" deb saqlaydi, xabarda esa "nom" yuboradi: taqqoslaşdan oldin bir xil qilinadi. */
+function plainModelName(model) {
+  return (model || "").replace(/^(gemini|openai|hf):/, "");
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { rateForRemaining, rateWithDrift, nextUnplayedIndex };
+  module.exports = { rateForRemaining, rateWithDrift, nextUnplayedIndex, plainModelName };
 }

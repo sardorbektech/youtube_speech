@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { rateForRemaining, rateWithDrift, nextUnplayedIndex } = require("../extension/content/speech_sync.js");
+const { rateForRemaining, rateWithDrift, nextUnplayedIndex, plainModelName } = require("../extension/content/speech_sync.js");
 
 test("audio that fits is played at natural speed", () => {
   assert.equal(rateForRemaining(2.0, 3.0), 1.0);
@@ -31,4 +31,10 @@ test("a short segment is not skipped while the previous one runs late", () => {
   assert.equal(nextUnplayedIndex(segments, 0, 3.0, (s) => s.start === 2), 2);
   assert.equal(nextUnplayedIndex(segments, 0, 1.0, () => false), -1);
   assert.equal(nextUnplayedIndex(segments, 0, 5.0, () => false), 2);
+});
+
+test("saved and sent model names compare as equal", () => {
+  assert.equal(plainModelName("gemini:gemini-3.1-flash-lite"), "gemini-3.1-flash-lite");
+  assert.equal(plainModelName("anthropic/claude-haiku-5.5"), "anthropic/claude-haiku-5.5");
+  assert.equal(plainModelName(undefined), "");
 });

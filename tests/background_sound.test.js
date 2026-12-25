@@ -7,10 +7,12 @@ test("video time maps to a chunk and a place inside it", () => {
   assert.deepEqual(backgroundChunkAt(125, 60), { index: 2, offset: 5 });
 });
 
-test("small drift is corrected by a 4 percent speed change", () => {
+test("small drift is corrected by a 2 percent speed change", () => {
   assert.equal(backgroundRate(1, 0.01), 1);
   assert.ok(backgroundRate(1, 0.1) < 1);
   assert.ok(backgroundRate(1.5, -0.1) > 1.5);
+  assert.equal(backgroundRate(1, 0.04), 1);
+  assert.ok(backgroundRate(1, 0.04, true) < 1);
 });
 
 test("program background plays only while the player itself is silent", () => {

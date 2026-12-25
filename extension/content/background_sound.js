@@ -8,7 +8,8 @@ const BACKGROUND_PRELOAD_SECONDS = 15;
 const BACKGROUND_SEEK_DRIFT = 0.15;
 // Sakraşning özi ham vaqt oladi: ketma-ket sakrayverib, tovuş uzilib qolmasligi kerak
 const BACKGROUND_SEEK_PAUSE_MS = 2000;
-const BACKGROUND_NUDGE_DRIFT = 0.04;
+const BACKGROUND_NUDGE_DRIFT = 0.06;
+const BACKGROUND_SETTLED_DRIFT = 0.015;
 
 /** Video vaqtiga mos bölik raqami va uning içidagi joy. */
 function backgroundChunkAt(videoTime, chunkSeconds) {
@@ -16,10 +17,13 @@ function backgroundChunkAt(videoTime, chunkSeconds) {
   return { index, offset: videoTime - index * chunkSeconds };
 }
 
-/** Kiçik siljişni seziladigan sakraşsiz, tezlikni 4% özgartirib yöqotadi. */
-function backgroundRate(videoRate, drift) {
-  if (Math.abs(drift) <= BACKGROUND_NUDGE_DRIFT) return videoRate;
-  return videoRate * (drift > 0 ? 0.96 : 1.04);
+/**
+ * Kiçik siljişni tezlikni 2% özgartirib yöqotadi. Tuzatiş boşlangaç siljiş deyarli yöqolguniça
+ * davom etadi, aks holda tezlik çegarada u yoqdan-bu yoqqa sakrab, tovuşni buzardi.
+ */
+function backgroundRate(videoRate, drift, correcting = false) {
+  if (Math.abs(drift) <= (correcting ? BACKGROUND_SETTLED_DRIFT : BACKGROUND_NUDGE_DRIFT)) return videoRate;
+  return videoRate * (drift > 0 ? 0.98 : 1.02);
 }
 
 /** YouTube ovozi eşitilyaptimi: eşitilsa, unda musiqa allaqaçon bor va ikkinçi nusxa aks-sado berardi. */
@@ -48,6 +52,8 @@ function createBackgroundSound(backendUrl) {
     const audio = new Audio(`${backendUrl}/api/background/${videoId}_${index}.mp3`);
     audio.preload = "auto";
     audio.volume = 0;
+    // Vaqtni çözuvçi algoritm musiqaga ğordagidek aks-sado qöşadi, 2% ohang farqi esa sezilmaydi
+    audio.preservesPitch = false;
     return { index, audio };
   }
 
@@ -130,7 +136,8 @@ function createBackgroundSound(backendUrl) {
     }
     if (audio.readyState < 1 || offset >= audio.duration) return false;
     const drift = audio.currentTime - offset;
-    audio.playbackRate = backgroundRate(video.playbackRate, drift);
+    audio.preservesPitch = video.playbackRate !== 1;
+    audio.playbackRate = backgroundRate(video.playbackRate, drift, audio.playbackRate !== video.playbackRate);
     if (Math.abs(drift) > BACKGROUND_SEEK_DRIFT && !audio.seeking && (Date.now() >= nextSeekAt || Math.abs(drift) > 1)) {
       audio.currentTime = offset;
       nextSeekAt = Date.now() + BACKGROUND_SEEK_PAUSE_MS;

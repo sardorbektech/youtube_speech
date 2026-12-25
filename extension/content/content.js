@@ -54,6 +54,7 @@ let videoElement = null;
 let playerButton = null;
 let floatingBox = null;
 let syncInterval = null;
+let isOrphaned = false;
 
 // Sozlamalarni yuklaş
 chrome.storage.local.get({
@@ -71,7 +72,7 @@ chrome.storage.local.get({
   dubVolume = settings.dubVolume !== undefined ? settings.dubVolume : 100;
   showSubtitles = settings.showSubtitles || false;
   currentEngine = settings.translationEngine || "google";
-  userOpenRouterModel = settings.openrouterModel || "openrouter/free";
+  userOpenRouterModel = plainModelName(settings.openrouterModel) || "openrouter/free";
   lastTranslationEngine = currentEngine;
   lastTranslationModel = userOpenRouterModel;
   init();
@@ -1291,7 +1292,22 @@ function computeSegmentTargetRate(seg, audioDuration, currentVideoTime) {
   return rateForRemaining(audioSeconds, window - Math.max(0, currentVideoTime - seg.start));
 }
 
+/**
+ * Kengaytma yangilansa, sahifadagi eski nusxa popup bilan aloqani yöqotadi, lekin gapiraveradi.
+ * Yangi nusxa bilan ikki ovoz bölib qolmasligi uçun eskisi özini öçiradi.
+ */
+function stopIfOrphaned() {
+  if (chrome.runtime?.id) return false;
+  if (isOrphaned) return true;
+  isOrphaned = true;
+  clearInterval(syncInterval);
+  isDubEnabled = false;
+  disableDubbing();
+  return true;
+}
+
 function checkFastSync() {
+  if (stopIfOrphaned()) return;
   syncSpeakingIndicator();
   syncBackgroundSound();
   const activeId = getVideoIdFromUrl();
@@ -1660,7 +1676,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     const langChanged = request.targetLang && currentTargetLang !== request.targetLang;
     const voiceChanged = currentVoice !== request.voice;
     const engineChanged = currentEngine !== request.translationEngine;
-    const modelChanged = userOpenRouterModel !== request.openrouterModel;
+    const requestedModel = plainModelName(request.openrouterModel) || "openrouter/free";
+    const modelChanged = userOpenRouterModel !== requestedModel;
 
     isDubEnabled = request.dubEnabled;
     if (request.targetLang) {
@@ -1670,7 +1687,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     dubVolume = request.dubVolume !== undefined ? request.dubVolume : 100;
     showSubtitles = request.showSubtitles || false;
     currentEngine = request.translationEngine || "google";
-    userOpenRouterModel = request.openrouterModel || "openrouter/free";
+    userOpenRouterModel = requestedModel;
 
     // Tarjima modeli yoki tizimi özgarganda darhol veb dizayn va holatni yangilaş
     lastTranslationEngine = currentEngine;

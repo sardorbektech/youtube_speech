@@ -85,6 +85,8 @@ MIN_TRANSCRIPT_AHEAD_SECONDS = 30
 
 # Avto rejimda ovozi keyinroq aniqlanadigan gaplar: (video, til) -> {boşlaniş vaqti: gap}
 VOICED_SEGMENTS: dict[tuple[str, str], dict[float, dict]] = {}
+# Dublyaj öqiydigan gaplar vaqti: fonda şu joylarda asl ovoz qolmasligi kerak
+SUBTITLE_SPANS: dict[str, list[tuple[float, float]]] = {}
 VOICE_LOOKAHEAD_SECONDS = 240
 
 
@@ -734,6 +736,14 @@ async def get_dub_voices(video_id: str, target_lang: str = "uz", position: float
     return {**state, "segments": segments}
 
 
+def background_speech_spans(video_id: str, start: float, end: float) -> list[tuple[float, float]] | None:
+    """Suxandon tahlili va subtitrdagi nutq joylari: tahlil "Woo!" kabi qisqa xitoblarni ötkazib yuboradi."""
+    turns = speaker_service.speech_spans(video_id, start, end)
+    if turns is None:
+        return None
+    return turns + [span for span in SUBTITLE_SPANS.get(video_id, []) if span[1] > start and span[0] < end]
+
+
 @app.get("/api/background")
 async def get_background_state(video_id: str, position: float = 0.0):
     """Nutqsiz fonning tayyor böliklari; sörovning özi yaqin böliklarni tayyorlaşni boşlaydi."""
@@ -741,7 +751,7 @@ async def get_background_state(video_id: str, position: float = 0.0):
     if CURRENT_ACTIVE_VIDEO_ID != video_id:
         return {"chunk_seconds": CHUNK_SECONDS, "ready": [], "error": None}
     return await asyncio.to_thread(
-        background_service.request, video_id, max(0.0, position), speaker_service.speech_spans
+        background_service.request, video_id, max(0.0, position), background_speech_spans
     )
 
 
@@ -807,6 +817,7 @@ async def process_video_dub(req: DubRequest):
         ACTIVE_AI_TASKS.clear()
         ACTIVE_AI_WORKERS.clear()
         VOICED_SEGMENTS.clear()
+        SUBTITLE_SPANS.clear()
 
     CURRENT_ACTIVE_VIDEO_ID = video_id
 
@@ -846,6 +857,8 @@ async def process_video_dub(req: DubRequest):
         if reply:
             return reply
         all_subtitles = subtitles_from_transcript(transcript)
+
+    SUBTITLE_SPANS[video_id] = [(s["start"], s["end"]) for s in all_subtitles]
 
     # 2. Oynadagi qismlarni ajratiş
     window_end = c_time + w_secs
