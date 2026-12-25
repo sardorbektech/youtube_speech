@@ -27,7 +27,7 @@ IDLE_SECONDS = 0.5
 AUDIO_FORMAT = "bestaudio[abr<=140]/bestaudio/best"
 
 MODEL_MISSING = "Fonni ajratiş modeli topilmadi. install.py ni işga tuşiring"
-SEPARATION_FAILED = "Fon tovuşini ajratib bölmadi, asl ovoz pasaytirilmoqda"
+SEPARATION_FAILED = "Fon tovuşini ajratib bölmadi, faqat dublyaj ovozi eşitiladi"
 
 # (video, boşlaniş, tugaş) -> nutq oraliqlari; None — hali aniqlanmoqda
 SpeechSpans = Callable[[str, float, float], list[tuple[float, float]] | None]

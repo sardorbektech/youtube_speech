@@ -744,6 +744,21 @@ function discardPooledAudio(index) {
   audio.remove();
 }
 
+// Dublyaj gapirayotganda fon biroz pasayadi, gap aniq eşitilsin
+const BACKGROUND_UNDER_SPEECH = 0.6;
+const backgroundSound = createBackgroundSound(BACKEND_URL);
+
+/** Dasturning fon tovuşi; balandligi dublyaj kabi faqat popup'dan sozlanadi. */
+function syncBackgroundSound() {
+  if (!isDubEnabled || !videoElement || !currentVideoId || timeline.length === 0 || document.querySelector(".ad-showing")) {
+    backgroundSound.stop();
+    return;
+  }
+  backgroundSound.sync(videoElement, currentVideoId);
+  const speaking = currentAudio && !currentAudio.paused && !currentAudio._hasEnded;
+  backgroundSound.setVolume((dubVolume / 100) * (speaking ? BACKGROUND_UNDER_SPEECH : 1));
+}
+
 function segmentKey(seg) {
   return `${Math.round(seg.start * 10)}_${Math.round(seg.end * 10)}`;
 }
@@ -930,6 +945,7 @@ function applyAiUpgrade(upData) {
 function resetAudioState() {
   stopAiUpgradeWatcher();
   stopVoiceWatcher();
+  backgroundSound.stop();
   isAiUpgradePending = false;
   aiUpgradeAnnounced = false;
   timeline = [];
@@ -1277,6 +1293,7 @@ function computeSegmentTargetRate(seg, audioDuration, currentVideoTime) {
 
 function checkFastSync() {
   syncSpeakingIndicator();
+  syncBackgroundSound();
   const activeId = getVideoIdFromUrl();
   if (activeId !== currentVideoId) {
     onNavigateStart();
@@ -1627,7 +1644,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       targetModel: userOpenRouterModel,
       aiCount: lastAiCount,
       googleCount: lastGoogleCount,
-      warnings: [...lastWarnings, voiceState.error].filter(Boolean),
+      warnings: [...lastWarnings, voiceState.error, backgroundSound.getError()].filter(Boolean),
       voiceStatus: voiceState.status,
       speakerCount: voiceState.speakers,
       isLoading: isLoadingWindow,

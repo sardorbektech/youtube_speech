@@ -18,6 +18,6 @@ FastAPI backend (`backend/`, Python 3.12, `127.0.0.1:8000`) and a Manifest V3 Ch
 ## Commands
 - Run: `run_backend.bat`
 - Test: `.venv/Scripts/python.exe -m pytest -q`
-- Test (extension): `node --test tests/speech_sync.test.js`
+- Test (extension): `node --test tests/speech_sync.test.js tests/background_sound.test.js`
 - Lint: `.venv/Scripts/python.exe -m ruff check .`
 - JS syntax: `node --check extension/content/content.js`
