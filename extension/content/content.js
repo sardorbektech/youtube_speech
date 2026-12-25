@@ -64,8 +64,10 @@ chrome.storage.local.get({
   dubVolume: 100,
   showSubtitles: false,
   translationEngine: "google",
-  openrouterModel: "openrouter/free"
+  openrouterModel: "openrouter/free",
+  prepareSeconds: {}
 }).then(settings => {
+  readyGate.setLearned(settings.prepareSeconds);
   isDubEnabled = settings.dubEnabled;
   currentTargetLang = settings.targetLang || "uz";
   currentVoice = settings.voice || "auto";
@@ -760,6 +762,70 @@ function syncBackgroundSound() {
   backgroundSound.setVolume((dubVolume / 100) * (speaking ? BACKGROUND_UNDER_SPEECH : 1));
 }
 
+const GATE_AUDIO_SEGMENTS = 2;
+const GATE_AUDIO_AHEAD_SECONDS = 15;
+
+const readyGate = createReadyGate({
+  getVideo: () => videoElement,
+  isAdShowing: () => !!document.querySelector(".ad-showing"),
+  getState: () => {
+    const loaded = timeline.length > 0 && isInsideWindow(videoElement.currentTime);
+    return { loaded, complete: loaded && isSoundReady() };
+  },
+  showMessage: showPreparingMessage,
+  onReady: () => {
+    if (Date.now() >= pillNoticeUntil) setPlayerStatus("ready", `${LANG_LABELS[currentTargetLang] || LANG_LABELS.uz} dublyaj tayyor`, 2500);
+  },
+  onPlayBlocked: () => showTemporaryNotice("Dublyaj tayyor. Play tugmasini bosing", 6000, "ready"),
+  saveLearned: (prepareSeconds) => chrome.storage.local.set({ prepareSeconds })
+});
+
+function isInsideWindow(time) {
+  return time >= windowStart - 5 && time <= windowEnd + 5;
+}
+
+function holdUntilReady(videoId) {
+  // Musiqa ham kutilsa, tayyorlaş uzoqroq çöziladi: vaqti alohida örganiladi
+  const needsMusic = videoElement && !isPlayerAudible(videoElement);
+  readyGate.begin(videoId, currentEngine, needsMusic ? `${userOpenRouterModel}+music` : userOpenRouterModel);
+}
+
+/** Sakralgan joy uçun dublyaj hali yöq bölsa, video şu yerda kutadi. */
+function holdIfNotReady() {
+  const time = videoElement.currentTime;
+  if (timeline.length === 0 || (isInsideWindow(time) && isSoundReady())) return;
+  holdUntilReady(currentVideoId);
+}
+
+/** Kutiş paytida yana sakralsa, yuklangan oyna yangi joyni qoplamay qolişi mumkin. */
+function reloadIfMovedAway() {
+  if (isLoadingWindow || timeline.length === 0 || !videoElement || videoElement.seeking) return;
+  if (!isInsideWindow(videoElement.currentTime)) loadDubbingWindow(currentVideoId, videoElement.currentTime, false);
+}
+
+/** Yaqin gaplarning ovozi va (YouTube ovozi öçiq bölsa) musiqa yuklanganmi. */
+function isSoundReady() {
+  const now = videoElement.currentTime;
+  const nearby = [];
+  for (let i = 0; i < timeline.length && nearby.length < GATE_AUDIO_SEGMENTS; i++) {
+    const seg = timeline[i];
+    if (seg.end > now && seg.start < now + GATE_AUDIO_AHEAD_SECONDS && seg.uzbek_text) nearby.push(i);
+  }
+  const voicesReady = nearby.every(i => timeline[i]._failed || getOrCreateAudio(i)?.readyState >= 3);
+  return voicesReady && (isPlayerAudible(videoElement) || backgroundSound.isReady(now));
+}
+
+/** Qolgan vaqt har soniyada özgaradi: aylanma belgi qayta boşlanmasligi uçun faqat matn almaşadi. */
+function showPreparingMessage(message) {
+  if (Date.now() < pillNoticeUntil) return;
+  if (statusPill?.isConnected && statusPill.classList.contains("visible") && statusPill.classList.contains("state-preparing")) {
+    const text = statusPill.querySelector(".uz-pill-text");
+    if (text.textContent !== message) text.textContent = message;
+    return;
+  }
+  setPlayerStatus("preparing", message);
+}
+
 function segmentKey(seg) {
   return `${Math.round(seg.start * 10)}_${Math.round(seg.end * 10)}`;
 }
@@ -1035,7 +1101,8 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
     isLoadingWindow = true;
     statusMessage = "Tayyorlanmoqda...";
     pillNoticeUntil = 0;
-    setPlayerStatus("preparing", `${LANG_LABELS[currentTargetLang] || LANG_LABELS.uz} dublyaj tayyorlanmoqda...`);
+    if (isDubEnabled) holdUntilReady(videoId);
+    readyGate.tick();
   }
 
   // 45 soniyalik timeout (tarjima yoki oğir modellar javob berişini kutiş uçun)
@@ -1161,6 +1228,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
           }
         }
         if (data && data.pending) {
+          readyGate.setSpeechProgress(data.ready_until, data.needed_until);
           waitForSpeechRecognition(videoId, data.error);
           return;
         }
@@ -1198,7 +1266,6 @@ let speechWaitVideoId = null;
 function waitForSpeechRecognition(videoId, message) {
   speechWaitVideoId = videoId;
   statusMessage = message;
-  setPlayerStatus("preparing", message);
   setTimeout(() => {
     if (currentVideoId !== videoId || !isDubEnabled) return;
     loadDubbingWindow(videoId, videoElement ? videoElement.currentTime : 0, false);
@@ -1213,6 +1280,7 @@ function disableDubbing() {
   resetAudioState();
   updateButtonState();
   setPlayerStatus("off", "");
+  readyGate.release();
 }
 
 let audioContainer = null;
@@ -1315,10 +1383,16 @@ function checkFastSync() {
     onNavigateStart();
     if (activeId) {
       handleVideoChange(activeId);
+    } else {
+      readyGate.drop();
     }
     return;
   }
 
+  if (readyGate.tick()) {
+    reloadIfMovedAway();
+    return;
+  }
   if (!isDubEnabled || !timeline || timeline.length === 0 || !videoElement || videoElement.paused) return;
 
   const currentTime = videoElement.currentTime;
@@ -1549,6 +1623,10 @@ function stopAudio() {
 
 function onPlay() {
   userExplicitPause = false;
+  if (readyGate.isHolding()) {
+    readyGate.onPlay(Date.now() - lastUserInteractionTime < 1000);
+    return;
+  }
   ensureWebAudioKeepalive();
   if (isDubEnabled) {
     if (currentAudio && currentAudio.paused && !currentAudio.ended && !currentAudio._hasEnded) {
@@ -1560,13 +1638,13 @@ function onPlay() {
 }
 
 function onPause() {
-  if (isDubEnabled && !userExplicitPause) {
+  if (isDubEnabled && !userExplicitPause && !readyGate.isHolding()) {
     // Agar foydalanuvçi özi ataylab pauza bosmagan bölsa
     // (masalan, boşqa dasturga ötilganida Chrome/YouTube avtomatik töxtatişga urinsa):
     const timeSinceInteraction = Date.now() - lastUserInteractionTime;
     if (timeSinceInteraction > 650 || document.hidden) {
       setTimeout(() => {
-        if (isDubEnabled && !userExplicitPause && videoElement && videoElement.paused) {
+        if (isDubEnabled && !userExplicitPause && !readyGate.isHolding() && videoElement && videoElement.paused) {
           videoElement.play().catch(() => {});
         }
       }, 40);
@@ -1594,6 +1672,7 @@ function onSeeking() {
     lastPlayedVideoTime = 0;
     playedSegmentKeys.clear();
     stopAudio();
+    holdIfNotReady();
   }
 }
 
@@ -1601,9 +1680,8 @@ function onSeeked() {
   if (!isDubEnabled || !videoElement) return;
 
   const curTime = videoElement.currentTime;
-  const isOutsideWindow = curTime < (windowStart - 5) || curTime > (windowEnd + 5);
 
-  if (isOutsideWindow) {
+  if (!isInsideWindow(curTime)) {
     loadDubbingWindow(currentVideoId, curTime, false);
   } else {
     stopAudio();

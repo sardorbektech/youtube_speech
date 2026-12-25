@@ -770,11 +770,13 @@ def transcript_reply(transcript: Transcript, position: float, can_wait: bool) ->
     reply = {"success": False, "video_id": transcript.video_id, "timeline": []}
     if transcript.error:
         return {**reply, "error": transcript.error}
-    if transcript.complete or transcript.ready_until >= position + MIN_TRANSCRIPT_AHEAD_SECONDS:
+    needed_until = position + MIN_TRANSCRIPT_AHEAD_SECONDS
+    if transcript.complete or transcript.ready_until >= needed_until:
         return None
     minutes, seconds = divmod(int(transcript.ready_until), 60)
     message = f"Subtitr yöq, nutq tanilmoqda ({minutes}:{seconds:02d} gaça tayyor)"
-    return {**reply, "pending": can_wait, "error": message}
+    progress = {"ready_until": transcript.ready_until, "needed_until": needed_until}
+    return {**reply, **progress, "pending": can_wait, "error": message}
 
 
 def subtitles_from_transcript(transcript: Transcript) -> list[dict]:

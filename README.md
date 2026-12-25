@@ -24,6 +24,8 @@ YouTube platformasidagi istalgan çet tili (ingliz, rus, turk, nemis va h.k.) vi
   - **Asl ohangga moslaşiş**: balandlik, tezlik va ovoz kuçi asl gapiruvçiga qarab biroz özgaradi (yiğlaş yoki kuliş taqlid qilinmaydi).
   - **Subtitrsiz videolar**: nutq lokal Whisper (`base`) bilan matnga aylantiriladi. Model (~145 MB) birinçi işlatilganda yuklanadi.
   - **Mustaqil ovozlar**: dastur YouTube ovoziga tegmaydi. YouTube balandligi YouTube pleyerida, dublyaj balandligi popup'da sozlanadi; birini öçirsangiz, ikkinçisi işlayveradi. YouTube ovozi öçiq bölsa, dastur dublyaj bilan birga musiqa va muhit tovuşlarini ham çaladi (asl nutqsiz).
+
+Dastur yoqiq bölsa, video dublyaj tayyor bölguniça pauzada turadi va pleyerda taxminan neça soniya qolgani körinadi. Kutmasdan köriş uçun dublyajni öçiring (Alt+U).
   - **Uzluksiz ijro (Zero-Gap Playback)**: Boşlanğiç 4 ta audio segment darhol, qolganlari avans tariqasida (+3 ta) fonda yuklanadi.
   - **Ixçam Video Pleyer HUD**: Video boşlanganda 2.5 soniya `⏳ Dublyaj tayyorlanmoqda...` / `✅ Dublyaj tayyor` körinadi va ekranni toza qoldiriş uçun avtomatik yaşirinadi.
   - **Fondagi barqaror ijro**: Boşqa dasturlarga ötganda yoki brauzer minimallaştirilganda ham dublyaj töxtab qolmaydi.

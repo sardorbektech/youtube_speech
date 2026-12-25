@@ -282,6 +282,7 @@ def test_video_without_subtitles_is_transcribed_locally(monkeypatch, tmp_path):
     assert server.transcript_reply(transcript, 0, True) is None
     waiting = server.transcript_reply(transcript, 100, True)
     assert waiting["pending"] and "1:00" in waiting["error"]
+    assert (waiting["ready_until"], waiting["needed_until"]) == (60, 130)
     gate.set()
     while not transcript.complete and time.time() < deadline:
         time.sleep(0.01)

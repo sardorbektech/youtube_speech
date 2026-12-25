@@ -152,7 +152,12 @@ function createBackgroundSound(backendUrl) {
     if (current) current.audio.volume = Math.max(0, Math.min(1, stepVolume(current.audio.volume, target)));
   }
 
-  return { sync, stop, setVolume, getError: () => error };
+  /** Şu joyning foni tayyor; tayyorlab bölmasligi aniq bölsa ham kutişga hojat yöq. */
+  function isReady(position) {
+    return error !== null || ready.has(backgroundChunkAt(position, chunkSeconds).index);
+  }
+
+  return { sync, stop, setVolume, isReady, getError: () => error };
 }
 
 if (typeof module !== "undefined") {
