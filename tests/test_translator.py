@@ -139,7 +139,7 @@ def test_openrouter_retry_on_429_mock(monkeypatch):
                     }
                 }]
             }
-            mock_resp.read.return_value = json.dumps(success_payload).encode("utf-8")
+            mock_resp.read1.side_effect = [json.dumps(success_payload).encode("utf-8"), b'']
             return mock_resp
 
     import json
@@ -201,7 +201,7 @@ def test_openrouter_video_title_and_edge_tts_prompt_injection(monkeypatch):
                 }
             }]
         }
-        mock_resp.read.return_value = json.dumps(payload).encode("utf-8")
+        mock_resp.read1.side_effect = [json.dumps(payload).encode("utf-8"), b'']
         return mock_resp
 
     monkeypatch.setattr(urllib.request, "urlopen", mock_urlopen)
@@ -368,7 +368,7 @@ def test_openai_translation_mock(monkeypatch):
             }
         }]
     }
-    mock_resp.read.return_value = json.dumps(success_payload).encode("utf-8")
+    mock_resp.read1.side_effect = [json.dumps(success_payload).encode("utf-8"), b'']
     monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=30.0: mock_resp)
 
     translator = UzbekTranslator()

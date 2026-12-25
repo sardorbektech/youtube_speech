@@ -34,7 +34,8 @@ YouTube platformasidagi istalgan videoni (ma'ruzalar, intervyular, podkastlar, h
   - **OpenAI LLM AI (`gpt-5.6-luna`, `gpt-4o`, `gpt-4o-mini`):** Rasmiy OpenAI API kaliti (`OPENAI_API_KEY`) orqali töğridan-töğri integratsiya. Standart GPT modeli sifatida `gpt-5.6-luna` tanlangan. Tarjima modeli özgartirilişi bilan pleyerning veb dizayni, suzuvçi nişoni va dublyaj oynasi bir zumda sinxronlaşadi.
   - **Google Translate (Semantik GTX + translate.google.com/m fallback):** 0.2 soniyada ultra-tezkor, xarajatlarsiz va 100% barqaror.
   - **Lokal Hugging Face AI (`OvozifyLabs/nllb-200-uz-en-v1`):** Mahalliy kompyuterda oflayn, token va internet talab qilmasdan işlaydigan neyron model.
-  - **OpenRouter AI (LLM):** `openrouter/free`, `gemini-2.0-flash:free`, `llama-3.3-70b-instruct`, `deepseek-chat` va barça maxsus modellar.
+  - **Google Gemini (`gemini-3.1-flash-lite`, `gemini-3.5-flash`):** bepul tarifli `GEMINI_API_KEY` bilan.
+  - **OpenRouter:** `anthropic/claude-haiku-5.5`, `openrouter/free` va qölda yozilgan istalgan model.
   - **Qat'iy Tanlangan Model (Zero-Google Stealth Fallback):** Foydalanuvçi qaysi tarjima modelini tanlasa, faqat ösha model olinadi. Boşlanğiç oynada ham, keyingilarida ham Google Translate ga yaşirin ötiş yoki fallback butunlay yöq qilingan. Agar kalit topilmasa yoki API xato bersa, tuşunarli xabar çiqariladi.
   - **Video Kontekstini Tuşuniş:** YouTube video nomi (`video_title`) AI promptiga uzatilib, AI qaysi mavzuda gap ketayotganini bilib tarjima qiladi.
   - **Edge TTS Fonetik Moslaştiruvçisi:** AI tarjimani şunçaki yozmasdan, Edge TTS töğri öqişi uçun `oʻ` va `gʻ` harflari, sonlar va sanalarni söz bilan, ilmiy atamalarni tuşunarli qilib yozadi.
@@ -150,7 +151,9 @@ YouTube Speaker/
 │   ├── __init__.py                  # Python paket initsializatsiyasi
 │   ├── server.py                    # FastAPI server, Origin himoyasi, LRU kesh, TTS navbati
 │   ├── transcriber.py               # Subtitrlar, podkast suxandon ajratish, deduplikatsiya
-│   ├── translator.py                # Google, Lokal Hugging Face va OpenRouter AI gibrid tarjimoni
+│   ├── translator.py                # Google, lokal Hugging Face, keş va vositalarni boşqariş
+│   ├── translation_engines.py       # Tarjima vositalari röyxati va tanlovi
+│   ├── chat_translation.py          # Gemini, OpenAI, OpenRouter uçun umumiy kod
 │   ├── tts_engine.py                # Edge Neural TTS, SpeechStyle, in-flight qulflar
 │   └── uzbek_normalizer.py          # O'zbek tili fonetikasi, sonlar va takrorlarni tozalovchi
 │
@@ -247,26 +250,23 @@ YouTube Speaker/
 ---
 
 ### 4.3. `backend/translator.py` — Gibrid va Köp Poğonali Tarjima Tizimi
-- **1. OpenAI LLM Integratsiyasi (`translate_with_openai`):**
-  - `https://api.openai.com/v1/chat/completions` endpointi orqali töğridan-töğri boğlaniş.
-  - `OPENAI_API_KEY` (Bearer token) orqali autentifikatsiya.
-  - Modellari: `gpt-5.6-luna` (standart GPT modeli), `gpt-4o`, `gpt-4o-mini`, `o1` va barça chat completion modellari.
-  - JSON ID-based prompt (`[{"id": 0, "tr": "..."}]`) orqali har bir gap aniq tartibda öz örniga tuşadi va desinxronizatsiya bölmaydi.
-  - Edge TTS fonetik moslaşuvi: ö, ğ harflari, son va sanalarni söz bilan yoziş, video nomi kontekstini hisobga oliş.
-- **2. OpenRouter AI Integratsiyasi (`translate_with_openrouter`):**
-  - `https://openrouter.ai/api/v1/chat/completions` endpointi orqali erkin va tijoriy LLM modellari.
-  - `OPENROUTER_API_KEY` orqali işlaydi, HTTP 429 xatoliklarida avtomatik eksponentsial qayta uriniş (`retry-after`).
+- **1. Vosita tanlaş (`translation_engines.py`):** `resolve_engine(engine, model)` popup tanlovini `gemini`, `openai`, `openrouter`, `huggingface` yoki `google` ga aylantiradi. `CHAT_PROVIDERS` da har bir xizmatning manzili, `.env` kaliti va standart modeli turadi.
+- **2. Chat modellari (`chat_translation.py`):** Gemini, OpenAI va OpenRouter bitta umumiy kod orqali işlaydi.
+  - Ketma-ket gaplar, video nomi va har gapning belgi limiti bitta sörovda yuboriladi; javob `[{"id": 0, "tr": "..."}]` şaklida. Model taşlab ketgan gaplar qayta söraladi.
+  - 429 va 5xx da qayta uriniladi, jami 38 soniyadan oşmaydi (kengaytma 45 soniya kutadi). 401, 402, 404 da darhol tuşunarli sabab qaytadi.
+  - Standart modellar: `gemini-3.1-flash-lite` (bepul tarif), `gpt-5.6-luna`, `anthropic/claude-haiku-5.5` (OpenRouter, pullik).
 - **3. Google Translate Semantik (Standart):**
   - 0.20–0.25 soniyada butun oynani tanlangan tilga (uz, kaa, ru, en) ögiradi.
   - Agar GTX endpointi vaqtinça 429 xatolik bersa, avtomatik ravişda `translate.google.com/m` zaxirasiga ötadi (100% kafolatlangan barqarorlik).
 - **4. Mahalliy Hugging Face Modeli (`OvozifyLabs/nllb-200-uz-en-v1`):**
-  - Foydalanuvçi uşbu modelni tanlaganda, lokal `models/OvozifyLabs/...` papkasidan yuklanadi.
+  - Model `models/OvozifyLabs/...` dan yuklanadi (2.5 GB, `python scripts/download_models.py --translation OvozifyLabs/nllb-200-uz-en-v1`). Yuklanmagan bölsa, şu buyruq xabarda körsatiladi.
   - Heç qanday taşqi internet yoki token talab qilmaydi.
   - `HF_TRANSLATION_LOCK` (Thread-Safety Lock) orqali parallel çaqiruvlarda xotira buzilişidan himoyalangan.
 - **5. Qat'iy Model Tanlovi (Zero-Google Stealth Fallback):**
   - Foydalanuvçi qaysi tarjima modelini tanlasa (OpenAI, OpenRouter, HF), tizim dastlabki daqiqalarda ham, fonda ham faqat şu modeldan foydalanadi.
   - Ilgari mavjud bölgan "dastlabki 45s Google Translate orqali boşlaş" butunlay olib taşlangan.
-  - API kaliti bölmasa yoki API xatolik bersa, Google Translate ga ötmaydi — foydalanuvçiga aniq ogohlantiriş xabari çiqariladi.
+  - API kaliti bölmasa yoki xatolik bersa, Google Translate ga ötmaydi va asl matnni tarjima örnida öqimaydi: sababi pleyerda va popup'da körsatiladi.
+  - Model almaştirilsa, eski modelning fondagi işi töxtaydi va natijasi işlatilmaydi.
 - **6. Taşqi API-larni Tejamkor Boşqariş (Zero-Redundant & Deduplication):**
   - **Bir Xil Tillar Uçun Töğridan-Töğri Ötiş (`are_same_languages`)**: Subtitr tili va maqsadli til bir xil bölsa (`en` ➔ `en`, `ru` ➔ `ru`, `uz` ➔ `uz`), Google Translate, OpenAI, OpenRouter va HF API-lari **100% çetlab ötiladi** (0 ta HTTP çaqiruv).
   - **In-Batch Deduplication**: Bir vaqt oynasida takroriy gaplar ("Thank you.", "Okay.") faqat 1 marta tarjima API ga uzatiladi va natijalar xaritalanadi.
@@ -453,6 +453,7 @@ Testlar taşqi API'larga çiqmaydi.
 - `tests/test_server.py` — endpointlar, Origin himoyasi, taymlayn.
 - `tests/test_transcriber.py` — subtitrni tozalaş, guruhlaş, suxandon almaşişi.
 - `tests/test_translator.py` — tarjima dvijoklari, JSON ajratiş, deduplikatsiya.
+- `tests/test_translation_engines.py` — vosita tanlaş, xato xabarlari, model almaştiriş.
 - `tests/test_tts.py` — ovozlar va özbekça normalizator.
 - `tests/test_voices.py` — jins, gapiruvçilar, ovoz tanlaş, keş kaliti, ritm, nutqni taniş.
 - `tests/speech_sync.test.js` — kengaytmaning tezlik va drift hisoblari (`node --test`).

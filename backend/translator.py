@@ -2,11 +2,10 @@
 Özbek tiliga yuqori aniqlikda mazmuniy tarjima qiliş moduli v7.4:
 - Standart (Default): Google Translate (Semantik) - 0.2s tezlik, 100% barqaror.
 - Hugging Face Maxsus Modeli: OvozifyLabs/nllb-200-uz-en-v1 (Transformers pipeline).
-- OpenRouter AI: openrouter/free va boşqa LLM modellar.
-- Har qanday xatolikda avtomatik Google Translate ga ötiş va ogohlantiriş beriş kafolati.
+- Gemini, OpenAI, OpenRouter: `chat_translation.py` orqali.
+- Tanlangan AI işlamasa boşqa vositaga ötilmaydi, sababi `warning` da qaytadi.
 """
 
-import ast
 import html
 import json
 import os
@@ -16,11 +15,15 @@ import time
 import urllib.parse
 import urllib.request
 
+from .chat_translation import parse_llm_json_response, translate_with_chat
 from .logger import get_logger
 from .speech_style import max_chars
+from .translation_engines import AI_ENGINES, CHAT_PROVIDERS, resolve_engine
 from .uzbek_normalizer import clean_repeated_phrases
 
 logger = get_logger("translator")
+
+__all__ = ["UzbekTranslator", "parse_llm_json_response", "translator"]
 
 CACHE_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cache", "translations.json"))
 
@@ -53,12 +56,6 @@ def are_same_languages(source_lang: str | None, target_lang: str | None) -> bool
     return s == t
 
 
-LENGTH_RULE = (
-    "\nLENGTH: every input item has max_chars, the longest translation that fits its time slot. "
-    "Stay within it by rephrasing concisely; keep the meaning and never cut a sentence off."
-)
-
-
 ENGLISH_FILLERS = re.compile(r"(?:^|(?<=[\s,]))(?:u[hm]+|uhm|erm)\b[,.]?(?:\s+|$)", re.IGNORECASE)
 
 
@@ -68,96 +65,6 @@ def strip_fillers(text: str) -> str:
     if not re.search(r"\w", cleaned):
         return text
     return cleaned[0].upper() + cleaned[1:] if text[:1].isupper() else cleaned
-
-
-def _build_prompt_items(texts: list[str], char_limits: dict[str, int] | None) -> list[dict]:
-    """AI sörovi uçun id va belgi limiti qöşilgan gaplar röyxati."""
-    limits = char_limits or {}
-    return [
-        {"id": i, "text": text, **({"max_chars": limits[text]} if text in limits else {})}
-        for i, text in enumerate(texts)
-    ]
-
-
-def parse_llm_json_response(content: str, expected_count: int) -> list[str] | None:
-    """LLM javobidan JSON massivni 100% işonçli va gaplar almaşib ketmasligini kafolatlagan holda ajratib oliş."""
-    clean = content.strip()
-
-    # <think>...</think> fikrlaş bloklarini olib taşlaş
-    clean = re.sub(r'<think>.*?</think>', '', clean, flags=re.DOTALL).strip()
-
-    # Markdown kod bloklarini tozalaş
-    if "```" in clean:
-        clean = re.sub(r'^```(?:json)?\s*', '', clean, flags=re.MULTILINE)
-        clean = re.sub(r'\s*```$', '', clean, flags=re.MULTILINE).strip()
-
-    # Xavfsizlik preambulalarini tozalaş
-    clean = re.sub(r'^User Safety:.*?\n', '', clean, flags=re.IGNORECASE).strip()
-
-    candidates = []
-    # Birinçi '[' dan oxirgi ']' gaça ajratib oliş
-    start = clean.find('[')
-    end = clean.rfind(']')
-    if start != -1 and end != -1 and end > start:
-        candidates.append(clean[start:end + 1])
-    candidates.append(clean)
-
-    for cand in candidates:
-        parsed_obj = None
-        try:
-            parsed_obj = json.loads(cand)
-        except Exception:
-            try:
-                parsed_obj = ast.literal_eval(cand)
-            except Exception:
-                pass
-
-        if parsed_obj is not None:
-            # 1. Format A: Ob'ektlar massiv (ID asosida qat'iy tekşiriş - gaplar almaşib ketmaydi!)
-            if isinstance(parsed_obj, list) and any(isinstance(x, dict) for x in parsed_obj):
-                res = [None] * expected_count
-                for item in parsed_obj:
-                    if not isinstance(item, dict):
-                        continue
-                    item_id = item.get("id")
-                    if item_id is None:
-                        continue
-                    try:
-                        idx = int(item_id)
-                    except (ValueError, TypeError):
-                        continue
-                    if 0 <= idx < expected_count:
-                        val = item.get("tr") or item.get("translation") or item.get("text") or item.get("uzbek") or item.get("target") or ""
-                        res[idx] = str(val).strip()
-
-                if all(x is not None for x in res):
-                    return res
-                # Agar köpçilik gaplar topilgan bölsa (kamida 50%)
-                filled_count = sum(1 for x in res if x is not None)
-                if filled_count >= max(1, expected_count // 2):
-                    return [x if x is not None else "" for x in res]
-
-            # 2. Format B: Oddiy satrlar massiv (faqat elementlar soni töliq teng bölsa)
-            if isinstance(parsed_obj, list):
-                str_items = [str(x).strip() for x in parsed_obj if not isinstance(x, dict)]
-                if len(str_items) == expected_count:
-                    return str_items
-
-    # 3. Format C: Raqamlangan satrlar (masalan: 0: Salom \n 1: Dunyo)
-    line_matches = re.findall(r'^\s*(\d+)\s*[:\.\-]\s*["\']?([^\n\r"]+)["\']?', clean, flags=re.MULTILINE)
-    if line_matches:
-        res = [None] * expected_count
-        for idx_str, text_val in line_matches:
-            try:
-                idx = int(idx_str)
-                if 0 <= idx < expected_count:
-                    res[idx] = text_val.strip()
-            except (ValueError, TypeError):
-                pass
-        if all(x is not None for x in res):
-            return res
-
-    return None
 
 
 LOCAL_MODELS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models"))
@@ -172,6 +79,26 @@ NLLB_LANG_MAP = {
     "kaa": "kaa_Latn", "kk": "kaz_Cyrl", "ky": "kir_Cyrl",
     "auto": "eng_Latn"
 }
+
+
+def _cache_key(engine: str, model: str, target_lang: str, title_slug: str, text: str) -> str:
+    if engine == "google":
+        return f"sem_v5_{target_lang}_{text}"
+    if engine == "huggingface":
+        return f"hf_{model}_{target_lang}_{text}"
+    topic = f"{title_slug}_" if title_slug else ""
+    return f"{CHAT_PROVIDERS[engine].cache_prefix}_{model}_{target_lang}_{topic}{text}"
+
+
+def _find_local_model(model: str) -> str | None:
+    """Model `models/` yoki Hugging Face keşida bölsa uning papkasi."""
+    folder = os.path.join(LOCAL_MODELS_DIR, model.replace("/", os.sep))
+    if os.path.exists(os.path.join(folder, "model.safetensors")):
+        return folder
+    from huggingface_hub import try_to_load_from_cache
+
+    cached = try_to_load_from_cache(model, "model.safetensors")
+    return os.path.dirname(cached) if isinstance(cached, str) else None
 
 
 class UzbekTranslator:
@@ -331,27 +258,14 @@ class UzbekTranslator:
 
         try:
             with HF_TRANSLATION_LOCK:
-                actual_model = model_name
-                if "dilmash" in model_name.lower() or "tahrirchi" in model_name.lower():
-                    if "raw" in model_name.lower():
-                        actual_model = "tahrirchi/dilmash-raw"
-                    elif "til" in model_name.lower():
-                        actual_model = "tahrirchi/dilmash-TIL"
-                    else:
-                        actual_model = "tahrirchi/dilmash"
-                elif "ovozify" in model_name.lower() or ("nllb" in model_name.lower() and "dilmash" not in model_name.lower()):
-                    actual_model = "OvozifyLabs/nllb-200-uz-en-v1"
-
-                # 1. Mahalliy models/ papkasidan qidiriş
-                local_target_dir = os.path.join(LOCAL_MODELS_DIR, actual_model.replace("/", os.sep))
-                load_source = actual_model
-                is_local = False
-                if os.path.exists(local_target_dir) and (os.path.exists(os.path.join(local_target_dir, "model.safetensors")) or os.path.exists(os.path.join(local_target_dir, "pytorch_model.bin"))):
-                    load_source = local_target_dir
-                    is_local = True
-                    logger.info(f"[Translator] Hugging Face modeli mahalliy papkadan yuklanmoqda: {load_source}...")
-                else:
-                    logger.info(f"[Translator] Hugging Face modeli yuklanmoqda: {load_source}...")
+                _, actual_model = resolve_engine("huggingface", model_name)
+                load_source = _find_local_model(actual_model)
+                if load_source is None:
+                    # 2,5 GB ni sörov içida yuklab bölmaydi: brauzer kutib turolmaydi
+                    return None, (
+                        f"Mahalliy model ({actual_model}, 2.5 GB) yuklanmagan. "
+                        f"Yuklaş: .venv\\Scripts\\python.exe scripts/download_models.py --translation {actual_model}"
+                    )
 
                 s_lang = (source_lang or "auto").strip().lower()
                 src_code = NLLB_LANG_MAP.get(s_lang) or NLLB_LANG_MAP.get(s_lang[:2], "eng_Latn")
@@ -367,12 +281,12 @@ class UzbekTranslator:
                     HF_TOKENIZER = AutoTokenizer.from_pretrained(
                         load_source,
                         src_lang=src_code,
-                        local_files_only=is_local,
+                        local_files_only=True,
                         extra_special_tokens={}
                     )
                     HF_MODEL = AutoModelForSeq2SeqLM.from_pretrained(
                         load_source,
-                        local_files_only=is_local
+                        local_files_only=True
                     ).to(device)
                     HF_LOADED_MODEL_NAME = actual_model
                     logger.info(f"[Translator] Hugging Face modeli muvaffaqiyatli yuklandi ({actual_model}, til: {src_code} -> {target_code}).")
@@ -403,319 +317,42 @@ class UzbekTranslator:
                 translations = HF_TOKENIZER.batch_decode(translated_tokens, skip_special_tokens=True)
                 return [t.strip() for t in translations], None
         except Exception as e:
-            import traceback
-            traceback.print_exc()
             err_msg = f"Hugging Face xatosi ({model_name}): {str(e)}"
-            logger.warning(f"[Translator] {err_msg}")
+            logger.exception("[Translator] Local model failed: %s", model_name)
             return None, err_msg
 
-    def translate_with_openrouter(
-        self,
-        text_list: list[str],
-        api_key: str,
-        model: str,
-        target_lang: str = "uz",
-        source_lang: str = "auto",
-        max_retries: int = 4,
-        video_title: str = "",
-        char_limits: dict[str, int] | None = None
+    def translate_with_openrouter(self, text_list: list[str], api_key: str, model: str, **options) -> tuple[list[str] | None, str | None]:
+        """OpenRouter orqali tarjima; parametrlar: `translate_with_chat`."""
+        return translate_with_chat("openrouter", text_list, api_key, model, **options)
+
+    def translate_with_openai(self, text_list: list[str], api_key: str, model: str, **options) -> tuple[list[str] | None, str | None]:
+        """OpenAI orqali tarjima; parametrlar: `translate_with_chat`."""
+        return translate_with_chat("openai", text_list, api_key, model, **options)
+
+    def translate_with_gemini(self, text_list: list[str], api_key: str, model: str, **options) -> tuple[list[str] | None, str | None]:
+        """Google Gemini orqali tarjima; parametrlar: `translate_with_chat`."""
+        return translate_with_chat("gemini", text_list, api_key, model, **options)
+
+    def _translate_with_ai(
+        self, engine: str, texts: list[str], model: str, api_key: str, **options
     ) -> tuple[list[str] | None, str | None]:
-        """
-        OpenRouter API orqali kontekstual tarjima qiliş.
-        - Video sarlavhasi (video_title) orqali mavzu va kontekstni AI ga uzatadi.
-        - Edge TTS uçun fonetik moslaştirilgan (oʻ, gʻ, sonlar/sanalar sözda, ixçam dublyaj ritmi).
-        - Ilmiy, IT va texnik atamalarni zamonaviy özbek tilida tuşunarli qilib ifodalaydi.
-        - ID-asosli strukturaviy sörov (gaplar almaşib ketmasligi 100% kafolatlangan).
-        - HTTP 429 (Too Many Requests) va 5xx xatoliklarida avtomatik eksponensial qayta uriniş (Retry).
-        """
-        if not text_list:
-            return [], None
-
-        if are_same_languages(source_lang, target_lang):
-            return [t.strip() for t in text_list], None
-
-        url = "https://openrouter.ai/api/v1/chat/completions"
-        vt_clean = (video_title or "").strip()
-
-        if target_lang == "ru":
-            vt_ctx = f"\nТЕМА И КОНТЕКСТ ВИДЕО: \"{vt_clean}\". Переводите с учетом этой тематики.\n" if vt_clean else ""
-            system_prompt = (
-                "Вы профессиональный переводчик дубляжа кино и видео, а также специалист по синтезу речи. "
-                f"{vt_ctx}"
-                "Переведите субтитры на живой, естественный и выразительный РУССКИЙ ЯЗЫК. "
-                "Для идеального дубляжа соблюдайте естественный темп и хронометраж: переводите емко, лаконично и без лишнего многословия. "
-                "СТРОГОЕ ТРЕБОВАНИЕ: Весь вывод должен быть строго на РУССКОМ языке. "
-                "ОБЯЗАТЕЛЬНО верните JSON массив с сохранением id каждого предложения, например:\n"
-                '[{"id": 0, "tr": "перевод 0"}, {"id": 1, "tr": "перевод 1"}]. '
-                "Без лишних комментариев."
+        if engine == "huggingface":
+            translated, error = self.translate_with_huggingface(
+                texts, model, options["source_lang"], options["target_lang"]
             )
-            user_inst = f"Переведите следующие {len(text_list)} предложений на русский язык для дубляжа с сохранением id в формате JSON:\n"
-        elif target_lang == "en":
-            vt_ctx = f"\nVIDEO TOPIC AND CONTEXT: \"{vt_clean}\". Keep the translation faithful to this subject.\n" if vt_clean else ""
-            system_prompt = (
-                "You are a professional movie and video dubbing translator and speech synthesis specialist. "
-                f"{vt_ctx}"
-                "Translate the subtitles into natural, fluent and expressive ENGLISH. "
-                "For speech alignment and timing, keep translations concise, punchy and rhythmically matched to natural speaking duration. "
-                "STRICT REQUIREMENT: All output must be strictly in ENGLISH. "
-                "MANDATORY: Return a JSON array preserving each sentence's id, for example:\n"
-                '[{"id": 0, "tr": "translation 0"}, {"id": 1, "tr": "translation 1"}]. '
-                "No extra commentary."
-            )
-            user_inst = f"Translate the following {len(text_list)} sentences into concise English for dubbing preserving id as a JSON array:\n"
+        elif not api_key:
+            provider = CHAT_PROVIDERS[engine]
+            return None, f"{provider.label} kaliti yöq: {provider.key_page} dan olib, .env ga {provider.key_name} qilib yozing"
         else:
-            vt_ctx = f"\nVIDEO MAVZUSI VA KONTEKSTI: \"{vt_clean}\". Barça gaplarni aynan şu video mavzusi va sohasiga moslab tarjima qiling.\n" if vt_clean else ""
-            system_prompt = (
-                "Siz professional video dublyaj tarjimoni va Edge TTS nutq sintezi bo'yicha yetakchi mutaxassisiz. "
-                f"{vt_ctx}"
-                "VAZIFANGIZ: Berilgan video subtitrlarini tinglovchiga darhol tushunarli bo'ladigan, tabiiy, jonli va mazmunli O'ZBEK TILIGA (lotin alifbosida) o'girish. "
-                "\nASOSIY TALABLAR VA QOIDALAR:\n"
-                "1. ILMIY VA TEXNIK ATAMALAR: So'zma-so'z quruq tarjima qilmang. Ilmiy, texnologik, IT, tibbiyot va akademik atamalarni o'zbek tilida tinglovchiga eng tushunarli va ravon shaklda ifodalang. Ommalashgan tushunchalarni tabiiy o'zbekcha muqobillarida bering (masalan: 'sun'iy intellekt', 'mashinaviy o'rganish', 'ma'lumotlar bazasi', 'tarmoq xavfsizligi', 'bulutli texnologiya', 'dasturiy ta'minot').\n"
-                "2. EDGE TTS UCHUN FONETIK VA NUTQ TALABLARI:\n"
-                "   - O'zbek tilidagi `oʻ` va `gʻ` harflari uchun faqat to'g'ri o'zbekcha teskari vergulli rasmiy `ʻ` (U+02BB) yoki toza harf birikmasidan foydalaning. So'zni ikkiga bo'lib yuboradigan qo'shtirnoq yoki tasodifiy belgilar qo'ymang.\n"
-                "   - Barcha sonlar, foizlar, sanalar va qisqartmalarni Edge TTS xatosiz va ravon o'qishi uchun so'z bilan yozing (masalan: '10 ta' -> 'o'nta', '1-o'rin' -> 'birinchi o'rin', '50%' -> 'ellik foiz', '2024-yil' -> 'ikki ming yigirma to'rtinchi yil', 'AI' -> 'sun'iy intellekt', 'kg' -> 'kilogramm').\n"
-                "3. DUBLYAJ RITMI VA IXCHAMLIK: Tarjima gap asl videodagi gap davomiyligiga aniq sig'ishi kerak. Gaplarni ortiqcha cho'zmasdan, lo'nda, ixcham, jarangdor va suxandon nutqiga mos qilib shakllantiring.\n"
-                "4. TAKROR VA DUDUQLANISHLARNI TOZALASH: Agar asl tilda so'zlovchi bir xil so'z yoki iborani bir necha bor takrorlagan bo'lsa (masalan: 'tomorrow night, tomorrow night...', 'I think, I think...'), tarjimada bu takrorlarni BITTAdan qilib, toza va ravon bering. Bir xil iborani ketma-ket aslo qaytarmang.\n"
-                "5. QAT'IY CHIQISH FORMATI: Har bir gapni o'zining 'id' raqamini qat'iy saqlagan holda quyidagi JSON massiv formatida qaytaring:\n"
-                '[{"id": 0, "tr": "oʻzbekcha tarjima 0"}, {"id": 1, "tr": "oʻzbekcha tarjima 1"}].\n'
-                "Hech qanday qo'shimcha izoh, kirish so'zi yoki markdown bloklarsiz faqat toza JSON massiv qaytaring."
-            )
-            user_inst = f"Video konteksti: '{vt_clean}'. Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n" if vt_clean else f"Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n"
-
-        indexed_items = _build_prompt_items(text_list, char_limits)
-        system_prompt += LENGTH_RULE
-        user_content = json.dumps(indexed_items, ensure_ascii=False)
-        payload = {
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": f"{user_inst}{user_content}"}
-            ],
-            "temperature": 0.2
-        }
-
-        last_error = None
-
-        for attempt in range(max_retries):
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                        "HTTP-Referer": "https://github.com/sardorbek/youtube-speaker",
-                        "X-Title": "YouTube Uzbek Speaker"
-                    }
-                )
-
-                # 30 soniyalik işonçli timeout
-                with urllib.request.urlopen(req, timeout=30.0) as resp:
-                    res_data = json.loads(resp.read().decode("utf-8"))
-
-                content = res_data["choices"][0]["message"]["content"]
-                parsed = parse_llm_json_response(content, len(text_list))
-                if parsed and len(parsed) == len(text_list):
-                    # Har qanday bösh qolgan örinni aniqlaş
-                    if all(bool(x and x.strip()) for x in parsed):
-                        return parsed, None
-                    # Ba'zi gaplar bösh bölsa ham qaytariş (translate_segments töldiradi)
-                    return parsed, None
-                else:
-                    last_error = f"JSON ajratib bölmadi (kutilgan: {len(text_list)}, olingan: {len(parsed) if parsed else 0})"
-                    if attempt < max_retries - 1:
-                        time.sleep(1.0)
-                        continue
-            except urllib.error.HTTPError as e:
-                status_code = e.code
-                retry_after = e.headers.get("Retry-After") if hasattr(e, "headers") else None
-                err_msg = str(e)
-                try:
-                    err_body = e.read().decode("utf-8")
-                    err_json = json.loads(err_body)
-                    err_msg = err_json.get("error", {}).get("message", str(e))
-                except Exception:
-                    pass
-
-                last_error = f"HTTP {status_code}: {err_msg}"
-
-                # 429 Too Many Requests yoki 5xx Server xatolarini uşlaş va qayta uriniş
-                if status_code in (429, 500, 502, 503, 504) or "rate limit" in err_msg.lower() or "too many requests" in err_msg.lower():
-                    if attempt < max_retries - 1:
-                        if retry_after:
-                            try:
-                                wait_time = min(15.0, max(1.5, float(retry_after) + 0.5))
-                            except ValueError:
-                                wait_time = 2.0 * (attempt + 1)
-                        else:
-                            # Eksponensial keçikiş: 2s, 4s, 8s...
-                            wait_time = 2.0 * (2 ** attempt)
-
-                        logger.info("[OpenRouter] HTTP %d (%s). %.1fs kutilmoqda (qayta uriniş %d/%d)...", status_code, err_msg, wait_time, attempt + 1, max_retries)
-                        time.sleep(wait_time)
-                        continue
-                else:
-                    logger.warning("[OpenRouter] Qaytarib bölmas xatolik HTTP %d: %s", status_code, err_msg)
-                    return None, err_msg
-            except Exception as e:
-                last_error = str(e)
-                if attempt < max_retries - 1:
-                    wait_time = 1.5 * (attempt + 1)
-                    logger.info("[OpenRouter] Tarmoq xatosi (%s). %.1fs kutilmoqda (qayta uriniş %d/%d)...", e, wait_time, attempt + 1, max_retries)
-                    time.sleep(wait_time)
-                    continue
-
-        return None, last_error
-
-    def translate_with_openai(
-        self,
-        text_list: list[str],
-        api_key: str,
-        model: str = "gpt-5.6-luna",
-        target_lang: str = "uz",
-        source_lang: str = "auto",
-        max_retries: int = 4,
-        video_title: str = "",
-        char_limits: dict[str, int] | None = None
-    ) -> tuple[list[str] | None, str | None]:
-        """
-        Rasmiy OpenAI API (api.openai.com/v1/chat/completions) orqali kontekstual tarjima qiliş.
-        - Video sarlavhasi (video_title) orqali mavzu va kontekstni AI ga uzatadi.
-        - Edge TTS uçun fonetik moslaştirilgan (oʻ, gʻ, sonlar/sanalar sözda, ixçam dublyaj ritmi).
-        - Ilmiy, IT va texnik atamalarni zamonaviy özbek tilida tuşunarli qilib ifodalaydi.
-        - ID-asosli strukturaviy sörov (gaplar almaşib ketmasligi 100% kafolatlangan).
-        - HTTP 429 (Too Many Requests) va 5xx xatoliklarida avtomatik eksponensial qayta uriniş (Retry).
-        """
-        if not text_list:
-            return [], None
-
-        if are_same_languages(source_lang, target_lang):
-            return [t.strip() for t in text_list], None
-
-        url = "https://api.openai.com/v1/chat/completions"
-        vt_clean = (video_title or "").strip()
-
-        if target_lang == "ru":
-            vt_ctx = f"\nТЕМА И КОНТЕКСТ ВИДЕО: \"{vt_clean}\". Переводите с учетом этой тематики.\n" if vt_clean else ""
-            system_prompt = (
-                "Вы профессиональный переводчик дубляжа кино и видео, а также специалист по синтезу речи. "
-                f"{vt_ctx}"
-                "Переведите субтитры на живой, естественный и выразительный РУССКИЙ ЯЗЫК. "
-                "Для идеального дубляжа соблюдайте естественный темп и хронометраж: переводите емко, лаконично и без лишнего многословия. "
-                "СТРОГОЕ ТРЕБОВАНИЕ: Весь вывод должен быть строго на РУССКОМ языке. "
-                "ОБЯЗАТЕЛЬНО верните JSON массив с сохранением id каждого предложения, например:\n"
-                '[{"id": 0, "tr": "перевод 0"}, {"id": 1, "tr": "перевод 1"}]. '
-                "Без лишних комментариев."
-            )
-            user_inst = f"Переведите следующие {len(text_list)} предложений на русский язык для дубляжа с сохранением id в формате JSON:\n"
-        elif target_lang == "en":
-            vt_ctx = f"\nVIDEO TOPIC AND CONTEXT: \"{vt_clean}\". Keep the translation faithful to this subject.\n" if vt_clean else ""
-            system_prompt = (
-                "You are a professional movie and video dubbing translator and speech synthesis specialist. "
-                f"{vt_ctx}"
-                "Translate the subtitles into natural, fluent and expressive ENGLISH. "
-                "For speech alignment and timing, keep translations concise, punchy and rhythmically matched to natural speaking duration. "
-                "STRICT REQUIREMENT: All output must be strictly in ENGLISH. "
-                "MANDATORY: Return a JSON array preserving each sentence's id, for example:\n"
-                '[{"id": 0, "tr": "translation 0"}, {"id": 1, "tr": "translation 1"}]. '
-                "No extra commentary."
-            )
-            user_inst = f"Translate the following {len(text_list)} sentences into concise English for dubbing preserving id as a JSON array:\n"
-        else:
-            vt_ctx = f"\nVIDEO MAVZUSI VA KONTEKSTI: \"{vt_clean}\". Barça gaplarni aynan şu video mavzusi va sohasiga moslab tarjima qiling.\n" if vt_clean else ""
-            system_prompt = (
-                "Siz professional video dublyaj tarjimoni va Edge TTS nutq sintezi bo'yicha yetakchi mutaxassisiz. "
-                f"{vt_ctx}"
-                "VAZIFANGIZ: Berilgan video subtitrlarini tinglovchiga darhol tushunarli bo'ladigan, tabiiy, jonli va mazmunli O'ZBEK TILIGA (lotin alifbosida) o'girish. "
-                "\nASOSIY TALABLAR VA QOIDALAR:\n"
-                "1. ILMIY VA TEXNIK ATAMALAR: So'zma-so'z quruq tarjima qilmang. Ilmiy, texnologik, IT, tibbiyot va akademik atamalarni o'zbek tilida tinglovchiga eng tushunarli va ravon shaklda ifodalang. Ommalashgan tushunchalarni tabiiy o'zbekcha muqobillarida bering (masalan: 'sun'iy intellekt', 'mashinaviy o'rganish', 'ma'lumotlar bazasi', 'tarmoq xavfsizligi', 'bulutli texnologiya', 'dasturiy ta'minot').\n"
-                "2. EDGE TTS UCHUN FONETIK VA NUTQ TALABLARI:\n"
-                "   - O'zbek tilidagi `oʻ` va `gʻ` harflari uchun faqat to'g'ri o'zbekcha teskari vergulli rasmiy `ʻ` (U+02BB) yoki toza harf birikmasidan foydalaning. So'zni ikkiga bo'lib yuboradigan qo'shtirnoq yoki tasodifiy belgilar qo'ymang.\n"
-                "   - Barcha sonlar, foizlar, sanalar va qisqartmalarni Edge TTS xatosiz va ravon o'qishi uchun so'z bilan yozing (masalan: '10 ta' -> 'o'nta', '1-o'rin' -> 'birinchi o'rin', '50%' -> 'ellik foiz', '2024-yil' -> 'ikki ming yigirma to'rtinchi yil', 'AI' -> 'sun'iy intellekt', 'kg' -> 'kilogramm').\n"
-                "3. DUBLYAJ RITMI VA IXCHAMLIK: Tarjima gap asl videodagi gap davomiyligiga aniq sig'ishi kerak. Gaplarni ortiqcha cho'zmasdan, lo'nda, ixcham, jarangdor va suxandon nutqiga mos qilib shakllantiring.\n"
-                "4. TAKROR VA DUDUQLANISHLARNI TOZALASH: Agar asl tilda so'zlovchi bir xil so'z yoki iborani bir necha bor takrorlagan bo'lsa (masalan: 'tomorrow night, tomorrow night...', 'I think, I think...'), tarjimada bu takrorlarni BITTAdan qilib, toza va ravon bering. Bir xil iborani ketma-ket aslo qaytarmang.\n"
-                "5. QAT'IY CHIQISH FORMATI: Har bir gapni o'zining 'id' raqamini qat'iy saqlagan holda quyidagi JSON massiv formatida qaytaring:\n"
-                '[{"id": 0, "tr": "oʻzbekcha tarjima 0"}, {"id": 1, "tr": "oʻzbekcha tarjima 1"}].\n'
-                "Hech qanday qo'shimcha izoh, kirish so'zi yoki markdown bloklarsiz faqat toza JSON massiv qaytaring."
-            )
-            user_inst = f"Video konteksti: '{vt_clean}'. Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n" if vt_clean else f"Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n"
-
-        indexed_items = _build_prompt_items(text_list, char_limits)
-        system_prompt += LENGTH_RULE
-        user_content = json.dumps(indexed_items, ensure_ascii=False)
-        payload = {
-            "model": model or "gpt-5.6-luna",
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": f"{user_inst}{user_content}"}
-            ],
-            # "temperature": 0.2
-        }
-
-        last_error = None
-
-        for attempt in range(max_retries):
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json"
-                    }
-                )
-
-                with urllib.request.urlopen(req, timeout=30.0) as resp:
-                    res_data = json.loads(resp.read().decode("utf-8"))
-
-                content = res_data["choices"][0]["message"]["content"]
-                parsed = parse_llm_json_response(content, len(text_list))
-                if parsed and len(parsed) == len(text_list):
-                    return parsed, None
-                else:
-                    last_error = f"JSON ajratib bölmadi (kutilgan: {len(text_list)}, olingan: {len(parsed) if parsed else 0})"
-                    if attempt < max_retries - 1:
-                        time.sleep(1.0)
-                        continue
-            except urllib.error.HTTPError as e:
-                status_code = e.code
-                retry_after = e.headers.get("Retry-After") if hasattr(e, "headers") else None
-                err_msg = str(e)
-                try:
-                    err_body = e.read().decode("utf-8")
-                    err_json = json.loads(err_body)
-                    err_msg = err_json.get("error", {}).get("message", str(e))
-                except Exception:
-                    pass
-
-                last_error = f"HTTP {status_code}: {err_msg}"
-
-                if status_code in (429, 500, 502, 503, 504) or "rate limit" in err_msg.lower() or "too many requests" in err_msg.lower():
-                    if attempt < max_retries - 1:
-                        if retry_after:
-                            try:
-                                wait_time = min(15.0, max(1.5, float(retry_after) + 0.5))
-                            except ValueError:
-                                wait_time = 2.0 * (attempt + 1)
-                        else:
-                            wait_time = 2.0 * (2 ** attempt)
-
-                        logger.info("[OpenAI] HTTP %d (%s). %.1fs kutilmoqda (qayta uriniş %d/%d)...", status_code, err_msg, wait_time, attempt + 1, max_retries)
-                        time.sleep(wait_time)
-                        continue
-                else:
-                    logger.warning("[OpenAI] Qaytarib bölmas xatolik HTTP %d: %s", status_code, err_msg)
-                    return None, err_msg
-            except Exception as e:
-                last_error = str(e)
-                if attempt < max_retries - 1:
-                    wait_time = 1.5 * (attempt + 1)
-                    logger.info("[OpenAI] Tarmoq xatosi (%s). %.1fs kutilmoqda (qayta uriniş %d/%d)...", e, wait_time, attempt + 1, max_retries)
-                    time.sleep(wait_time)
-                    continue
-
-        return None, last_error
-
+            call = {
+                "openrouter": self.translate_with_openrouter,
+                "openai": self.translate_with_openai,
+                "gemini": self.translate_with_gemini,
+            }[engine]
+            translated, error = call(texts, api_key, model, **options)
+        if translated and len(translated) == len(texts):
+            return translated, None
+        return None, error or f"{engine}: tarjima kelmadi"
 
     def translate_segments(
         self,
@@ -724,6 +361,7 @@ class UzbekTranslator:
         engine: str = "google",
         openrouter_key: str | None = None,
         openai_key: str | None = None,
+        gemini_key: str | None = None,
         model_name: str | None = None,
         target_lang: str = "uz",
         video_title: str = ""
@@ -761,54 +399,9 @@ class UzbekTranslator:
                 "warning": None
             }
 
-        chosen_model = model_name or "openrouter/free"
+        chosen_engine, chosen_model = resolve_engine(engine, model_name)
         vt_clean = (video_title or "").strip()
         vt_slug = re.sub(r'[^a-zA-Z0-9]', '', vt_clean)[:24] if vt_clean else ""
-
-        # Smart-detection: OpenAI
-        if (
-            engine in ["openai", "oa"]
-            or engine.startswith("openai:")
-            or chosen_model.startswith("openai:")
-            or (chosen_model.lower().startswith("gpt-") and "/" not in chosen_model)
-        ):
-            use_openai = True
-            use_hf = False
-            use_openrouter = False
-            if chosen_model.startswith("openai:"):
-                chosen_model = chosen_model[7:]
-            elif chosen_model.startswith("openai/"):
-                chosen_model = chosen_model[7:]
-            if not chosen_model or chosen_model in ["openai", "oa"]:
-                chosen_model = "gpt-5.6-luna"
-        # Smart-detection: Hugging Face modelini OpenRouter ga adaşib yuborilişidan himoya
-        elif (
-            "ovozify" in chosen_model.lower()
-            or "nllb" in chosen_model.lower()
-            or "dilmash" in chosen_model.lower()
-            or "tahrirchi" in chosen_model.lower()
-            or engine in ["huggingface", "hf"]
-            or engine.startswith("hf:")
-            or chosen_model.startswith("hf:")
-        ):
-            use_openai = False
-            use_hf = True
-            use_openrouter = False
-            if chosen_model.startswith("hf:"):
-                chosen_model = chosen_model[3:]
-            if "dilmash" in chosen_model.lower() or "tahrirchi" in chosen_model.lower():
-                if "raw" in chosen_model.lower():
-                    chosen_model = "tahrirchi/dilmash-raw"
-                elif "til" in chosen_model.lower():
-                    chosen_model = "tahrirchi/dilmash-TIL"
-                else:
-                    chosen_model = "tahrirchi/dilmash"
-            elif not chosen_model or "openrouter" in chosen_model.lower():
-                chosen_model = "OvozifyLabs/nllb-200-uz-en-v1"
-        else:
-            use_openai = False
-            use_hf = False
-            use_openrouter = (engine in ["openrouter", "custom"] or "/" in chosen_model) and engine != "google"
 
         results = []
         needed_texts = []
@@ -817,14 +410,7 @@ class UzbekTranslator:
         # 1. Keşdan tekşiriş
         for i, seg in enumerate(segments):
             orig = seg["text"].strip()
-            if use_hf:
-                cache_key = f"hf_{chosen_model}_{t_lang}_{orig}"
-            elif use_openai:
-                cache_key = f"oa_{chosen_model}_{t_lang}_{vt_slug}_{orig}" if vt_slug else f"oa_{chosen_model}_{t_lang}_{orig}"
-            elif use_openrouter:
-                cache_key = f"or_{chosen_model}_{t_lang}_{vt_slug}_{orig}" if vt_slug else f"or_{chosen_model}_{t_lang}_{orig}"
-            else:
-                cache_key = f"sem_v5_{t_lang}_{orig}"
+            cache_key = _cache_key(chosen_engine, chosen_model, t_lang, vt_slug, orig)
 
             cached = self.cache.get(cache_key)
             if cached:
@@ -867,22 +453,10 @@ class UzbekTranslator:
             })
 
         if not needed_texts:
-            hf_count = sum(1 for r in results if r.get("source") == "huggingface")
-            oa_count = sum(1 for r in results if r.get("source") == "openai")
-            ai_count = sum(1 for r in results if r.get("source") == "openrouter")
-            if hf_count > 0:
-                ret_engine = "huggingface"
-            elif oa_count > 0:
-                ret_engine = "openai"
-            elif ai_count > 0:
-                ret_engine = "openrouter"
-            else:
-                ret_engine = "google_semantic"
-
             return {
                 "segments": results,
-                "engine": ret_engine,
-                "model": chosen_model if (hf_count > 0 or oa_count > 0 or ai_count > 0) else "Google Translate",
+                "engine": "google_semantic" if chosen_engine == "google" else chosen_engine,
+                "model": chosen_model,
                 "warning": None
             }
 
@@ -923,176 +497,35 @@ class UzbekTranslator:
                 "warning": None
             }
 
-        # 3. Agar foydalanuvçi Hugging Face modelini tanlagan bölsa
-        if use_hf:
-            hf_res, hf_err = self.translate_with_huggingface(unique_texts, chosen_model, source_lang, t_lang)
-            if (not hf_res or len(hf_res) != len(unique_texts)) and hf_err:
-                time.sleep(0.4)
-                hf_res, hf_err = self.translate_with_huggingface(unique_texts, chosen_model, source_lang, t_lang)
-
-            if hf_res and len(hf_res) == len(unique_texts):
-                trans_map = dict(zip(unique_texts, hf_res))
-                for orig, idx in zip(needed_texts, needed_indices):
-                    raw_tr = trans_map.get(orig, pure_symbol_map.get(orig, orig))
-                    clean_tr = clean_repeated_phrases(raw_tr.strip())
-                    results[idx]["uzbek_text"] = clean_tr
-                    results[idx]["source"] = "huggingface"
-                    results[idx]["model"] = chosen_model
-                    self.cache[f"hf_{chosen_model}_{t_lang}_{orig}"] = {
-                        "uzbek_text": clean_tr,
-                        "source": "huggingface",
-                        "model": chosen_model
+        # 3. AI tanlangan bölsa: xatoda Google Translate'ga ötilmaydi (foydalanuvçi talabi) va asl
+        # matn tarjima deb berilmaydi (uni özbek ovozi öqib berardi) — gap böş qoladi, sabab aytiladi.
+        if chosen_engine in AI_ENGINES:
+            keys = {"openrouter": openrouter_key, "openai": openai_key, "gemini": gemini_key}
+            translated, error = self._translate_with_ai(
+                chosen_engine, unique_texts, chosen_model, (keys.get(chosen_engine) or "").strip(),
+                source_lang=source_lang, target_lang=t_lang, video_title=video_title, char_limits=char_limits
+            )
+            trans_map = dict(zip(unique_texts, translated or []))
+            for orig, idx in zip(needed_texts, needed_indices):
+                raw = trans_map.get(orig, pure_symbol_map.get(orig, ""))
+                text = clean_repeated_phrases(raw.strip()) if raw else ""
+                results[idx].update(uzbek_text=text, source=chosen_engine, model=chosen_model)
+                if text:
+                    self.cache[_cache_key(chosen_engine, chosen_model, t_lang, vt_slug, orig)] = {
+                        "uzbek_text": text, "source": chosen_engine, "model": chosen_model
                     }
-                changed = True
+            if translated:
                 self._save_cache()
-                return {
-                    "segments": results,
-                    "engine": "huggingface",
-                    "model": chosen_model,
-                    "warning": None
-                }
             else:
-                # FOYDALANUVCHI TALABI: Hugging Face tanlanganda ASLO Google Translate ga ötmaslik!
-                warning_msg = f"Hugging Face AI ({chosen_model}) xatosi: {hf_err}"
-                logger.warning(warning_msg)
-                for orig, idx in zip(needed_texts, needed_indices):
-                    results[idx]["uzbek_text"] = orig
-                    results[idx]["source"] = "huggingface"
-                    results[idx]["model"] = chosen_model
-                return {
-                    "segments": results,
-                    "engine": "huggingface",
-                    "model": chosen_model,
-                    "warning": warning_msg
-                }
+                logger.warning("[Translator] %s (%s) failed: %s", chosen_engine, chosen_model, error)
+            return {
+                "segments": results,
+                "engine": chosen_engine,
+                "model": chosen_model,
+                "warning": None if translated else error
+            }
 
-        # 4. Agar foydalanuvçi OpenAI modelini tanlagan bölsa
-        elif use_openai:
-            if not openai_key:
-                # FOYDALANUVCHI TALABI: OpenAI tanlanganda kalit bölmasa ham ASLO Google Translate ga ötmaslik!
-                warning_msg = "OpenAI AI işlamadi: .env faylida OPENAI_API_KEY topilmadi!"
-                logger.warning(warning_msg)
-                for orig, idx in zip(needed_texts, needed_indices):
-                    results[idx]["uzbek_text"] = orig
-                    results[idx]["source"] = "openai"
-                    results[idx]["model"] = chosen_model
-                return {
-                    "segments": results,
-                    "engine": "openai",
-                    "model": chosen_model,
-                    "warning": warning_msg
-                }
-            else:
-                oa_res, oa_err = self.translate_with_openai(
-                    unique_texts,
-                    openai_key.strip(),
-                    chosen_model,
-                    t_lang,
-                    source_lang=source_lang,
-                    video_title=video_title,
-                    char_limits=char_limits
-                )
-                if oa_res and len(oa_res) == len(unique_texts):
-                    trans_map = dict(zip(unique_texts, oa_res))
-                    for orig, idx in zip(needed_texts, needed_indices):
-                        raw_tr = trans_map.get(orig, pure_symbol_map.get(orig, orig))
-                        final_tr = clean_repeated_phrases(raw_tr.strip()) if raw_tr else orig
-                        results[idx]["uzbek_text"] = final_tr
-                        results[idx]["source"] = "openai"
-                        results[idx]["model"] = chosen_model
-                        c_key = f"oa_{chosen_model}_{t_lang}_{vt_slug}_{orig}" if vt_slug else f"oa_{chosen_model}_{t_lang}_{orig}"
-                        self.cache[c_key] = {
-                            "uzbek_text": final_tr,
-                            "source": "openai",
-                            "model": chosen_model
-                        }
-                    changed = True
-                    self._save_cache()
-                    return {
-                        "segments": results,
-                        "engine": "openai",
-                        "model": chosen_model,
-                        "warning": None
-                    }
-                else:
-                    # FOYDALANUVCHI TALABI: Xatolik yuz bersa ham Google Translate ga ötmaslik!
-                    warning_msg = f"OpenAI AI xatosi: {oa_err}"
-                    logger.warning(warning_msg)
-                    for orig, idx in zip(needed_texts, needed_indices):
-                        results[idx]["uzbek_text"] = orig
-                        results[idx]["source"] = "openai"
-                        results[idx]["model"] = chosen_model
-                    return {
-                        "segments": results,
-                        "engine": "openai",
-                        "model": chosen_model,
-                        "warning": warning_msg
-                    }
-
-        # 5. Agar foydalanuvçi OpenRouter ni qölda tanlagan bölsa
-        elif use_openrouter:
-            if not openrouter_key:
-                # FOYDALANUVCHI TALABI: OpenRouter tanlanganda kalit bölmasa ham ASLO Google Translate ga ötmaslik!
-                warning_msg = "OpenRouter AI işlamadi: .env faylida OPENROUTER_API_KEY topilmadi!"
-                logger.warning(warning_msg)
-                for orig, idx in zip(needed_texts, needed_indices):
-                    results[idx]["uzbek_text"] = orig
-                    results[idx]["source"] = "openrouter"
-                    results[idx]["model"] = chosen_model
-                return {
-                    "segments": results,
-                    "engine": "openrouter",
-                    "model": chosen_model,
-                    "warning": warning_msg
-                }
-            else:
-                or_res, or_err = self.translate_with_openrouter(
-                    unique_texts,
-                    openrouter_key.strip(),
-                    chosen_model,
-                    t_lang,
-                    source_lang=source_lang,
-                    video_title=video_title,
-                    char_limits=char_limits
-                )
-                if or_res and len(or_res) == len(unique_texts):
-                    trans_map = dict(zip(unique_texts, or_res))
-                    for orig, idx in zip(needed_texts, needed_indices):
-                        raw_tr = trans_map.get(orig, pure_symbol_map.get(orig, orig))
-                        final_tr = clean_repeated_phrases(raw_tr.strip()) if raw_tr else orig
-                        results[idx]["uzbek_text"] = final_tr
-                        results[idx]["source"] = "openrouter"
-                        results[idx]["model"] = chosen_model
-                        c_key = f"or_{chosen_model}_{t_lang}_{vt_slug}_{orig}" if vt_slug else f"or_{chosen_model}_{t_lang}_{orig}"
-                        self.cache[c_key] = {
-                            "uzbek_text": final_tr,
-                            "source": "openrouter",
-                            "model": chosen_model
-                        }
-                    changed = True
-                    self._save_cache()
-                    return {
-                        "segments": results,
-                        "engine": "openrouter",
-                        "model": chosen_model,
-                        "warning": None
-                    }
-                else:
-                    # FOYDALANUVCHI TALABI: Xatolik yuz bersa ham Google Translate ga ötmaslik!
-                    warning_msg = f"OpenRouter AI xatosi: {or_err}"
-                    logger.warning(warning_msg)
-                    for orig, idx in zip(needed_texts, needed_indices):
-                        results[idx]["uzbek_text"] = orig
-                        results[idx]["source"] = "openrouter"
-                        results[idx]["model"] = chosen_model
-                    return {
-                        "segments": results,
-                        "engine": "openrouter",
-                        "model": chosen_model,
-                        "warning": warning_msg
-                    }
-
-        # 6. Standart rejim: Faqat foydalanuvçi Google Translate ni tanlagan bölsa (0.2 soniyada)
+        # 4. Standart rejim: Faqat foydalanuvçi Google Translate ni tanlagan bölsa (0.2 soniyada)
         google_trans = self.translate_batch_google(unique_texts, source_lang, t_lang)
         trans_map = dict(zip(unique_texts, google_trans))
 

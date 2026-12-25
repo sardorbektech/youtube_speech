@@ -10,7 +10,7 @@
 const BACKEND_URL = "http://127.0.0.1:8000";
 const LANG_LABELS = { uz: "Özbekça", kaa: "Qoraqalpoqça", ru: "Rusça", en: "Inglizça" };
 const LANG_SHORT = { uz: "UZ", kaa: "KAA", ru: "RU", en: "EN" };
-const AI_SOURCES = new Set(["openai", "openrouter", "huggingface"]);
+const AI_SOURCES = new Set(["gemini", "openai", "openrouter", "huggingface"]);
 
 let isDubEnabled = false;
 let currentTargetLang = "uz";
@@ -540,6 +540,9 @@ function getBadgeInfo(source = currentEngine, model = userOpenRouterModel) {
   }
   if (source === "openai" || m.startsWith("gpt-") || m.startsWith("openai:")) {
     return { className: "openai", text: `OpenAI · ${model ? model.replace(/^openai:/, "") : "gpt-5.6-luna"}` };
+  }
+  if (source === "gemini" || m.startsWith("gemini")) {
+    return { className: "ai", text: `Gemini · ${(model || "").replace(/^gemini[:-]/, "").replace(/^gemini-/, "")}` };
   }
   if (source === "huggingface" || source === "hf" || m.includes("nllb")) {
     const shortName = model && model.includes("/") ? model.split("/")[1] : (model || "NLLB");
@@ -1127,9 +1130,13 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
         : (lastAiCount > 0 ? `AI (${lastAiCount})` : `Google (${lastGoogleCount})`);
       statusMessage = `Faol (${timeline.length} ta gap • ${engLabel})`;
     } else {
+      if (isAppend && data?.translation_failed) {
+        lastWarnings = [data.error];
+        logDiagnostic("WARNING", data.error);
+      }
       if (!isAppend && videoId === currentVideoId) {
         // Nutq tanilayotgan bölsa pleyer subtitri faqat birinçi marta söraladi
-        if (!customSubtitles && speechWaitVideoId !== videoId) {
+        if (!customSubtitles && speechWaitVideoId !== videoId && !data?.translation_failed) {
           const playerCaptions = await extractYouTubePlayerCaptions(videoId);
           if (playerCaptions && playerCaptions.length > 0) {
             logDiagnostic("INFO", `YouTube pleyeridan ${playerCaptions.length} ta subtitr olindi, qayta yuborilmoqda...`);
@@ -1147,8 +1154,8 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
     }
   } catch (err) {
     clearTimeout(timeoutId);
-    if (err.name === "AbortError" && videoId !== currentVideoId) {
-      return; // Yangi videoga ötiş sababli bekor qilingan
+    if (err.name === "AbortError" && (videoId !== currentVideoId || fetchSignal !== activeFetchController?.signal)) {
+      return; // Yangi video yoki yangi sörov (model almaşdi) sababli bekor qilingan
     }
     if (videoId === currentVideoId && !isAppend) {
       if (err.name === "AbortError") {
@@ -1162,7 +1169,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
     }
   } finally {
     clearTimeout(timeoutId);
-    if (reqId === windowRequestId || videoId === currentVideoId) {
+    if (reqId === windowRequestId) {
       isLoadingWindow = false;
     }
   }

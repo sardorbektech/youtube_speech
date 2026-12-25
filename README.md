@@ -11,8 +11,9 @@ YouTube platformasidagi istalgan çet tili (ingliz, rus, turk, nemis va h.k.) vi
   - **Gibrid tarjima arxitekturasi**:
     - *OpenAI LLM AI* — `gpt-5.6-luna` (standart GPT modeli), `gpt-4o`, `gpt-4o-mini` (töğridan-töğri rasmiy OpenAI API kaliti orqali).
     - *Google Translate (Semantik)* — 0.2s ultra-tezkor standart tarjima.
-    - *Lokal Hugging Face AI* — `OvozifyLabs/nllb-200-uz-en-v1` va `tahrirchi/dilmash` maxsus neyron modellari.
-    - *OpenRouter LLM AI* — `openrouter/free`, `gemini-2.0-flash` va boşqa zamonaviy modellar.
+    - *Lokal Hugging Face AI* — `OvozifyLabs/nllb-200-uz-en-v1`, internetsiz işlaydi. Avval yuklanadi (2.5 GB): `python scripts/download_models.py --translation OvozifyLabs/nllb-200-uz-en-v1`
+    - *Google Gemini* — `gemini-3.1-flash-lite`, bepul tarifi bor (`GEMINI_API_KEY`).
+    - *OpenRouter* — `anthropic/claude-haiku-5.5` (pullik), `openrouter/free` va boşqa modellar.
     - *Qat'iy tanlov (Zero-Google Fallback)* — foydalanuvçi qaysi tarjima usulini tanlasa, faqat ösha olinadi (Google ga avtomatik ötib ketilmaydi).
     - *Veb Dizayn va Model Darhol Sinxronlaşuvi* — tarjima modeli özgartirilganda popup, YouTube suzuvçi nişoni (floating badge), subtitr va dublyaj taymline darhol bir vaqtda yangilanadi.
   - **Taşqi API-larni tejaş (Zero-Redundant Calls)**: Agar manba tili va dublyaj tili bir xil bölsa (`en` ➔ `en`, `ru` ➔ `ru`), tarjima API-lari umuman çaqirilmaydi (0 ta ortiqça sörov).
@@ -75,6 +76,9 @@ cp .env.example .env
 ```
 Fayl mazmuni:
 ```env
+# Google Gemini API kaliti (ixtiyoriy, bepul tarifi bor, aistudio.google.com/apikey)
+GEMINI_API_KEY=your_gemini_api_key_here
+
 # OpenAI API kaliti (ixtiyoriy, agar GPT-5.6 Luna, GPT-4o yoki GPT-4o mini tanlansa)
 OPENAI_API_KEY=your_openai_api_key_here
 

@@ -223,7 +223,7 @@ def test_voices_endpoint_returns_the_recast_audio(tmp_path, monkeypatch):
 
 
 def test_llm_request_carries_length_limits():
-    from backend.translator import _build_prompt_items
+    from backend.chat_translation import _build_prompt_items
 
     assert _build_prompt_items(["a", "b"], {"a": 20}) == [
         {"id": 0, "text": "a", "max_chars": 20}, {"id": 1, "text": "b"}]

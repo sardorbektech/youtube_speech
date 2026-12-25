@@ -180,14 +180,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     savedModel = "hf:OvozifyLabs/nllb-200-uz-en-v1";
   }
 
-  const knownModels = [
-    "google",
-    "openai:gpt-5.6-luna",
-    "openai:gpt-4o",
-    "openai:gpt-4o-mini",
-    "hf:OvozifyLabs/nllb-200-uz-en-v1",
-    "openrouter/free"
-  ];
+  const knownModels = [...modelSelect.options].map(option => option.value).filter(value => value !== "custom");
 
   if (knownModels.includes(savedModel)) {
     modelSelect.value = savedModel;
@@ -214,11 +207,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function getEffectiveEngine() {
     const val = modelSelect.value;
+    if (val.startsWith("gemini:")) return "gemini";
     if (val.startsWith("openai:") || val === "openai") return "openai";
     if (val.startsWith("hf:") || val === "huggingface") return "huggingface";
     if (val === "google") return "google";
     if (val === "custom") {
       const cVal = customModelInput.value.trim().toLowerCase();
+      if (cVal.startsWith("gemini:") || cVal.startsWith("gemini-")) return "gemini";
       if (cVal.startsWith("openai:") || cVal.startsWith("gpt-") || cVal === "openai") {
         return "openai";
       }
@@ -230,6 +225,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function getEffectiveModel() {
+    if (modelSelect.value.startsWith("gemini:")) {
+      return modelSelect.value.substring(7);
+    }
     if (modelSelect.value.startsWith("openai:")) {
       return modelSelect.value.substring(7);
     }
@@ -241,7 +239,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     if (modelSelect.value === "custom") {
       const cVal = customModelInput.value.trim();
-      if (cVal.startsWith("openai:")) return cVal.substring(7);
+      if (cVal.startsWith("openai:") || cVal.startsWith("gemini:")) return cVal.substring(7);
       if (cVal.startsWith("hf:")) return cVal.substring(3);
       return cVal || "openrouter/free";
     }
@@ -262,6 +260,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         sourceBadge.className = "source-badge original";
         sourceName.textContent = "🌐 Asl Til (Tarjimasiz)";
         sourceBadge.title = "Subtitrlar tanlangan til bilan bir xil, tarjima qilinmaydi";
+      } else if (effEngine === "gemini") {
+        sourceBadge.className = "source-badge ai";
+        sourceName.textContent = `✨ Gemini (${effModel.replace(/^gemini-/, "")})`;
+        sourceBadge.title = `Google Gemini modeli: ${effModel}`;
       } else if (effEngine === "openai") {
         sourceBadge.className = "source-badge openai";
         sourceName.textContent = `🟢 OpenAI (${effModel})`;

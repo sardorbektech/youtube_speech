@@ -57,6 +57,7 @@ from .logger import get_logger
 from .speech_style import SpeechStyle, fit_to_window
 from .transcriber import TRANSCRIPT_CACHE_DIR, clean_and_semantic_group, get_video_subtitles
 from .transcription import Transcript, transcription_service
+from .translation_engines import AI_ENGINES, resolve_engine
 from .translator import are_same_languages, translator
 from .tts_engine import AUDIO_CACHE_DIR, VOICES, create_silent_mp3, tts_engine
 from .voice_casting import AUTO_VOICE, cast_voice, default_voice
@@ -323,6 +324,7 @@ def get_status():
     load_dotenv(ENV_PATH, override=True)
     has_openrouter = bool(os.getenv("OPENROUTER_API_KEY", "").strip())
     has_openai = bool(os.getenv("OPENAI_API_KEY", "").strip())
+    has_gemini = bool(os.getenv("GEMINI_API_KEY", "").strip())
 
     return {
         "status": "online",
@@ -337,13 +339,17 @@ def get_status():
         ],
         "has_openrouter": has_openrouter,
         "has_openai": has_openai,
+        "has_gemini": has_gemini,
         "voices": VOICES,
         "default_models": [
             {"id": "google", "name": "Google Translate (Semantik) Standart & Tezkor", "is_default": True},
+            {"id": "gemini:gemini-3.1-flash-lite", "name": "✨ Google Gemini (3.1 Flash Lite) Bepul & Tezkor", "is_default": False},
+            {"id": "gemini:gemini-3.5-flash", "name": "✨ Google Gemini (3.5 Flash) Sekinroq", "is_default": False},
             {"id": "openai:gpt-5.6-luna", "name": "🟢 OpenAI (GPT-5.6 Luna) ⚡ Standart", "is_default": False},
             {"id": "openai:gpt-4o", "name": "🟢 OpenAI (GPT-4o) 🧠 Yuqori aniqlik", "is_default": False},
             {"id": "openai:gpt-4o-mini", "name": "🟢 OpenAI (GPT-4o mini)", "is_default": False},
             {"id": "hf:OvozifyLabs/nllb-200-uz-en-v1", "name": "🤗 HF (nllb-200-uz-en-v1)", "is_default": False},
+            {"id": "anthropic/claude-haiku-5.5", "name": "🟠 OpenRouter (Claude Haiku 5.5)", "is_default": False},
             {"id": "openrouter/free", "name": "OpenRouter Free Model (AI)", "is_default": False},
             {"id": "custom", "name": "Boşqa model nomini kiritiş...", "is_default": False}
         ]
@@ -478,6 +484,16 @@ def enqueue_segments_for_tts(video_id: str, segments: list[dict], voice: str, la
 ACTIVE_AI_WORKERS: set[str] = set()
 
 
+AI_BATCH_PAUSE_SECONDS = {"openrouter": 1.8, "gemini": 4.0}
+AI_RETRY_SECONDS = 10.0
+MAX_AI_BATCH_FAILURES = 4
+
+
+def is_from_model(upgrade: dict | None, engine: str, model: str) -> bool:
+    """Saqlangan AI tarjima aynan şu vosita va modelga tegişlimi."""
+    return bool(upgrade) and upgrade["engine"] == engine and upgrade["model"] == model
+
+
 async def background_continuous_ai_worker(
     video_id: str,
     all_segments: list[dict],
@@ -487,6 +503,7 @@ async def background_continuous_ai_worker(
     target_model: str,
     openrouter_key: str,
     openai_key: str | None = None,
+    gemini_key: str | None = None,
     source_lang: str = "auto",
     target_lang: str = "uz",
     video_title: str = ""
@@ -507,7 +524,7 @@ async def background_continuous_ai_worker(
     ACTIVE_AI_WORKERS.add(worker_key)
 
     upgrade_key = f"{video_id}_{voice}_{t_lang}"
-    if upgrade_key not in AI_UPGRADES:
+    if not is_from_model(AI_UPGRADES.get(upgrade_key), target_engine, target_model):
         AI_UPGRADES[upgrade_key] = {
             "timeline": [],
             "engine": target_engine,
@@ -515,6 +532,8 @@ async def background_continuous_ai_worker(
             "target_lang": t_lang,
             "timestamp": time.time()
         }
+    entry = AI_UPGRADES[upgrade_key]
+    failures = 0
 
     try:
         # Hozirgi ijro vaqtidan boşlab kelgusi barça segmentlarni olamiz
@@ -532,9 +551,12 @@ async def background_continuous_ai_worker(
             if CURRENT_ACTIVE_VIDEO_ID and CURRENT_ACTIVE_VIDEO_ID != video_id:
                 logger.info("[Continuous AI] %s töxtatildi, yangi video: %s", video_id, CURRENT_ACTIVE_VIDEO_ID)
                 break
+            if AI_UPGRADES.get(upgrade_key) is not entry:
+                logger.info("[Continuous AI] %s stopped, another model was chosen", video_id)
+                break
 
             # Partiya ölçami: Hugging Face CPU uçun 6 ta gap (tez va yengil), OpenAI/OpenRouter uçun 25 ta gap (bepul tarif kuniga 50 sörov)
-            batch_size = 25 if target_engine in ["openai", "openrouter"] else (6 if target_engine == "huggingface" else 12)
+            batch_size = 6 if target_engine == "huggingface" else 25
             batch = future_segments[curr_idx:curr_idx + batch_size]
 
             try:
@@ -545,6 +567,7 @@ async def background_continuous_ai_worker(
                     engine=target_engine,
                     openrouter_key=openrouter_key,
                     openai_key=openai_key,
+                    gemini_key=gemini_key,
                     model_name=target_model,
                     target_lang=t_lang,
                     video_title=video_title
@@ -554,6 +577,14 @@ async def background_continuous_ai_worker(
                 await asyncio.sleep(2.5)
                 continue
 
+            if trans_res.get("warning"):
+                failures += 1
+                if failures >= MAX_AI_BATCH_FAILURES:
+                    logger.warning("[Continuous AI] %s stopped after %d failed batches", video_id, failures)
+                    break
+                await asyncio.sleep(AI_RETRY_SECONDS * failures)
+                continue
+            failures = 0
             curr_idx += len(batch)
             batch_num += 1
 
@@ -592,7 +623,7 @@ async def background_continuous_ai_worker(
                 await asyncio.gather(*tts_tasks, return_exceptions=True)
 
             # AI_UPGRADES ga birlaştiramiz (mavjud gaplarni takrorlamasdan)
-            cur_timeline = AI_UPGRADES[upgrade_key]["timeline"]
+            cur_timeline = entry["timeline"]
             existing_starts = {round(s["start"], 2) for s in cur_timeline}
             for ub in upgraded_batch:
                 if round(ub["start"], 2) not in existing_starts:
@@ -618,11 +649,7 @@ async def background_continuous_ai_worker(
             for idx, s in enumerate(cur_timeline):
                 s["index"] = idx
 
-            AI_UPGRADES[upgrade_key]["timeline"] = cur_timeline
-            AI_UPGRADES[upgrade_key]["engine"] = target_engine
-            AI_UPGRADES[upgrade_key]["model"] = target_model
-            AI_UPGRADES[upgrade_key]["target_lang"] = t_lang
-            AI_UPGRADES[upgrade_key]["timestamp"] = time.time()
+            entry["timestamp"] = time.time()
             logger.info(
                 "[Continuous AI] %s %d-partiya (%d ta gap) tayyor. Jami %d ta AI gap keşda",
                 video_id, batch_num, len(upgraded_batch), len(cur_timeline)
@@ -631,11 +658,11 @@ async def background_continuous_ai_worker(
             # Barça audio fayllarni navbat orqali fonda töliq sintezlaş
             enqueue_segments_for_tts(video_id, upgraded_batch, voice, t_lang)
 
-            # Pacing: OpenRouter bepul limitiga tuşmaslik uçun 1.8s kutiş
-            sleep_time = 1.8 if target_engine == "openrouter" else 0.1
-            await asyncio.sleep(sleep_time)
+            # Bepul tariflarda daqiqalik limit bor
+            await asyncio.sleep(AI_BATCH_PAUSE_SECONDS.get(target_engine, 0.1))
 
-        logger.info("[Continuous AI] %s uçun barça %d ta gap AI orqali tayyor", video_id, total_segs)
+        else:
+            logger.info("[Continuous AI] %s uçun barça %d ta gap AI orqali tayyor", video_id, total_segs)
     except asyncio.CancelledError:
         logger.info("[Continuous AI] %s fon vazifasi bekor qilindi (boşqa video oçildi)", video_id)
         return
@@ -758,47 +785,15 @@ async def process_video_dub(req: DubRequest):
 
     openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip() or req.openrouter_key
     openai_key = os.getenv("OPENAI_API_KEY", "").strip() or req.openai_key
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     engine_choice = req.engine or "google"
     model_name = req.openrouter_model or "openrouter/free"
     target_lang = (req.target_lang or "uz").strip().lower()
     video_title = (req.video_title or "").strip()
 
-    # Smart-detection: OpenAI
-    if (
-        engine_choice in ["openai", "oa"]
-        or engine_choice.startswith("openai:")
-        or model_name.startswith("openai:")
-        or (model_name.lower().startswith("gpt-") and "/" not in model_name)
-    ):
-        engine_choice = "openai"
-        if model_name.startswith("openai:"):
-            model_name = model_name[7:]
-        elif model_name.startswith("openai/"):
-            model_name = model_name[7:]
-        if not model_name or model_name in ["openai", "oa", "openrouter/free", "google"]:
-            model_name = req.openai_model or "gpt-5.6-luna"
-    # Smart-detection: Hugging Face modelini OpenRouter ga aslo yubormaslik
-    elif (
-        "ovozify" in model_name.lower()
-        or "nllb" in model_name.lower()
-        or "dilmash" in model_name.lower()
-        or "tahrirchi" in model_name.lower()
-        or engine_choice.startswith("hf:")
-        or engine_choice in ["huggingface", "hf"]
-        or model_name.startswith("hf:")
-    ):
-        engine_choice = "huggingface"
-        if model_name.startswith("hf:"):
-            model_name = model_name[3:]
-        if "dilmash" in model_name.lower() or "tahrirchi" in model_name.lower():
-            if "raw" in model_name.lower():
-                model_name = "tahrirchi/dilmash-raw"
-            elif "til" in model_name.lower():
-                model_name = "tahrirchi/dilmash-TIL"
-            else:
-                model_name = "tahrirchi/dilmash"
-        elif not model_name or "openrouter" in model_name.lower():
-            model_name = "OvozifyLabs/nllb-200-uz-en-v1"
+    if engine_choice.lower().startswith("openai") and model_name == "openrouter/free":
+        model_name = req.openai_model or ""
+    engine_choice, model_name = resolve_engine(engine_choice, model_name)
 
     global CURRENT_ACTIVE_VIDEO_ID, ACTIVE_AI_TASKS
     video_id = req.video_id.strip()
@@ -862,16 +857,20 @@ async def process_video_dub(req: DubRequest):
     ]
 
     # 3. TEKSHIRUV: Uşbu oyna uçun AI segmentlari allaqaçon tayyormi?
-    needs_ai_upgrade = engine_choice in ["openai", "openrouter", "huggingface"]
+    needs_ai_upgrade = engine_choice in AI_ENGINES
     upgrade_key = f"{video_id}_{voice}_{target_lang}"
     existing_ai_data = AI_UPGRADES.get(upgrade_key) or AI_UPGRADES.get(f"{video_id}_{voice}")
 
+    if not needs_ai_upgrade:
+        # Foydalanuvçi AI dan qaytdi: fondagi tarjima limitni behuda sarflamasin
+        AI_UPGRADES.pop(upgrade_key, None)
+
     ready_ai_segments = []
-    if needs_ai_upgrade and existing_ai_data:
+    if needs_ai_upgrade and is_from_model(existing_ai_data, engine_choice, model_name):
         ready_ai_timeline = existing_ai_data.get("timeline", [])
         ready_ai_segments = [
             s for s in ready_ai_timeline
-            if s["end"] >= c_time and s["start"] <= window_end and s.get("source") in ["openai", "openrouter", "huggingface"]
+            if s["end"] >= c_time and s["start"] <= window_end and s.get("source") in AI_ENGINES
         ]
 
     # Agar bu oynadagi barça gaplar allaqaçon AI da tayyor bölsa:
@@ -932,6 +931,7 @@ async def process_video_dub(req: DubRequest):
         engine=init_engine,
         openrouter_key=openrouter_key,
         openai_key=openai_key,
+        gemini_key=gemini_key,
         model_name=init_model,
         target_lang=target_lang,
         video_title=video_title
@@ -942,7 +942,9 @@ async def process_video_dub(req: DubRequest):
         warnings.append(trans_res["warning"])
 
     timeline = []
-    translated_segs = trans_res["segments"]
+    translated_segs = [seg for seg in trans_res["segments"] if seg.get("uzbek_text")]
+    if warnings and not translated_segs and not ready_ai_segments:
+        return {"success": False, "video_id": video_id, "timeline": [], "translation_failed": True, "error": warnings[0]}
 
     for i, seg in enumerate(translated_segs):
         # Agar uşbu gap AI_UPGRADES da allaqaçon tayyor bölsa, uni AI da qoldiramiz (aslo Google ga qaytarmaymiz!)
@@ -981,7 +983,7 @@ async def process_video_dub(req: DubRequest):
         is_same_orig = s.get("original_text", "").strip().lower() == prev.get("original_text", "").strip().lower()
         is_close_time = abs(s["start"] - prev["start"]) < 0.65
         if is_close_time or is_same_text or is_same_orig:
-            if s.get("source") in ["openai", "openrouter", "huggingface"] and prev.get("source") == "google":
+            if s.get("source") in AI_ENGINES and prev.get("source") == "google":
                 deduped_timeline[-1] = s
             continue
 
@@ -1040,6 +1042,7 @@ async def process_video_dub(req: DubRequest):
                 target_model=model_name,
                 openrouter_key=openrouter_key,
                 openai_key=openai_key,
+                gemini_key=gemini_key,
                 source_lang=effective_source_lang,
                 target_lang=target_lang,
                 video_title=video_title
@@ -1047,7 +1050,7 @@ async def process_video_dub(req: DubRequest):
         )
         ACTIVE_AI_TASKS[video_id] = task
 
-    ai_count = sum(1 for t in timeline if t.get("source") in ["openai", "openrouter", "huggingface"])
+    ai_count = sum(1 for t in timeline if t.get("source") in AI_ENGINES)
     oa_count = sum(1 for t in timeline if t.get("source") == "openai")
     hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
     google_count = sum(1 for t in timeline if t.get("source") == "google")

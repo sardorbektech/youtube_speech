@@ -59,6 +59,24 @@ def _install_spleeter(archive: bytes) -> None:
             os.replace(temporary, os.path.join(SEPARATION_DIR, name))
 
 
+def download_translation_model(model: str) -> int:
+    """Mahalliy tarjima modelini `models/<model>` ga yuklaydi; xatoda 1 qaytaradi."""
+    from huggingface_hub import snapshot_download
+    from huggingface_hub.errors import HfHubHTTPError
+
+    print(f"Downloading {model} (2.5 GB)")
+    try:
+        snapshot_download(
+            model, local_dir=os.path.join(MODEL_ROOT, *model.split("/")),
+            allow_patterns=["*.json", "*.model", "model.safetensors"],
+        )
+    except (HfHubHTTPError, OSError, ValueError) as e:
+        print(f"Model download failed: {e}", file=sys.stderr)
+        return 1
+    print("Translation model is ready")
+    return 0
+
+
 def main() -> int:
     """Yetişmayotgan modellarni yuklaydi; xatoda 1 qaytaradi."""
     os.makedirs(MODEL_DIR, exist_ok=True)
@@ -85,4 +103,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--translation":
+        sys.exit(download_translation_model(sys.argv[2]))
     sys.exit(main())
