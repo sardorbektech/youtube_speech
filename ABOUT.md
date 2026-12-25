@@ -118,7 +118,7 @@ Tizim ikkita asosiy qismdan iborat:
 |  | [3] TTS ENGINE (tts_engine.py)                                                    |  |
 |  |     - Microsoft Edge Neural TTS (uz, kaa, ru, en)                                 |  |
 |  |     - O'zbek tili normalizatori (uzbek_normalizer.py)                             |  |
-|  |     - FFmpeg atempo dinamik tezlashtirish (pitch saqlangan holda 1.40x gacha)     |  |
+|  |     - Edge rate (ko'pi bilan +20%), chetdagi sukunatni qirqish                   |  |
 |  |     - IN_FLIGHT_TASKS qulfi (WinError 32 ga qarshi) + TTS_QUEUE Worker            |  |
 |  |     Kesh: cache/audio/{hash}.mp3                                                  |  |
 |  +-----------------------------------------+-----------------------------------------+  |
@@ -151,7 +151,7 @@ YouTube Speaker/
 │   ├── server.py                    # FastAPI server, Origin himoyasi, LRU kesh, TTS navbati
 │   ├── transcriber.py               # Subtitrlar, podkast suxandon ajratish, deduplikatsiya
 │   ├── translator.py                # Google, Lokal Hugging Face va OpenRouter AI gibrid tarjimoni
-│   ├── tts_engine.py                # Edge Neural TTS, FFmpeg atempo, in-flight qulflar
+│   ├── tts_engine.py                # Edge Neural TTS, SpeechStyle, in-flight qulflar
 │   └── uzbek_normalizer.py          # O'zbek tili fonetikasi, sonlar va takrorlarni tozalovchi
 │
 ├── cache/                           # Avtomatik yaratiluvchi va LRU orqali tozalanuvchi keshlar
@@ -179,7 +179,7 @@ YouTube Speaker/
 ├── models/                          # Mahalliy neyron modellar papkasi
 │   └── OvozifyLabs/                 # NLLB-200 o'zbekcha tarjima modeli
 │
-├── tests/                           # Modulli unit testlar to'plami (37 ta pytest)
+├── tests/                           # Modulli unit testlar to'plami
 │   ├── __init__.py
 │   ├── test_transcriber.py          # Podkast suxandon ajratish, normalizatsiya va deduplikatsiya
 │   ├── test_translator.py           # Google, HF, OpenRouter, kontekst va JSON tartib testlari
@@ -291,10 +291,16 @@ YouTube Speaker/
   - `en`: `en-US-GuyNeural`, `en-US-JennyNeural`.
 - **Dublikat Generatsiya Qulfi (`IN_FLIGHT_TASKS`):**
   Bir vaqtda bir xil matn va ovoz uçun TTS sörovi kelsa, ikkinçi sörov qayta sintez qilmasdan birinçisining natijasini kutib oladi. Bu Windows tizimidagi fayl bloklanişi (`WinError 32`) va 0 baytli fayllarni yöqotadi.
-- **Dinamik `atempo` Tezlaştiriş:**
-  Özbekça audio davomiyligi asl gap davomiyligidan uzun bölsa, audio ohangini (pitch) buzmasdan `atempo` filtri orqali 1.40x gaça mayin tezlaştirilib, `max_window` içiga kiritiladi.
-- **Xavfsiz Sukunatli Fallback:**
-  Kutilmagan xatoliklarda audio keşini zararlamaslik uçun vaqtinçalik sukunatli fayl qaytariladi.
+- **`SpeechStyle` (`speech_style.py`):** `voice`, `rate`, `pitch`, `volume`; keş kalitining bir qismi. `fit_to_window` gapni oynaga siğdiriş uçun faqat Edge `rate` ini oşiradi (köpi bilan +20%). `atempo` işlatilmaydi.
+- **Sukunatni qirqiş:** Edge klipining boşi va oxiridagi sukunat olib taşlanadi.
+- **Xato holati:** şu ovozda 3 marta uriniladi, keyin aniq xato. Boşqa ovozga ötilmaydi. `edge-tts` 7.4.2 dan eski bölsa Microsoft HTTP 403 qaytaradi.
+
+### 4.4.1. Gapiruvçilar, ohang va nutqni taniş (hammasi lokal, CPU, kalitsiz)
+- **`diarization/`:** `yt-dlp` audiosi 120 s böliklarda körilayotgan joydan boşlab tahlil qilinadi (pyannote segmentation 3.0 + TitaNet-small, `sherpa-onnx`). Böliklararo bir odam `embedding` kosinusi (>= 0.5) bilan taniladi. Jins F0 ning 40-persentilidan: < 162 Hz erkak, > 168 Hz ayol, orasi noaniq. Natija `cache/speakers/<video_id>.json`.
+- **Alohida jarayon (`worker.py`):** sherpa-onnx GIL'ni uşlaydi, şuning uçun server jarayonida işlatilmaydi.
+- **`voice_casting.py`:** `voice="auto"` da erkak/ayol ovozi, bir jinsdagilar kiçik `pitch` farqi bilan; noaniq bölsa tilning standart ovozi. Jins matndan taxmin qilinmaydi.
+- **`prosody.py`:** gapning odam odatiy nutqidan farqi: `pitch` ±12 Hz, `volume` ±15%, `rate` ±6%.
+- **`transcription.py`:** subtitr topilmasa `faster-whisper` `base` (int8) 60 s böliklarda matn tayyorlaydi. Matn kamida 30 s oldinda bölganda dublyaj boşlanadi, tugagaç `cache/transcripts/` ga yoziladi.
 
 ---
 
@@ -316,7 +322,9 @@ YouTube Speaker/
 ### 5.2. `content/content.js` — Sinxronizator, Audio Pool va Pleyer Nazorati
 - **40ms Fast-Sync Sikli (`checkFastSync`):**
   - Video ijro vaqtini millisekund darajasida kuzatadi.
-  - Jonli drift korreksiyasi: video va audio orasidagi farqqa qarab ovoz tezligini ohangni buzmasdan (`preservesPitch = true`) 0.85x–1.25x oraliğida mayin sozlaydi.
+  - Jonli drift korreksiyasi: video va audio orasidagi farqqa qarab ovoz tezligini ±8% içida sozlaydi; keçikiş 1.5 s dan oşsagina 1.25x gaça. Hisoblar `content/speech_sync.js` da.
+- **Ovoz almaşinuvi:** `/api/dub/voices` söraladi va faqat hali öynalmagan segmentlarning audiosi yangilanadi.
+- **Ducking:** dublyaj paytida video ovozi `duckLevel` (standart 35%) gaça pasayadi, keyin foydalanuvçi balandligi tiklanadi.
 - **Avans Preloading (Zero-Gap Dubbing):**
   - Dastlabki 4 ta audio segment darhol keşlanadi.
   - Ijro davomida oldindagi 3 ta segment oldindan yuklanadi.
@@ -423,6 +431,11 @@ Videoning ma'lum vaqt oraliği uçun dublyaj vaqt şkalasi (timeline) va dastlab
 }
 ```
 
+Subtitr bölmasa va nutq hali tanilayotgan bölsa: `{"success": false, "pending": true, "error": "<holat>", "timeline": []}` (`pending` faqat sörovda `can_wait: true` bölsa). Mijoz 4 s dan keyin qayta söraydi.
+
+### 6.2.1. `GET /api/dub/voices?video_id&target_lang&position&since`
+Gapiruvçilar tahlili holati: `status`, `error`, `speakers`, `version` va `since` dan keyin ovozi aniqlangan `segments` (`start`, `voice`, `audio_url`).
+
 ### 6.3. `GET /api/audio/{filename}`
 Sintezlangan `.mp3` faylni HTTP 206 Partial Content (Accept-Ranges) rejimida uzatadi. Agar audio hali yaratilmagan bölsa, on-demand yaratadi yoki xavfsiz sukunatli fallback qaytaradi.
 
@@ -433,57 +446,14 @@ Fonda `background_continuous_ai_worker` tomonidan tarjima qilingan AI segmentlar
 
 ## 7. Sifat Kafolati (Unit Testlar va CI/CD)
 
-Loyihada **37 ta töliq avtomatlaştirilgan unit va integratsion testlar** mavjud bölib, ular `pytest` orqali 100% muvaffaqiyatli ötadi:
+Testlar taşqi API'larga çiqmaydi.
 
-1. **`tests/test_server.py` (5 ta test):**
-   - Server maqomi va soğliği (`test_server_status`).
-   - Ovozlar röyxati va filtrlaş (`test_server_voices`).
-   - Origin va CSRF xavfsizlik tekşiruvi (`test_security_origin_check`).
-   - Video sarlavhasini qabul qiliş (`test_dub_request_accepts_video_title`).
-   - Dublyaj taymlaynidagi kesişuvçi takrorlarni tozalaş (`test_dub_timeline_tail_to_head_overlap_trimming`).
-2. **`tests/test_transcriber.py` (12 ta test):**
-   - Matnni tozalaş va normallaşuv (`test_clean_and_normalize_text`).
-   - Semantik guruhlaş (`test_semantic_grouping_basic`).
-   - Böş subtitrlar bilan xavfsiz işlaş (`test_empty_snippets`).
-   - Pauzalarni hurmat qiliş (`test_semantic_grouping_respects_pauses`).
-   - Ketma-ket bir xil subtitrlarni öçiriş (`test_deduplicate_identical_consecutive_snippets`).
-   - Rolling window deduplikatsiyasi (`test_deduplicate_rolling_window_captions`).
-   - Gap içidagi duduqlanişlarni tozalaş (`test_deduplicate_internal_stutters`).
-   - Yangi gap boşidagi takrorlarni qirqiş (`test_tail_to_head_overlap_trimming`).
-   - **Podkast: `>>` belgisi bilan suxandon almaşişi** (`test_podcast_speaker_turn_with_chevrons`).
-   - **Podkast: Dialog tirelari bilan suxandon almaşişi** (`test_podcast_speaker_turn_with_dialogue_dashes`).
-   - **Podkast: Savol-javob töxtalişlarida ajratiş** (`test_podcast_conversational_turn_on_question_mark`).
-   - **Podkast: Bitta qator içidagi köp ovozli jumlalarni böliş** (`test_multi_speaker_within_single_snippet`).
-3. **`tests/test_translator.py` (18 ta test):**
-   - LLM JSON tozalaş: oddiy massiv, think/safety teglari, markdown bloklar.
-   - Google Translate batch va yakka rejim.
-   - Hugging Face xatoliklarda xavfsiz işlaş va foydalanuvçi tanlagan HF modelidan çiqib ketmaslik.
-   - Köp tilli tarjima (uz, ru, en) va bir xil til ötişi (passthrough).
-   - Dilmaş va NLLB modellari xaritasi.
-   - ID-asosli JSON ajratiş orqali gaplar almaşib ketmasligi kafolati.
-   - Içki qöştirnoqlarga çidamlilik.
-   - OpenRouter HTTP 429 Retry mock testi.
-   - Video sarlavhasi va Edge TTS qoidalarining promptga inyeksiyasi.
-   - `normalize_lang_code` va `are_same_languages` tillar muvofiqligi.
-   - Bir xil til tanlanganda barça taşqi API larni çetlab ötiş kafolati (`test_same_language_skips_all_external_apis`).
-   - Bitta oyna içidagi takroriy gaplar deduplikatsiyasi (`test_in_batch_deduplication`).
-4. **`tests/test_server.py` (6 ta test):**
-   - Server holati va qöllab-quvvatlanuvçi tillar (`test_server_status`).
-   - Köp tilli ovozlar röyxati va filtrlaş (`test_server_voices`).
-   - Xavfsizlik: Origin tekşiruvi (YouTube, Chrome Extension ruxsat etilgan, zararli saytlar bloklangan).
-   - Video sarlavhasini qabul qiliş (`test_dub_request_accepts_video_title`).
-   - Taymline sönggi dumi va yangi gap boşidagi takrorlarni qirqiş.
-   - Bir xil tilda fon AI workerini töxtatiş (`test_server_same_language_skips_ai_worker`).
-5. **`tests/test_tts.py` (5 ta test):**
-   - Ovozlar konfiguratsiyasi töğriligi.
-   - Böş matn tekşiruvi.
-   - Edge TTS özbekça normalizatori va tutuq belgilari.
-   - Umumiy özbek normalizatori (sonlar va harflar).
-   - Takroriy iboralarni tozalovçi `clean_repeated_phrases` testi.
-6. **Jami Test Natijasi:**
-   - **41 ta test** 100% muvaffaqiyatli ötgan (`41 passed in 10s`).
-   - `ruff check .` — 0 ta xatolik, töliq toza kod bazasi.
-   - `node -c extension/**/*.js` — JavaScript sintaksisi 100% toza.
+- `tests/test_server.py` — endpointlar, Origin himoyasi, taymlayn.
+- `tests/test_transcriber.py` — subtitrni tozalaş, guruhlaş, suxandon almaşişi.
+- `tests/test_translator.py` — tarjima dvijoklari, JSON ajratiş, deduplikatsiya.
+- `tests/test_tts.py` — ovozlar va özbekça normalizator.
+- `tests/test_voices.py` — jins, gapiruvçilar, ovoz tanlaş, keş kaliti, ritm, nutqni taniş.
+- `tests/speech_sync.test.js` — kengaytmaning tezlik, drift va ducking hisoblari (`node --test`).
 
 ---
 

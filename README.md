@@ -18,6 +18,11 @@ YouTube platformasidagi istalgan çet tili (ingliz, rus, turk, nemis va h.k.) vi
   - **Taşqi API-larni tejaş (Zero-Redundant Calls)**: Agar manba tili va dublyaj tili bir xil bölsa (`en` ➔ `en`, `ru` ➔ `ru`), tarjima API-lari umuman çaqirilmaydi (0 ta ortiqça sörov).
   - **In-Batch Deduplikatsiya**: Bir oynada takrorlanuvçi iboralar ("Thank you", "Okay") API ga faqat 1 marta yuboriladi.
   - **Podkastlar uçun köp ovozli ajratiş**: YouTube subtitrlaridagi suxandon belgilari (`>>`, `—`, `Host:`, `Guest:`) orqali har bir sözlovçining gapi öz vaqtida, boşqalari bilan aralaşmasdan ijro etiladi.
+  - **Erkak va ayol ovozi (bepul, kalitsiz)**: "Avto" rejimda gapiruvçilar şu kompyuterda ajratiladi, erkakka Sardor, ayolga Madina ovozi beriladi. Tahlil tayyor bölgunça standart ovoz işlaydi.
+  - **Tabiiy ritm**: audio sun'iy çözilmaydi. Tezlik odatda ±8% içida, faqat keçikiş 1.5 soniyadan oşsa 1.25x gaça.
+  - **Asl ohangga moslaşiş**: balandlik, tezlik va ovoz kuçi asl gapiruvçiga qarab biroz özgaradi (yiğlaş yoki kuliş taqlid qilinmaydi).
+  - **Subtitrsiz videolar**: nutq lokal Whisper (`base`) bilan matnga aylantiriladi. Model (~145 MB) birinçi işlatilganda yuklanadi.
+  - **Asl ovozni pasaytiriş**: dublyaj gapirayotganda video ovozi pasayadi, darajasi popup'da sozlanadi.
   - **Uzluksiz ijro (Zero-Gap Playback)**: Boşlanğiç 4 ta audio segment darhol, qolganlari avans tariqasida (+3 ta) fonda yuklanadi.
   - **Ixçam Video Pleyer HUD**: Video boşlanganda 2.5 soniya `⏳ Dublyaj tayyorlanmoqda...` / `✅ Dublyaj tayyor` körinadi va ekranni toza qoldiriş uçun avtomatik yaşirinadi.
   - **Fondagi barqaror ijro**: Boşqa dasturlarga ötganda yoki brauzer minimallaştirilganda ham dublyaj töxtab qolmaydi.
@@ -29,7 +34,8 @@ YouTube platformasidagi istalgan çet tili (ingliz, rus, turk, nemis va h.k.) vi
 - **Operatsion tizim**: Windows 10/11, macOS, Linux.
 - **Python**: Versiya `3.11` yoki `3.12` (tavsiya etiladi).
 - **Brauzer**: Google Chrome `110+`, Brave, Microsoft Edge yoki Chromium asosidagi boşqa brauzerlar.
-- **FFmpeg**: Ovoz tempini özgartiriş va audio konversiya uçun tizimda örnatilgan bölişi tavsiya etiladi.
+- **FFmpeg**: Gapiruvçilarni ajratiş, nutqni taniş va audio konversiya uçun kerak.
+- **GPU şart emas**: barça lokal modellar CPU'da işlaydi.
 
 ---
 
@@ -55,6 +61,11 @@ Virtual muhit faollaştirilgaç:
 ```bash
 pip install --upgrade pip
 pip install -r requirements.txt
+```
+
+Gapiruvçilarni ajratiş modellarini yuklaş (`install.bat` buni özi bajaradi):
+```bash
+python scripts/download_models.py
 ```
 
 ### 3.3. Muhit Özgaruvçilari (`.env`)
@@ -95,18 +106,17 @@ Server `http://127.0.0.1:8000` manzilida işlaydi.
 3. Çap tomondagi **"Load unpacked"** (Paketsiz yuklaş) tugmasini bosing.
 4. Uşbu loyihaning **`extension`** papkasini tanlang.
 5. YouTube saytida istalgan videoni oçib, pleyer pastki burçagidagi **"UZ"** tugmasini bosing yoki klaviaturada **`Alt+U`** bosing!
+6. Chrome YouTube uçun lokal tarmoqqa ruxsat sörasa, **Allow** bosing: aks holda kengaytma `127.0.0.1` dagi serverga ulana olmaydi.
+7. Loyiha yangilangandan keyin `chrome://extensions` da kengaytmani qayta yuklang.
 
 ---
 
 ## 🧪 5. Testlarni Işga Tuşiriş va Sifat Nazorati
 
-Loyihada barça modullar unit va integration testlar bilan 100% töliq qamrab olingan.
-
 ### 5.1. Pytest Testlarini Işga Tuşiriş:
 ```bash
 .venv\Scripts\pytest tests/ -v
 ```
-*Natija: 41 ta test barçasi 100% muvaffaqiyatli ötadi (`41 passed`).*
 
 ### 5.2. Test Coverage Hisobotini Oliş:
 ```bash
@@ -120,6 +130,8 @@ Loyihada barça modullar unit va integration testlar bilan 100% töliq qamrab ol
 
 ### 5.4. Kengaytma JavaScript Kodlarini Tekşiriş:
 ```bash
+node --test tests/speech_sync.test.js
+node -c extension/content/speech_sync.js
 node -c extension/content/content.js
 node -c extension/popup/popup.js
 node -c extension/background/background.js
@@ -137,7 +149,12 @@ YouTube Speaker/
 │   ├── server.py                   # REST API marshrutlari, xavfsizlik va fon AI vazifalari
 │   ├── transcriber.py              # YouTube subtitrlarini tahlil qilish va podkastlarni ajratish
 │   ├── translator.py               # Gibrid tarjima (Google Translate, Hugging Face, OpenRouter)
-│   ├── tts_engine.py               # Edge Neural TTS ovoz sintezi va atempo time-stretching
+│   ├── tts_engine.py               # Edge Neural TTS ovoz sintezi (uslub, sukunatni qirqish, kesh)
+│   ├── speech_style.py             # Ovoz uslubi (rate/pitch/volume) va vaqtga sig'dirish
+│   ├── prosody.py                  # Asl ohangdan Edge TTS sozlamalari
+│   ├── voice_casting.py            # Gapiruvchiga ovoz tanlash
+│   ├── transcription.py            # Subtitrsiz videolar uchun lokal Whisper
+│   ├── diarization/                # Gapiruvchi va jinsni aniqlash (sherpa-onnx)
 │   ├── uzbek_normalizer.py         # O'zbek tili fonetikasi, sonlar, belgilar va takrorlarni tozalash
 │   └── logger.py                   # Strukturalangan markaziy logging moduli
 │
@@ -153,6 +170,8 @@ YouTube Speaker/
 │   ├── test_server.py              # API endpointlari, xavfsizlik va tillar integratsiya testlari
 │   ├── test_transcriber.py         # Subtitrlar, duduqlanishlar, podkast suxandonlari testlari
 │   ├── test_translator.py          # Tarjima algoritmlari, kesh, deduplikatsiya, AI testlari
+│   ├── test_voices.py              # Gapiruvchilar, ovoz tanlash, ritm, nutqni tanish
+│   ├── speech_sync.test.js         # Kengaytma tezlik va ovoz hisoblari
 │   └── test_tts.py                 # Ovozlar, Edge TTS va matn normalizatsiyasi testlari
 │
 ├── cache/                          # Lokal kesh (subtitrlar, tarjimalar va generatsiya qilingan mp3lar)
