@@ -739,7 +739,7 @@ async def get_dub_voices(video_id: str, target_lang: str = "uz", position: float
 def background_speech_spans(video_id: str, start: float, end: float) -> list[tuple[float, float]] | None:
     """Suxandon tahlili va subtitrdagi nutq joylari: tahlil "Woo!" kabi qisqa xitoblarni ötkazib yuboradi."""
     turns = speaker_service.speech_spans(video_id, start, end)
-    if turns is None:
+    if turns is None or video_id not in SUBTITLE_SPANS:
         return None
     return turns + [span for span in SUBTITLE_SPANS.get(video_id, []) if span[1] > start and span[0] < end]
 
@@ -759,7 +759,7 @@ async def get_background_state(video_id: str, position: float = 0.0):
 async def get_background_chunk(filename: str):
     """Fonning bitta böligini uzatadi."""
     match = BACKGROUND_FILENAME_RE.fullmatch(filename)
-    path = background_service.chunk_path(match[1], int(match[2])) if match else ""
+    path = background_service.playable_path(match[1], int(match[2])) if match else ""
     if not path or not os.path.exists(path):
         raise HTTPException(status_code=404, detail="Fon audiosi topilmadi")
     return FileResponse(path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
@@ -828,6 +828,8 @@ async def process_video_dub(req: DubRequest):
         speaker_service.start(video_id, c_time)
     else:
         speaker_service.stop()
+    # Fon tarjimani kutmaydi: dublyaj bilan deyarli birga boşlanişi kerak
+    background_service.request(video_id, c_time, background_speech_spans)
     # Tezkor (0.3s) boşlaş uçun dastlabki oyna 45-60 sekund (8-15 ta gap) böladi
     w_secs = max(35.0, min(90.0, float(req.window_seconds or 45.0)))
 

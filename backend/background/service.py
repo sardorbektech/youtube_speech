@@ -25,6 +25,8 @@ CHUNK_SECONDS = 60
 CHUNKS_AHEAD = 2
 MAX_CACHE_BYTES = 500 * 1024 * 1024
 IDLE_SECONDS = 0.5
+# Tomoşabin bölikka şunça yaqinlaşsa, suxandonlar tahlili kutilmaydi
+URGENT_SECONDS = 20
 AUDIO_FORMAT = "bestaudio[abr<=140]/bestaudio/best"
 
 MODEL_MISSING = "Fonni ajratiş modeli topilmadi. install.py ni işga tuşiring"
@@ -42,6 +44,13 @@ class _Job:
     error: str | None = None
     last_index: int | None = None
     stop: threading.Event = field(default_factory=threading.Event)
+
+
+@dataclass(frozen=True)
+class _Task:
+    index: int
+    spans: list[tuple[float, float]]
+    path: str
 
 
 class BackgroundService:
@@ -78,12 +87,20 @@ class BackgroundService:
                 ).start()
             job = self._job
             job.position = position
-        ready = [i for i in _wanted(job) if os.path.exists(self.chunk_path(video_id, i))]
+        ready = [i for i in _wanted(job) if os.path.exists(self.playable_path(video_id, i))]
         return {"chunk_seconds": CHUNK_SECONDS, "ready": ready, "error": job.error}
 
     def chunk_path(self, video_id: str, index: int) -> str:
         """Tekşirilgan video identifikatori uçun bölik fayli yöli."""
         return os.path.join(self._cache_dir, f"{video_id}_{index}.mp3")
+
+    def playable_path(self, video_id: str, index: int) -> str:
+        """Aniq bölik, u hali yöq bölsa — suxandonlar tahlilisiz tayyorlangan tezkor nusxasi."""
+        final = self.chunk_path(video_id, index)
+        return final if os.path.exists(final) else self._quick_path(video_id, index)
+
+    def _quick_path(self, video_id: str, index: int) -> str:
+        return os.path.join(self._cache_dir, f"{video_id}_{index}.quick.mp3")
 
     def stop(self) -> None:
         """Joriy işni töxtatadi."""
@@ -113,7 +130,7 @@ class BackgroundService:
                         job.stop.wait(IDLE_SECONDS)
                         continue
                     source = source or self._source_factory(job.video_id, folder, job.stop)
-                    self._make_chunk(job, separator, source, *task)
+                    self._make_chunk(job, separator, source, task)
         except FileNotFoundError as e:
             self._fail(job, MODEL_MISSING, e)
         except AudioUnavailableError as e:
@@ -126,27 +143,35 @@ class BackgroundService:
                 self._separator = None
             self._fail(job, SEPARATION_FAILED, e)
 
-    def _next_chunk(self, job: _Job) -> tuple[int, list[tuple[float, float]]] | None:
-        for index in _wanted(job):
-            if os.path.exists(self.chunk_path(job.video_id, index)):
-                continue
-            spans = job.speech_spans(job.video_id, index * CHUNK_SECONDS, (index + 1) * CHUNK_SECONDS)
-            # Suxandonlar aniqlanmagan: nutq qayerdaligini bilmay kulgini saqlab bölmaydi
-            return None if spans is None else (index, spans)
+    def _next_chunk(self, job: _Job) -> _Task | None:
+        """Avval heç nusxasi yöq bölikni, keyin tezkor nusxasi borini tanlaydi."""
+        missing = [i for i in _wanted(job) if not os.path.exists(self.chunk_path(job.video_id, i))]
+        missing.sort(key=lambda i: os.path.exists(self._quick_path(job.video_id, i)))
+        for index in missing:
+            start, end = index * CHUNK_SECONDS, (index + 1) * CHUNK_SECONDS
+            spans = job.speech_spans(job.video_id, start, end)
+            if spans is not None:
+                return _Task(index, spans, self.chunk_path(job.video_id, index))
+            quick = self._quick_path(job.video_id, index)
+            if start - job.position < URGENT_SECONDS and not os.path.exists(quick):
+                # Suxandonlar tahlili bir daqiqaça çözilişi mumkin: ungaça hamma ovozni olib taşlab,
+                # faqat musiqa va muhitni beramiz, kulgi aniq nusxada qaytadi
+                return _Task(index, [(start, end)], quick)
         return None
 
-    def _make_chunk(self, job: _Job, separator, source, index: int, spans: list[tuple[float, float]]) -> None:
+    def _make_chunk(self, job: _Job, separator, source, task: _Task) -> None:
         started = time.monotonic()
+        index = task.index
         offset = index * CHUNK_SECONDS
         samples = source.read(offset, CHUNK_SECONDS, SEPARATION_RATE, 2)
         if samples.shape[1] == 0:
             job.last_index = index - 1
             return
         vocals, background = separator.separate(samples)
-        mixed = mix_background(vocals, background, speech_gain(samples.shape[1], SEPARATION_RATE, offset, spans))
+        mixed = mix_background(vocals, background, speech_gain(samples.shape[1], SEPARATION_RATE, offset, task.spans))
         if not job.stop.is_set():
-            _write_mp3(mixed, self.chunk_path(job.video_id, index))
-            logger.info("[Background] %s chunk %d ready in %.1f s", job.video_id, index, time.monotonic() - started)
+            _write_mp3(mixed, task.path)
+            logger.info("[Background] %s %s ready in %.1f s", job.video_id, os.path.basename(task.path), time.monotonic() - started)
 
     def _get_separator(self):
         with self._separator_lock:

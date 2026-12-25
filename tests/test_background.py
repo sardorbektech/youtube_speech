@@ -72,12 +72,37 @@ def test_only_nearby_chunks_are_prepared_and_the_video_end_is_respected(tmp_path
     service.close()
 
 
-def test_background_waits_until_speakers_are_known(tmp_path, written):
-    service = BackgroundService(str(tmp_path), _FakeSeparator, lambda *_: _FakeSource())
-    service.request(VIDEO, 0, lambda *_: None)
-    time.sleep(0.2)
-    assert not written
+def test_music_starts_before_speakers_are_known_and_is_refined_later(tmp_path, written):
+    known = []
+    service = BackgroundService(str(tmp_path), _FakeSeparator, lambda *_: _FakeSource(50))
+
+    def spans(*_):
+        return [] if known else None
+
+    assert _wait_ready(service, 0, [0], spans)["ready"] == [0]
+    quick = service.playable_path(VIDEO, 0)
+    assert quick.endswith("_0.quick.mp3")
+    # Nutq qayerdaligi noma'lum: asl ovoz butunlay olib taşlanadi
+    assert written[quick].max() == pytest.approx(0.125)
+    known.append(True)
+    deadline = time.time() + 5
+    while service.playable_path(VIDEO, 0) == quick and time.time() < deadline:
+        time.sleep(0.02)
+    assert written[service.playable_path(VIDEO, 0)].max() == pytest.approx(0.375)
     service.close()
+
+
+def test_distant_chunks_wait_for_the_speaker_analysis(tmp_path, written):
+    service = BackgroundService(str(tmp_path), _FakeSeparator, lambda *_: _FakeSource())
+    _wait_ready(service, 0, [0], lambda *_: None)
+    time.sleep(0.2)
+    assert [p.name for p in tmp_path.iterdir()] == [f"{VIDEO}_0.quick.mp3"]
+    service.close()
+
+
+def test_speech_places_are_unknown_until_subtitles_arrive(monkeypatch):
+    monkeypatch.setattr(server.speaker_service, "speech_spans", lambda *_: [(5.0, 6.0)])
+    assert server.background_speech_spans("notloaded00", 0, 60) is None
 
 
 def test_missing_model_and_blocked_audio_are_reported(tmp_path):

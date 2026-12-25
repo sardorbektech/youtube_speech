@@ -327,7 +327,7 @@ YouTube Speaker/
   - Jonli drift korreksiyasi: video va audio orasidagi farqqa qarab ovoz tezligini ±8% içida sozlaydi; keçikiş 1.5 s dan oşsagina 1.25x gaça. Hisoblar `content/speech_sync.js` da.
 - **Ovoz almaşinuvi:** `/api/dub/voices` söraladi va faqat hali öynalmagan segmentlarning audiosi yangilanadi.
 - **Mustaqil ovozlar:** kengaytma YouTube pleyerining `volume` va `muted` qiymatini heç qaçon özgartirmaydi. Dublyaj balandligi faqat popup'dagi `dubVolume` dan olinadi va YouTube ovoziga boğliq emas.
-- **Fon tovuşi (`background_sound.js`):** YouTube ovozi öçirilgan bölsa, dastur nutqsiz fonni (musiqa, kulgi, muhit) özi çaladi. YouTube ovozi yoqiq bölsa çalinmaydi: musiqa unda bor, ikki nusxa aks-sado berardi. Balandligi ham `dubVolume` dan.
+- **Fon tovuşi (`background_sound.js`):** YouTube ovozi öçirilgan bölsa, dastur nutqsiz fonni (musiqa, kulgi, muhit) özi çaladi. YouTube ovozi yoqiq bölsa çalinmaydi: musiqa unda bor, ikki nusxa aks-sado berardi. Balandligi ham `dubVolume` dan. Birinçi bölik suxandonlar tahlilini kutmaydi: avval barça ovozlar olib taşlangan tezkor nusxa (`*.quick.mp3`), tahlil tugagaç kulgi va xitoblari saqlangan aniq nusxa tayyorlanadi.
 - **Avans Preloading (Zero-Gap Dubbing):**
   - Dastlabki 4 ta audio segment darhol keşlanadi.
   - Ijro davomida oldindagi 3 ta segment oldindan yuklanadi.

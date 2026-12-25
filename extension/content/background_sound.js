@@ -3,6 +3,8 @@
  * video bilan sinxron çaladi. YouTube pleyerining ovoziga heç qaçon tegmaydi.
  */
 const BACKGROUND_POLL_MS = 3000;
+// Birinçi bölik tayyor bölguniça tezroq söraladi, musiqa kepçikmasin
+const BACKGROUND_FIRST_POLL_MS = 1000;
 const BACKGROUND_VOLUME_STEP = 0.12;
 const BACKGROUND_PRELOAD_SECONDS = 15;
 const BACKGROUND_SEEK_DRIFT = 0.15;
@@ -81,7 +83,7 @@ function createBackgroundSound(backendUrl) {
   async function poll(position) {
     if (inFlight || Date.now() < nextPollAt) return;
     inFlight = true;
-    nextPollAt = Date.now() + BACKGROUND_POLL_MS;
+    nextPollAt = Date.now() + (ready.size ? BACKGROUND_POLL_MS : BACKGROUND_FIRST_POLL_MS);
     const requestedId = videoId;
     try {
       const params = new URLSearchParams({ video_id: requestedId, position: String(position) });
