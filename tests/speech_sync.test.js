@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { rateForRemaining, rateWithDrift, nextUnplayedIndex, stepVolume } = require("../extension/content/speech_sync.js");
+const { rateForRemaining, rateWithDrift, nextUnplayedIndex } = require("../extension/content/speech_sync.js");
 
 test("audio that fits is played at natural speed", () => {
   assert.equal(rateForRemaining(2.0, 3.0), 1.0);
@@ -31,9 +31,4 @@ test("a short segment is not skipped while the previous one runs late", () => {
   assert.equal(nextUnplayedIndex(segments, 0, 3.0, (s) => s.start === 2), 2);
   assert.equal(nextUnplayedIndex(segments, 0, 1.0, () => false), -1);
   assert.equal(nextUnplayedIndex(segments, 0, 5.0, () => false), 2);
-});
-
-test("volume moves in small steps and lands on the target", () => {
-  assert.equal(stepVolume(1, 0.95), 0.95);
-  assert.ok(Math.abs(stepVolume(1, 0.3) - 0.88) < 1e-9);
 });

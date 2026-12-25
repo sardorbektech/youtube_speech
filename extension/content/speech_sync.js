@@ -9,7 +9,6 @@ const NATURAL_MIN_RATE = 0.96;
 const MAX_LAG_SECONDS = 1.5;
 const DRIFT_TOLERANCE_SECONDS = 0.25;
 
-const DUCK_STEP = 0.12;
 
 /** Audio qolgan vaqtga nisbatan qanday tezlikda öqilişini tanlaydi. */
 function rateForRemaining(audioSeconds, remainingSeconds) {
@@ -43,12 +42,6 @@ function nextUnplayedIndex(segments, afterIndex, videoTime, isPlayed) {
   return -1;
 }
 
-/** Asl ovoz balandligini maqsadga bir qadam yaqinlaştiradi (keskin sakraş eşitilmaydi). */
-function stepVolume(current, target) {
-  if (Math.abs(target - current) <= DUCK_STEP) return target;
-  return current + Math.sign(target - current) * DUCK_STEP;
-}
-
 if (typeof module !== "undefined") {
-  module.exports = { rateForRemaining, rateWithDrift, nextUnplayedIndex, stepVolume };
+  module.exports = { rateForRemaining, rateWithDrift, nextUnplayedIndex };
 }

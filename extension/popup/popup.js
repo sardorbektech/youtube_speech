@@ -40,8 +40,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   const voiceSelect = document.getElementById("voice-select");
 
   const dubVolumeSlider = document.getElementById("dub-volume-slider");
-  const duckLevelSlider = document.getElementById("duck-level-slider");
-  const duckLevelVal = document.getElementById("duck-level-val");
   const voiceHint = document.getElementById("voice-hint");
   const dubVolumeVal = document.getElementById("dub-volume-val");
   const subtitlesToggle = document.getElementById("subtitles-toggle");
@@ -139,7 +137,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     targetLang: "uz",
     voice: "auto",
     dubVolume: 100,
-    duckLevel: 35,
     showSubtitles: false,
     translationEngine: "google",
     openrouterModel: "google",
@@ -159,8 +156,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   toggleDesc.textContent = settings.dubEnabled ? "Faol (Yoqilgan)" : "Öçirilgan";
   dubVolumeSlider.value = settings.dubVolume !== undefined ? settings.dubVolume : 100;
   dubVolumeVal.textContent = `${dubVolumeSlider.value}%`;
-  duckLevelSlider.value = settings.duckLevel;
-  duckLevelVal.textContent = `${duckLevelSlider.value}%`;
   subtitlesToggle.checked = settings.showSubtitles || false;
   customModelInput.value = settings.customModelName || "";
 
@@ -369,7 +364,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             });
             await chrome.scripting.executeScript({
               target: { tabId: tab.id },
-              files: ["content/speech_sync.js", "content/background_sound.js", "content/content.js"]
+              files: ["content/speech_sync.js", "content/content.js"]
             });
             processStatus.textContent = "Ulandi (Tayyor)";
           } catch (injectErr) {
@@ -511,7 +506,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       targetLang: targetLang,
       voice: voice,
       dubVolume: volume,
-      duckLevel: parseInt(duckLevelSlider.value, 10),
       showSubtitles: showSubs,
       translationEngine: eng,
       openrouterModel: rawSavedModel,
@@ -526,7 +520,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         targetLang: targetLang,
         voice: voice,
         dubVolume: volume,
-        duckLevel: parseInt(duckLevelSlider.value, 10),
         showSubtitles: showSubs,
         translationEngine: eng,
         openrouterModel: orModel
@@ -582,14 +575,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   dubToggle.addEventListener("change", () => {
     toggleDesc.textContent = dubToggle.checked ? "Faol (Yoqilgan)" : "Öçirilgan";
-    sendSettingsToTab();
-  });
-
-  duckLevelSlider.addEventListener("input", () => {
-    duckLevelVal.textContent = `${duckLevelSlider.value}%`;
-  });
-
-  duckLevelSlider.addEventListener("change", () => {
     sendSettingsToTab();
   });
 

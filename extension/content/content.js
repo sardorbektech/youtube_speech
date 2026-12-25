@@ -16,7 +16,6 @@ let isDubEnabled = false;
 let currentTargetLang = "uz";
 let currentVoice = "auto";
 let dubVolume = 100;
-let duckLevel = 35;
 let showSubtitles = false;
 let currentEngine = "google";
 let userOpenRouterModel = "openrouter/free";
@@ -62,7 +61,6 @@ chrome.storage.local.get({
   targetLang: "uz",
   voice: "auto",
   dubVolume: 100,
-  duckLevel: 35,
   showSubtitles: false,
   translationEngine: "google",
   openrouterModel: "openrouter/free"
@@ -70,7 +68,6 @@ chrome.storage.local.get({
   isDubEnabled = settings.dubEnabled;
   currentTargetLang = settings.targetLang || "uz";
   currentVoice = settings.voice || "auto";
-  duckLevel = settings.duckLevel;
   dubVolume = settings.dubVolume !== undefined ? settings.dubVolume : 100;
   showSubtitles = settings.showSubtitles || false;
   currentEngine = settings.translationEngine || "google";
@@ -744,70 +741,6 @@ function discardPooledAudio(index) {
   audio.remove();
 }
 
-// Dublyaj gapirayotganda asl ovoz pasayadi, tugagaç foydalanuvçi tanlagan balandlik tiklanadi
-let duckedFrom = null;
-let lastDuckVolume = null;
-// Nol emas: YouTube nol balandlikni "ovoz öçirilgan" deb eslab qoladi, 1% esa eşitilmaydi
-const REPLACED_VOLUME = 0.01;
-const backgroundSound = createBackgroundSound(BACKEND_URL);
-
-function syncDucking() {
-  if (!videoElement) return;
-  const speaking = isDubEnabled && !videoElement.paused && currentAudio && !currentAudio.paused && !currentAudio._hasEnded;
-  const replaced = syncBackgroundSound();
-  if (duckedFrom === null) {
-    if (!replaced && (!speaking || duckLevel >= 100)) return;
-    duckedFrom = videoElement.volume;
-  } else if (Math.abs(videoElement.volume - lastDuckVolume) > 0.01) {
-    // Foydalanuvçi balandlikni özi özgartirdi: uning tanlovi yangi asl qiymat böladi
-    duckedFrom = videoElement.volume;
-  }
-  let target = speaking ? duckedFrom * duckLevel / 100 : duckedFrom;
-  if (replaced) {
-    // Fonda nutq yöq, dublyajga kam xalaqit beradi: uni asl ovozdan yengilroq pasaytiramiz
-    backgroundSound.setVolume(speaking ? duckedFrom * Math.sqrt(duckLevel / 100) : duckedFrom);
-    target = Math.min(duckedFrom, REPLACED_VOLUME);
-  }
-  videoElement.volume = stepVolume(videoElement.volume, target);
-  lastDuckVolume = videoElement.volume;
-  if (!speaking && !replaced && Math.abs(videoElement.volume - duckedFrom) < 0.001) duckedFrom = null;
-}
-
-/** Nutqsiz fon asl ovoz örnini bosgan bölsa true. Reklama paytida asl ovozga tegilmaydi. */
-function syncBackgroundSound() {
-  if (!isDubEnabled || !currentVideoId || timeline.length === 0 || document.querySelector(".ad-showing")) {
-    backgroundSound.stop();
-    return false;
-  }
-  return backgroundSound.sync(videoElement, currentVideoId);
-}
-
-let soundRestoredVideoId = null;
-
-/**
- * YouTube ovozi öçirilgan bölsa, dublyaj boşlanganda uni bir marta yoqadi: videoning
- * musiqasi va muhit tovuşlari ham eşitilsin. Keyin foydalanuvçi qayta öçirsa, tegilmaydi.
- */
-function ensureOriginalSound() {
-  // Foydalanuvçi sahifada hali harakat qilmagan bölsa, Chrome ovoz yoqilgan videoni töxtatadi
-  if (!isDubEnabled || !videoElement || !currentVideoId || !navigator.userActivation?.hasBeenActive) return;
-  if (soundRestoredVideoId === currentVideoId) return;
-  soundRestoredVideoId = currentVideoId;
-  if (!videoElement.muted) return;
-  const muteButton = document.querySelector(".ytp-mute-button");
-  if (muteButton) muteButton.click();
-  if (videoElement.muted) videoElement.muted = false;
-}
-
-function restoreOriginalVolume() {
-  backgroundSound.stop();
-  if (duckedFrom !== null && videoElement) videoElement.volume = duckedFrom;
-  duckedFrom = null;
-}
-
-// Sahifa yopilsa YouTube pasaytirilgan balandlikni eslab qolmasligi kerak
-window.addEventListener("pagehide", restoreOriginalVolume);
-
 function segmentKey(seg) {
   return `${Math.round(seg.start * 10)}_${Math.round(seg.end * 10)}`;
 }
@@ -994,7 +927,6 @@ function applyAiUpgrade(upData) {
 function resetAudioState() {
   stopAiUpgradeWatcher();
   stopVoiceWatcher();
-  restoreOriginalVolume();
   isAiUpgradePending = false;
   aiUpgradeAnnounced = false;
   timeline = [];
@@ -1338,8 +1270,6 @@ function computeSegmentTargetRate(seg, audioDuration, currentVideoTime) {
 
 function checkFastSync() {
   syncSpeakingIndicator();
-  ensureOriginalSound();
-  syncDucking();
   const activeId = getVideoIdFromUrl();
   if (activeId !== currentVideoId) {
     onNavigateStart();
@@ -1690,7 +1620,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       targetModel: userOpenRouterModel,
       aiCount: lastAiCount,
       googleCount: lastGoogleCount,
-      warnings: [...lastWarnings, voiceState.error, backgroundSound.getError()].filter(Boolean),
+      warnings: [...lastWarnings, voiceState.error].filter(Boolean),
       voiceStatus: voiceState.status,
       speakerCount: voiceState.speakers,
       isLoading: isLoadingWindow,
@@ -1713,7 +1643,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       currentTargetLang = request.targetLang;
     }
     currentVoice = request.voice || "auto";
-    if (request.duckLevel !== undefined) duckLevel = request.duckLevel;
     dubVolume = request.dubVolume !== undefined ? request.dubVolume : 100;
     showSubtitles = request.showSubtitles || false;
     currentEngine = request.translationEngine || "google";
