@@ -207,3 +207,35 @@ def test_dub_with_client_subtitles_bypasses_network():
             mock_get_subs.assert_not_called()
             assert len(data["timeline"]) == 1
 
+
+
+def test_audio_rejects_non_cache_filenames():
+    # Kesh papkasidan tashqaridagi fayllarga (path traversal) yo'l yo'q
+    for bad in ["..%5C..%5C.env", "..%2F..%2F.env", "server.py", "abc.mp3"]:
+        res = client.get(f"/api/audio/{bad}")
+        assert res.status_code == 404, bad
+
+
+def test_upgrades_since_skips_unchanged_timeline():
+    from backend import server
+
+    key = "vidSince01_uz-UZ-SardorNeural_uz"
+    server.AI_UPGRADES[key] = {
+        "timeline": [{"start": 0.0, "end": 1.0, "uzbek_text": "Salom"}],
+        "engine": "openai",
+        "model": "gpt-5.6-luna",
+        "target_lang": "uz",
+        "timestamp": 1000.0,
+    }
+    try:
+        base = "/api/dub/upgrades?video_id=vidSince01&voice=uz-UZ-SardorNeural&target_lang=uz"
+        full = client.get(base).json()
+        assert full["has_upgrade"] is True and len(full["timeline"]) == 1
+
+        unchanged = client.get(f"{base}&since=1000.0").json()
+        assert unchanged["has_upgrade"] is False and unchanged["timeline"] == []
+
+        newer = client.get(f"{base}&since=999.0").json()
+        assert newer["has_upgrade"] is True
+    finally:
+        server.AI_UPGRADES.pop(key, None)

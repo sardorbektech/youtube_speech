@@ -1,63 +1,76 @@
 """
-Kengaytma uchun chiroyli piktogrammalar (icons) yaratish skripti.
-O'zbekiston bayrog'i ranglari (ko'k, oq, yashil) va karnay (speaker) belgisi bilan.
+Kengaytma piktogrammalarini (16/32/48/128 px) yaratish skripti.
+
+Logotip `extension/icons/logo.svg` bilan bir xil: bayroq ranglaridagi (moviy → yashil)
+yumaloq kvadrat fon, oq nutq pufakchasi va ichida ovoz to'lqini.
+Silliq qirralar uchun rasm 16x katta o'lchamda chiziladi va LANCZOS bilan kichraytiriladi.
+16 px versiyada to'lqin 3 ta qalin ustunga soddalashtiriladi (kichik o'lchamda o'qilishi uchun).
 """
 
 import os
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 ICONS_DIR = os.path.join(os.path.dirname(__file__), "extension", "icons")
-os.makedirs(ICONS_DIR, exist_ok=True)
+SIZES = (16, 32, 48, 128)
+SUPERSAMPLE = 16
 
-def create_icon(size: int):
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+COLOR_START = (14, 165, 233)   # #0EA5E9 — moviy
+COLOR_END = (16, 185, 129)     # #10B981 — yashil
+
+# Barcha koordinatalar logo.svg dagi 128x128 viewBox bo'yicha
+BARS_FULL = [(35, 55, 16), (49, 45, 36), (63, 39, 48), (77, 47, 32), (91, 56, 14)]
+BARS_SMALL = [(38, 50, 26), (58, 40, 46), (78, 50, 26)]
+
+
+def _diagonal_gradient(px: int) -> Image.Image:
+    """Chap-yuqoridan o'ng-pastga (moviy → yashil) gradient rasmi."""
+    horizontal = Image.linear_gradient("L").rotate(90).resize((px, px))
+    vertical = Image.linear_gradient("L").resize((px, px))
+    mask = ImageChops.add(horizontal, vertical, scale=2.0)
+    return Image.composite(
+        Image.new("RGBA", (px, px), COLOR_END + (255,)),
+        Image.new("RGBA", (px, px), COLOR_START + (255,)),
+        mask,
+    )
+
+
+def render_icon(size: int) -> Image.Image:
+    """Berilgan o'lchamdagi piktogrammani yaratish."""
+    px = size * SUPERSAMPLE
+    s = px / 128.0
+    gradient = _diagonal_gradient(px)
+
+    # 1. Gradientli yumaloq kvadrat fon
+    bg_mask = Image.new("L", (px, px), 0)
+    ImageDraw.Draw(bg_mask).rounded_rectangle([4 * s, 4 * s, 124 * s, 124 * s], radius=30 * s, fill=255)
+    img = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+    img.paste(gradient, (0, 0), bg_mask)
+
+    # 2. Oq nutq pufakchasi (dumi chap-pastda)
     draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle([18 * s, 30 * s, 110 * s, 92 * s], radius=14 * s, fill=(255, 255, 255, 255))
+    draw.polygon([(40 * s, 88 * s), (64 * s, 88 * s), (40 * s, 108 * s)], fill=(255, 255, 255, 255))
 
-    # Dumaloq fon
-    margin = int(size * 0.05)
+    # 3. Gradient rangidagi ovoz to'lqini ustunlari
+    bars = BARS_SMALL if size <= 16 else BARS_FULL
+    bar_w = 12 if size <= 16 else 8
+    bar_mask = Image.new("L", (px, px), 0)
+    bar_draw = ImageDraw.Draw(bar_mask)
+    for x, y, h in bars:
+        bar_draw.rounded_rectangle([x * s, y * s, (x + bar_w) * s, (y + h) * s], radius=(bar_w / 2) * s, fill=255)
+    img.paste(gradient, (0, 0), bar_mask)
 
-    # Gradient/Fon: To'q qora/ko'k fon
-    draw.ellipse([margin, margin, size - margin, size - margin], fill=(24, 28, 36, 255))
+    return img.resize((size, size), Image.LANCZOS)
 
-    # 3 ta chiziq (O'zbekiston bayrog'i ranglari: Moviy, Oq, Yashil)
-    band_h = max(2, int(size * 0.12))
-    center_y = size // 2
 
-    # Moviy chiziq
-    draw.rectangle([int(size * 0.2), center_y - band_h * 2, int(size * 0.8), center_y - band_h], fill=(0, 153, 230, 240))
-    # Oq chiziq
-    draw.rectangle([int(size * 0.2), center_y - band_h, int(size * 0.8), center_y], fill=(255, 255, 255, 240))
-    # Yashil chiziq
-    draw.rectangle([int(size * 0.2), center_y, int(size * 0.8), center_y + band_h], fill=(30, 180, 80, 240))
+def main() -> None:
+    os.makedirs(ICONS_DIR, exist_ok=True)
+    for size in SIZES:
+        path = os.path.join(ICONS_DIR, f"icon{size}.png")
+        render_icon(size).save(path, "PNG", optimize=True)
+        print(f"Yaratildi: {path}")
 
-    # Oq hoshiya
-    draw.ellipse([margin, margin, size - margin, size - margin], outline=(0, 153, 230, 255), width=max(1, int(size * 0.06)))
-
-    # Karnay ramzi (markaziy speaker belgisi)
-    # Kichik o'lchamlarda oddiy shakl
-    spk_color = (255, 255, 255, 255)
-    scale = size / 128.0
-
-    # Trapetsiya karnay
-    p1 = (int(42 * scale), int(54 * scale))
-    p2 = (int(56 * scale), int(54 * scale))
-    p3 = (int(74 * scale), int(42 * scale))
-    p4 = (int(74 * scale), int(86 * scale))
-    p5 = (int(56 * scale), int(74 * scale))
-    p6 = (int(42 * scale), int(74 * scale))
-    draw.polygon([p1, p2, p3, p4, p5, p6], fill=spk_color)
-
-    # Ovoz to'lqinlari (katta o'lchamlarda)
-    if size >= 32:
-        draw.arc([int(76 * scale), int(50 * scale), int(92 * scale), int(78 * scale)], -60, 60, fill=(0, 220, 255, 255), width=max(1, int(4 * scale)))
-    if size >= 48:
-        draw.arc([int(82 * scale), int(42 * scale), int(104 * scale), int(86 * scale)], -60, 60, fill=(0, 220, 255, 255), width=max(1, int(4 * scale)))
-
-    icon_path = os.path.join(ICONS_DIR, f"icon{size}.png")
-    img.save(icon_path, "PNG")
-    print(f"Yaratildi: {icon_path}")
 
 if __name__ == "__main__":
-    for s in [16, 48, 128]:
-        create_icon(s)
+    main()

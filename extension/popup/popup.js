@@ -68,6 +68,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   const copyLogsBtn = document.getElementById("copy-logs-btn");
   const clearLogsBtn = document.getElementById("clear-logs-btn");
 
+  const appVersion = document.getElementById("app-version");
+  if (appVersion) appVersion.textContent = `v${chrome.runtime.getManifest().version}`;
+
+  // Content script javob bermasa, uni popup ochiq turgan vaqtda faqat bir marta qayta ulaymiz
+  // (har 700 ms da qayta inject qilish sahifada takroriy skriptlar va xatolarga olib kelardi)
+  let injectAttempted = false;
+
   function updateVoiceList(lang, preferredVoice = null) {
     const voices = VOICES_BY_LANG[lang] || VOICES_BY_LANG["uz"];
     voiceSelect.innerHTML = "";
@@ -326,6 +333,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       chrome.tabs.sendMessage(tab.id, { action: "GET_STATUS" }, async (response) => {
         if (chrome.runtime.lastError || !response) {
+          if (injectAttempted) {
+            processStatus.textContent = "Sahifani yangilang (F5)";
+            return;
+          }
+          injectAttempted = true;
           try {
             await chrome.scripting.insertCSS({
               target: { tabId: tab.id },
@@ -505,10 +517,13 @@ document.addEventListener("DOMContentLoaded", async () => {
       diagnosticsLogBox.textContent = "Hozircha xatoliklar yoki hodisalar yo'q";
       return;
     }
-    diagnosticsLogBox.innerHTML = diagnosticLogs.map(l => {
-      const cls = l.level === "error" ? "log-err" : (l.level === "user" ? "log-user" : "log-sys");
-      return `<div class="log-entry ${cls}">[${l.timestamp}] ${l.message}</div>`;
-    }).join("");
+    // Log matnlari (xato xabarlari, model nomlari) HTML sifatida emas, oddiy matn sifatida chiqariladi
+    diagnosticsLogBox.replaceChildren(...diagnosticLogs.map(l => {
+      const row = document.createElement("div");
+      row.className = `log-entry ${l.level === "error" ? "log-err" : (l.level === "user" ? "log-user" : "log-sys")}`;
+      row.textContent = `[${l.timestamp}] ${l.message}`;
+      return row;
+    }));
   }
 
   diagnosticsToggle.addEventListener("click", () => {

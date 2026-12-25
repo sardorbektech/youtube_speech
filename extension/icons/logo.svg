@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- YouTube Uzbek Speaker logotipi: bayroq ranglaridagi (moviy → yashil) fon,
+       oq nutq pufakchasi va uning ichida ovoz to'lqini. -->
+  <defs>
+    <linearGradient id="ys-bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0EA5E9"/>
+      <stop offset="1" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#ys-bg)"/>
+  <path fill="#fff" d="M32 30h64a14 14 0 0 1 14 14v34a14 14 0 0 1-14 14H60l-20 16v-16h-8a14 14 0 0 1-14-14V44a14 14 0 0 1 14-14z"/>
+  <g fill="url(#ys-bg)">
+    <rect x="35" y="55" width="8" height="16" rx="4"/>
+    <rect x="49" y="45" width="8" height="36" rx="4"/>
+    <rect x="63" y="39" width="8" height="48" rx="4"/>
+    <rect x="77" y="47" width="8" height="32" rx="4"/>
+    <rect x="91" y="56" width="8" height="14" rx="4"/>
+  </g>
+</svg>

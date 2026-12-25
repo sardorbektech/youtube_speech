@@ -86,7 +86,7 @@ def _run_ffmpeg_atempo(input_file: str, output_file: str, speed_ratio: float):
             except Exception:
                 time.sleep(0.05)
     except Exception as e:
-        print(f"[TTS FFmpeg] Xatolik: {e}")
+        logger.warning("[TTS FFmpeg] Xatolik: %s", e)
         try:
             if os.path.exists(temp_stretched):
                 os.remove(temp_stretched)
@@ -110,7 +110,7 @@ def create_silent_mp3(file_path: str, duration: float = 0.5) -> bool:
         subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5.0)
         return True
     except Exception as e:
-        print(f"[Silent MP3] Xatolik: {e}")
+        logger.warning("[Silent MP3] Xatolik: %s", e)
         return False
 
 
@@ -149,8 +149,9 @@ class UzbekTTSEngine:
         final_path = os.path.join(AUDIO_CACHE_DIR, final_filename)
 
         # 1. Agar keshda allaqachon mavjud bo'lsa
+        # (ffprobe/ffmpeg subprocess'lari event loop'ni bloklamasligi uchun alohida oqimda ishlaydi)
         if os.path.exists(final_path) and os.path.getsize(final_path) > 1000:
-            duration = get_audio_duration(final_path)
+            duration = await asyncio.to_thread(get_audio_duration, final_path)
             if duration <= 0.0:
                 duration = max(0.5, len(clean_text) * 0.075)
             return {
@@ -178,7 +179,7 @@ class UzbekTTSEngine:
         has_letters = bool(re.search(r'[\w\u0400-\u04FF]', clean_text))
         if not has_letters:
             dur = max(0.5, target_duration or 1.0)
-            if create_silent_mp3(final_path, dur):
+            if await asyncio.to_thread(create_silent_mp3, final_path, dur):
                 result = {
                     "filename": final_filename,
                     "path": final_path,
@@ -202,7 +203,7 @@ class UzbekTTSEngine:
                         tts_text = normalize_uzbek_for_edge_tts(clean_text) if is_uzbek_voice else clean_text
                         communicate = edge_tts.Communicate(tts_text, active_voice, rate="+0%")
                         await asyncio.wait_for(communicate.save(temp_path), timeout=20.0)
-                        raw_duration = get_audio_duration(temp_path)
+                        raw_duration = await asyncio.to_thread(get_audio_duration, temp_path)
 
                     if raw_duration <= 0.0:
                         raw_duration = max(0.5, len(clean_text) * 0.075)
@@ -216,7 +217,7 @@ class UzbekTTSEngine:
                                 os.remove(temp_path)
                         except Exception:
                             pass
-                        final_dur = get_audio_duration(final_path)
+                        final_dur = await asyncio.to_thread(get_audio_duration, final_path)
                         if final_dur <= 0.0:
                             final_dur = round(raw_duration / speed_ratio, 2)
                     elif target_duration and target_duration > 2.0 and raw_duration < (target_duration * 0.72):
@@ -227,7 +228,7 @@ class UzbekTTSEngine:
                                 os.remove(temp_path)
                         except Exception:
                             pass
-                        final_dur = get_audio_duration(final_path)
+                        final_dur = await asyncio.to_thread(get_audio_duration, final_path)
                         if final_dur <= 0.0:
                             final_dur = round(raw_duration / speed_ratio, 2)
                     else:

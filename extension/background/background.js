@@ -18,7 +18,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     await chrome.storage.local.set({ securityToken: token });
   }
 
-  addDiagnosticLog("system", `Kengaytma o'rnatildi/yangilandi: ${details.reason} (v2.3.0)`);
+  addDiagnosticLog("system", `Kengaytma o'rnatildi/yangilandi: ${details.reason} (v${chrome.runtime.getManifest().version})`);
 });
 
 // Klaviatura yorlig'i (Alt+U) bosilganda

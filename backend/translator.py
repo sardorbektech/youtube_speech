@@ -32,6 +32,7 @@ HF_TOKENIZER = None
 HF_MODEL = None
 HF_LOADED_MODEL_NAME = None
 HF_TRANSLATION_LOCK = threading.Lock()
+CACHE_SAVE_LOCK = threading.Lock()
 
 
 def normalize_lang_code(code: str | None) -> str:
@@ -176,12 +177,24 @@ class UzbekTranslator:
         return {}
 
     def _save_cache(self):
+        """
+        Tarjima keshini diskka xavfsiz yozish.
+
+        Kesh bir vaqtda bir nechta oqimdan (asosiy so'rov va fondagi AI ishchisi) yoziladi:
+        lug'at nusxasi olinadi (iteratsiya paytida o'zgarish xatosining oldini oladi),
+        yozish qulf ostida vaqtinchalik faylga bajarilib, so'ng atomik almashtiriladi
+        (yarim yozilgan / buzilgan JSON fayl qolmaydi).
+        """
         try:
-            os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
-            with open(CACHE_FILE, "w", encoding="utf-8") as f:
-                json.dump(self.cache, f, ensure_ascii=False, indent=2)
-        except Exception:
-            pass
+            snapshot = dict(self.cache)
+            with CACHE_SAVE_LOCK:
+                os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
+                tmp_path = f"{CACHE_FILE}.tmp"
+                with open(tmp_path, "w", encoding="utf-8") as f:
+                    json.dump(snapshot, f, ensure_ascii=False, separators=(",", ":"))
+                os.replace(tmp_path, CACHE_FILE)
+        except Exception as e:
+            logger.warning("Tarjima keshini saqlab bo'lmadi: %s", e)
 
     def translate_batch_google(self, text_list: list[str], source_lang: str = "auto", target_lang: str = "uz") -> list[str]:
         """Google Translate (GTX) orqali dunyoning istalgan tilidan tanlangan tilga (0.2 soniyada) tarjima qilish."""
@@ -223,7 +236,7 @@ class UzbekTranslator:
                     return [p.strip() for p in parts]
             except Exception as e:
                 if attempt == 1:
-                    print(f"[Translator] Google batch xatolik: {e}")
+                    logger.warning(f"[Translator] Google batch xatolik: {e}")
                 time.sleep(0.3)
 
         # Fallback: yakka-yakka tarjima
@@ -313,9 +326,9 @@ class UzbekTranslator:
                 if os.path.exists(local_target_dir) and (os.path.exists(os.path.join(local_target_dir, "model.safetensors")) or os.path.exists(os.path.join(local_target_dir, "pytorch_model.bin"))):
                     load_source = local_target_dir
                     is_local = True
-                    print(f"[Translator] Hugging Face modeli mahalliy papkadan yuklanmoqda: {load_source}...")
+                    logger.info(f"[Translator] Hugging Face modeli mahalliy papkadan yuklanmoqda: {load_source}...")
                 else:
-                    print(f"[Translator] Hugging Face modeli yuklanmoqda: {load_source}...")
+                    logger.info(f"[Translator] Hugging Face modeli yuklanmoqda: {load_source}...")
 
                 s_lang = (source_lang or "auto").strip().lower()
                 src_code = NLLB_LANG_MAP.get(s_lang) or NLLB_LANG_MAP.get(s_lang[:2], "eng_Latn")
@@ -339,7 +352,7 @@ class UzbekTranslator:
                         local_files_only=is_local
                     ).to(device)
                     HF_LOADED_MODEL_NAME = actual_model
-                    print(f"[Translator] Hugging Face modeli muvaffaqiyatli yuklandi ({actual_model}, til: {src_code} -> {target_code}).")
+                    logger.info(f"[Translator] Hugging Face modeli muvaffaqiyatli yuklandi ({actual_model}, til: {src_code} -> {target_code}).")
                 else:
                     HF_TOKENIZER.src_lang = src_code
 
@@ -370,7 +383,7 @@ class UzbekTranslator:
             import traceback
             traceback.print_exc()
             err_msg = f"Hugging Face xatosi ({model_name}): {str(e)}"
-            print(f"[Translator] {err_msg}")
+            logger.warning(f"[Translator] {err_msg}")
             return None, err_msg
 
     def translate_with_openrouter(

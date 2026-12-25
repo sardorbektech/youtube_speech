@@ -1,128 +1,141 @@
 /* ====================================================
-   YouTube Uzbek Speaker - Content Styles v6.2
-   YouTube Native Player Dizayn Uslubi
+   YouTube Uzbek Speaker - Content Styles v8
+   Pleyer tugmasi YouTube'ning o'z tugmalari (CC, Sozlamalar) uslubida:
+   oq kontur ikonka, yoqilganda HD-belgisi kabi kichik til nishoni.
 ==================================================== */
 
-/* YouTube pleyeri uchun tabiiy native SVG tugmasi */
 .ytp-uzbek-native-btn {
-  width: 48px;
-  height: 100%;
+  --ys-blue: #0ea5e9;
+  --ys-green: #10b981;
+  --ys-amber: #f59e0b;
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   vertical-align: top;
-  cursor: pointer;
-  background: transparent;
-  border: none;
   padding: 0;
-  margin: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
   outline: none;
-  opacity: 0.88;
-  transition: opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1), transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ytp-uzbek-native-btn:hover {
-  opacity: 1;
-  transform: scale(1.08);
 }
 
 .ytp-uzbek-native-btn svg {
-  width: 36px;
-  height: 36px;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 48px;
+  max-height: 48px;
   pointer-events: none;
 }
 
-/* O'chiq holat */
-.ytp-uzbek-native-btn .uz-headphone-path {
-  fill: #ffffff;
-  transition: fill 0.25s ease;
+.ytp-uzbek-native-btn .ys-bubble {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.9;
+  stroke-linejoin: round;
+  transition: stroke 0.2s ease, fill 0.2s ease;
 }
 
-.ytp-uzbek-native-btn .uz-text-label {
-  fill: #ffffff;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  font-weight: 800;
-  font-size: 8.5px;
-  letter-spacing: 0.5px;
+.ytp-uzbek-native-btn .ys-bar {
+  fill: #fff;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: fill 0.2s ease;
 }
 
-.ytp-uzbek-native-btn .uz-status-dot {
-  fill: #64748b;
-  transition: fill 0.25s ease;
+.ytp-uzbek-native-btn:focus-visible {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
+  border-radius: 8px;
 }
 
-/* Yoqiq (Faol) holat */
-.ytp-uzbek-native-btn.active .uz-headphone-path {
-  fill: #38bdf8;
-  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.8));
+/* Til nishoni (YouTube "HD" belgisi uslubida) — faqat yoqilganda */
+.ytp-uzbek-native-btn .ys-lang-badge {
+  position: absolute;
+  top: 22%;
+  right: 12%;
+  min-width: 13px;
+  padding: 0 2.5px;
+  border-radius: 2px;
+  background: linear-gradient(135deg, var(--ys-blue), var(--ys-green));
+  color: #fff;
+  font: 700 8px/11px "YouTube Sans", Roboto, Arial, sans-serif;
+  letter-spacing: 0.2px;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.18s ease, transform 0.18s ease, background 0.2s ease;
 }
 
-.ytp-uzbek-native-btn.active .uz-text-label {
-  fill: #38bdf8;
+.ytp-uzbek-native-btn.active .ys-lang-badge {
+  opacity: 1;
+  transform: scale(1);
 }
 
-.ytp-uzbek-native-btn.active .uz-status-dot {
-  fill: #10b981;
-  filter: drop-shadow(0 0 5px #10b981);
+/* Yoqiq holat: pufakcha to'ldiriladi, ustunlar qora rangda (CC yoqilgandagi kabi aniq farq) */
+.ytp-uzbek-native-btn.active .ys-bubble {
+  fill: #fff;
 }
 
-/* Tayyorlanmoqda (Yuklanmoqda) holati */
-.ytp-uzbek-native-btn.preparing .uz-status-dot {
-  fill: #f59e0b;
-  filter: drop-shadow(0 0 6px #f59e0b);
-  animation: btnPreparingPulse 0.9s infinite ease-in-out;
+.ytp-uzbek-native-btn.active .ys-bar {
+  fill: #0f0f0f;
 }
 
-/* Suxandon gapirayotgan (Ovoz yangrayotgan) holati */
-.ytp-uzbek-native-btn.speaking .uz-status-dot {
-  fill: #10b981;
-  filter: drop-shadow(0 0 7px #10b981);
-  animation: btnSpeakingPulse 0.6s infinite ease-in-out;
+/* Tayyorlanmoqda: nishon sariq rangda miltillaydi */
+.ytp-uzbek-native-btn.preparing .ys-lang-badge {
+  background: var(--ys-amber);
+  animation: ysBadgePulse 1s ease-in-out infinite;
 }
 
-.ytp-uzbek-native-btn.speaking .uz-headphone-path {
-  fill: #38bdf8;
-  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.95));
+/* Ovoz eshitilmoqda: ustunlar ekvalayzer kabi harakatlanadi */
+.ytp-uzbek-native-btn.speaking .ys-bar {
+  animation: ysBar 0.9s ease-in-out infinite;
+}
+.ytp-uzbek-native-btn.speaking .ys-bar-2 { animation-delay: -0.3s; }
+.ytp-uzbek-native-btn.speaking .ys-bar-3 { animation-delay: -0.6s; }
+.ytp-uzbek-native-btn.speaking .ys-bar-4 { animation-delay: -0.15s; }
+
+@keyframes ysBar {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.45); }
 }
 
-@keyframes btnPreparingPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.35; transform: scale(0.65); }
+@keyframes ysBadgePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
 
-@keyframes btnSpeakingPulse {
-  0%, 100% { opacity: 1; filter: drop-shadow(0 0 8px #10b981); }
-  50% { opacity: 0.6; filter: drop-shadow(0 0 2px #10b981); }
+@media (prefers-reduced-motion: reduce) {
+  .ytp-uzbek-native-btn.speaking .ys-bar,
+  .ytp-uzbek-native-btn.preparing .ys-lang-badge {
+    animation: none;
+  }
 }
 
 /* ====================================================
-   Floating Subtitr va Manba Paneli (Glassmorphism)
+   Subtitr paneli (pleyerning pastida)
 ==================================================== */
 .yt-uzbek-floating-box {
   position: absolute;
-  bottom: 84px;
+  bottom: 72px;
   left: 50%;
-  transform: translateX(-50%) translateY(10px);
-  background: rgba(15, 23, 42, 0.92);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #ffffff;
-  padding: 10px 18px;
-  border-radius: 12px;
-  max-width: 700px;
-  min-width: 240px;
-  text-align: center;
   z-index: 62;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  pointer-events: none;
-  transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1), transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-  opacity: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  gap: 4px;
+  max-width: min(720px, 86%);
+  padding: 8px 16px 10px;
+  border-radius: 10px;
+  background: rgba(8, 8, 8, 0.78);
+  color: #fff;
+  text-align: center;
+  font-family: "YouTube Noto", Roboto, Arial, sans-serif;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%) translateY(6px);
+  transition: opacity 0.2s ease, transform 0.2s ease, bottom 0.2s ease;
 }
 
 .yt-uzbek-floating-box.visible {
@@ -130,173 +143,92 @@
   transform: translateX(-50%) translateY(0);
 }
 
-/* Fullscreen va kontrollerlar yashirilgan holatda markazda qolish */
+.ytp-autohide .yt-uzbek-floating-box {
+  bottom: 28px;
+}
+
 .ytp-fullscreen .yt-uzbek-floating-box {
   bottom: 96px;
-  max-width: 85%;
 }
 
-.ytp-autohide .yt-uzbek-floating-box {
-  bottom: 52px;
+.ytp-fullscreen.ytp-autohide .yt-uzbek-floating-box {
+  bottom: 40px;
 }
 
-/* Yuqori manba qatori */
 .yt-uz-header-row {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  opacity: 0.85;
 }
 
-/* Til nishoni (Windows emoji xatosini bartaraf etuvchi toza uslub) */
 .yt-lang-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: rgba(56, 189, 248, 0.18);
-  border: 1px solid rgba(56, 189, 248, 0.5);
-  color: #38bdf8;
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: linear-gradient(135deg, #0ea5e9, #10b981);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  letter-spacing: 0.3px;
 }
 
-/* Manba Belgisi (AI vs Google) */
 .yt-uz-source-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 9px;
-  border-radius: 20px;
-  letter-spacing: 0.3px;
-  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 15px;
 }
 
-/* AI (OpenRouter) Uslubi */
-.yt-uz-source-badge.ai {
-  background: rgba(139, 92, 246, 0.22);
-  border: 1px solid rgba(168, 85, 247, 0.6);
-  color: #c084fc;
-  box-shadow: 0 0 10px rgba(168, 85, 247, 0.2);
-}
-
-.yt-uz-source-badge.ai .badge-pulse-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #a855f7;
-  box-shadow: 0 0 6px #a855f7;
-}
-
-/* AI (OpenAI) Uslubi */
-.yt-uz-source-badge.openai {
-  background: rgba(16, 163, 127, 0.22);
-  border: 1px solid rgba(16, 163, 127, 0.7);
-  color: #10a37f;
-  box-shadow: 0 0 10px rgba(16, 163, 127, 0.25);
-}
-
-.yt-uz-source-badge.openai .badge-pulse-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #10a37f;
-  box-shadow: 0 0 6px #10a37f;
-}
-
-/* Asl Til Uslubi */
-.yt-uz-source-badge.original {
-  background: rgba(16, 185, 129, 0.2);
-  border: 1px solid rgba(52, 211, 153, 0.6);
-  color: #34d399;
-  box-shadow: 0 0 10px rgba(52, 211, 153, 0.25);
-}
-
-.yt-uz-source-badge.original .badge-pulse-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #34d399;
-  box-shadow: 0 0 6px #34d399;
-}
-
-/* Google Translate Uslubi */
-.yt-uz-source-badge.google {
-  background: rgba(14, 165, 233, 0.2);
-  border: 1px solid rgba(56, 189, 248, 0.5);
-  color: #38bdf8;
-}
-
-.yt-uz-source-badge.google .badge-pulse-dot {
+.yt-uz-source-badge .badge-pulse-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: #38bdf8;
 }
 
-/* Kutish (Google fast-path vaqtida AI fonida yuklanayotgan) Uslubi */
-.yt-uz-source-badge.pending {
-  background: rgba(234, 179, 8, 0.22);
-  border: 1px solid rgba(250, 204, 21, 0.7);
-  color: #facc15;
-  box-shadow: 0 0 10px rgba(250, 204, 21, 0.25);
-}
+.yt-uz-source-badge.openai .badge-pulse-dot { background: #10a37f; }
+.yt-uz-source-badge.ai .badge-pulse-dot { background: #a855f7; }
+.yt-uz-source-badge.original .badge-pulse-dot { background: #34d399; }
 
-.yt-uz-source-badge.pending .badge-pulse-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #facc15;
-  box-shadow: 0 0 6px #facc15;
-  animation: pendingPulse 1.2s infinite ease-in-out;
-}
-
-@keyframes pendingPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(0.8); }
-}
-
-/* Tarjima matni */
 .yt-uzbek-floating-box .uz-text {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 500;
-  line-height: 1.45;
-  color: #f8fafc;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  line-height: 1.4;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.ytp-fullscreen .yt-uzbek-floating-box .uz-text {
+  font-size: 22px;
 }
 
 /* ====================================================
-   Floating Dubbing Activity Pill (Yuqori Chap HUD)
+   Holat HUD'i (yuqori o'ng burchak, ixcham)
 ==================================================== */
 .yt-uzbek-status-pill {
   position: absolute;
-  top: 18px;
-  left: 18px;
+  top: 14px;
+  right: 14px;
+  z-index: 63;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: rgba(15, 23, 42, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 20px;
-  padding: 6px 13px;
-  color: #f8fafc;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
-  z-index: 63;
-  pointer-events: auto;
-  cursor: default;
+  max-width: min(420px, 70%);
+  padding: 6px 12px 6px 10px;
+  border-radius: 999px;
+  background: rgba(8, 8, 8, 0.8);
+  color: #fff;
+  font: 500 12.5px/1.3 Roboto, Arial, sans-serif;
+  letter-spacing: 0.1px;
+  pointer-events: none;
   user-select: none;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
-  transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.2s ease, border-color 0.2s ease;
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(-6px);
+  transition: opacity 0.22s ease, transform 0.22s ease;
 }
 
 .yt-uzbek-status-pill.visible {
@@ -304,68 +236,55 @@
   transform: translateY(0);
 }
 
-.yt-uzbek-status-pill:hover {
-  background: rgba(15, 23, 42, 0.96);
-  border-color: rgba(56, 189, 248, 0.45);
-}
-
 .ytp-fullscreen .yt-uzbek-status-pill {
-  top: 26px;
-  left: 26px;
+  top: 24px;
+  right: 24px;
+  font-size: 14px;
 }
 
-/* Pill Ikonchasi */
+.uz-pill-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .uz-pill-icon-box {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  width: 14px;
+  height: 14px;
 }
 
-/* Tayyorlanmoqda (Yuklanmoqda) Uslubi */
-.yt-uzbek-status-pill.preparing {
-  border-color: rgba(245, 158, 11, 0.6);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), 0 0 12px rgba(245, 158, 11, 0.25);
+.uz-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #38bdf8;
 }
 
-.yt-uzbek-status-pill.preparing .uz-pill-text {
-  color: #fef08a;
+.state-ready .uz-status-dot { background: #10b981; }
+.state-warn .uz-status-dot { background: #f59e0b; }
+.state-error .uz-status-dot { background: #ef4444; }
+.state-ai .uz-status-dot { background: #a855f7; }
+
+.state-error .uz-pill-text { color: #fecaca; }
+.state-warn .uz-pill-text { color: #fde68a; }
+
+.uz-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: uzSpin 0.75s linear infinite;
 }
 
-/* Suxandon gapirayotgan holat */
-.yt-uzbek-status-pill.speaking {
-  border-color: rgba(56, 189, 248, 0.6);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), 0 0 14px rgba(56, 189, 248, 0.3);
+@keyframes uzSpin {
+  to { transform: rotate(360deg); }
 }
 
-.yt-uzbek-status-pill.speaking .uz-pill-text {
-  color: #7dd3fc;
-}
-
-/* Tayyor / Kutilmoqda holati */
-.yt-uzbek-status-pill.ready,
-.yt-uzbek-status-pill.waiting {
-  border-color: rgba(16, 185, 129, 0.5);
-}
-
-.yt-uzbek-status-pill.ready .uz-pill-text,
-.yt-uzbek-status-pill.waiting .uz-pill-text {
-  color: #6ee7b7;
-}
-
-/* AI yangilanish holati */
-.yt-uzbek-status-pill.ai {
-  border-color: rgba(168, 85, 247, 0.6);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), 0 0 14px rgba(168, 85, 247, 0.3);
-}
-
-.yt-uzbek-status-pill.ai .uz-pill-text {
-  color: #d8b4fe;
-}
-
-/* ====================================================
-   Ovoz To'lqini (Soundwave Equalizer) va Spinner
-==================================================== */
 .uz-soundwave {
   display: inline-flex;
   align-items: center;
@@ -374,53 +293,13 @@
 }
 
 .uz-soundwave span {
-  display: block;
-  width: 2.5px;
-  background: #38bdf8;
-  border-radius: 2px;
-  animation: uzWaveBar 0.7s ease-in-out infinite alternate;
-}
-
-.uz-soundwave span:nth-child(1) { height: 4px; animation-delay: 0.0s; }
-.uz-soundwave span:nth-child(2) { height: 11px; animation-delay: 0.18s; }
-.uz-soundwave span:nth-child(3) { height: 6px; animation-delay: 0.36s; }
-.uz-soundwave span:nth-child(4) { height: 12px; animation-delay: 0.12s; }
-.uz-soundwave span:nth-child(5) { height: 5px; animation-delay: 0.28s; }
-
-@keyframes uzWaveBar {
-  0% { height: 3px; }
-  100% { height: 12px; }
-}
-
-.uz-spinner {
-  width: 12px;
+  width: 2px;
   height: 12px;
-  border: 2px solid rgba(245, 158, 11, 0.25);
-  border-top-color: #f59e0b;
-  border-radius: 50%;
-  animation: uzSpin 0.75s linear infinite;
-  display: inline-block;
+  border-radius: 1px;
+  background: #38bdf8;
+  animation: ysBar 0.8s ease-in-out infinite;
 }
 
-@keyframes uzSpin {
-  to { transform: rotate(360deg); }
-}
-
-.uz-status-dot-pulse {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #10b981;
-  box-shadow: 0 0 6px #10b981;
-}
-
-.uz-status-dot-pulse.amber {
-  background: #f59e0b;
-  box-shadow: 0 0 6px #f59e0b;
-  animation: btnPreparingPulse 0.9s infinite ease-in-out;
-}
-
-.uz-status-dot-pulse.purple {
-  background: #a855f7;
-  box-shadow: 0 0 6px #a855f7;
-}
+.uz-soundwave span:nth-child(2) { animation-delay: -0.25s; }
+.uz-soundwave span:nth-child(3) { animation-delay: -0.5s; }
+.uz-soundwave span:nth-child(4) { animation-delay: -0.12s; }

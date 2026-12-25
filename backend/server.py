@@ -68,6 +68,10 @@ AUDIO_TEXT_MAP: dict[str, dict] = {}
 CURRENT_ACTIVE_VIDEO_ID: str | None = None
 ACTIVE_AI_TASKS: dict[str, asyncio.Task] = {}
 
+# Audio fayl nomlari faqat tts_engine.get_audio_filename() formatida bo'ladi: <md5>.mp3
+# (yo'l bo'laklari orqali kesh papkasidan tashqariga chiqishni — path traversal — bloklaydi)
+AUDIO_FILENAME_RE = re.compile(r"^[0-9a-f]{32}\.mp3$")
+
 
 def record_audio_text(filename: str, text: str, voice: str, duration: float):
     """Xotira to'lib ketishini oldini oluvchi xavfsiz audio matn xaritasi."""
@@ -211,7 +215,7 @@ class SecurityOriginMiddleware:
         if origin:
             is_allowed = any(origin.startswith(prefix) for prefix in ALLOWED_ORIGIN_PREFIXES)
             if not is_allowed:
-                print(f"[Security] Bloklangan origin: {origin}")
+                logger.warning("[Security] Bloklangan origin: %s", origin)
                 body = json.dumps({"detail": f"Ruxsat berilmagan manba: {origin}"}).encode("utf-8")
                 resp_headers = [
                     (b"content-type", b"application/json"),
@@ -320,6 +324,8 @@ def get_voices(lang: str | None = None):
 
 @app.get("/api/audio/{filename}")
 async def get_audio(filename: str):
+    if not AUDIO_FILENAME_RE.fullmatch(filename):
+        raise HTTPException(status_code=404, detail="Audio topilmadi")
     try:
         file_path = os.path.join(AUDIO_CACHE_DIR, filename)
 
@@ -341,7 +347,7 @@ async def get_audio(filename: str):
                     return FileResponse(res["path"], media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
             except Exception as e:
                 err_msg = type(e).__name__ if not str(e) else str(e)
-                print(f"[Audio API] On-demand sintez ({filename}): {err_msg}")
+                logger.warning("[Audio API] On-demand sintez (%s): %s", filename, err_msg)
 
         # Agar fayl fondagi tts_queue tomonidan generatsiya qilinayotgan bo'lsa, kutib turamiz
         for _ in range(30):
@@ -354,11 +360,11 @@ async def get_audio(filename: str):
         fallback_silent = os.path.join(AUDIO_CACHE_DIR, "_temp_silent_fallback.mp3")
         try:
             if not os.path.exists(fallback_silent) or os.path.getsize(fallback_silent) < 500:
-                create_silent_mp3(fallback_silent, 0.5)
+                await asyncio.to_thread(create_silent_mp3, fallback_silent, 0.5)
             if os.path.exists(fallback_silent):
                 return FileResponse(fallback_silent, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
         except Exception as e:
-            print(f"[Audio API] Silent fallback xatolik: {e}")
+            logger.warning("[Audio API] Silent fallback xatolik: %s", e)
 
         raise HTTPException(status_code=404, detail="Audio hali tayyor emas")
     except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError):
@@ -396,14 +402,14 @@ async def tts_queue_worker():
                         target_duration=item.get("duration")
                     )
                 except Exception as e:
-                    print(f"[TTS Queue] Sintez xatosi ({filename}): {e}")
+                    logger.warning("[TTS Queue] Sintez xatosi (%s): %s", filename, e)
 
             TTS_QUEUE.task_done()
             await asyncio.sleep(0.02)
         except asyncio.CancelledError:
             break
         except Exception as e:
-            print(f"[TTS Queue Worker] Kutilmagan xatolik: {e}")
+            logger.error("[TTS Queue Worker] Kutilmagan xatolik: %s", e)
             await asyncio.sleep(0.1)
 
 
@@ -489,12 +495,12 @@ async def background_continuous_ai_worker(
         curr_idx = 0
         batch_num = 0
         total_segs = len(future_segments)
-        print(f"[Continuous AI] {video_id} ({t_lang}) uchun uzluksiz tarjima boshlandi ({total_segs} ta gap)...")
+        logger.info("[Continuous AI] %s (%s) uchun uzluksiz tarjima boshlandi (%d ta gap)", video_id, t_lang, total_segs)
 
         while curr_idx < total_segs:
             # Agar foydalanuvchi boshqa videoga o'tgan bo'lsa, zudlik bilan to'xtatamiz!
             if CURRENT_ACTIVE_VIDEO_ID and CURRENT_ACTIVE_VIDEO_ID != video_id:
-                print(f"[Continuous AI] {video_id} to'xtatildi, yangi video: {CURRENT_ACTIVE_VIDEO_ID}")
+                logger.info("[Continuous AI] %s to'xtatildi, yangi video: %s", video_id, CURRENT_ACTIVE_VIDEO_ID)
                 break
 
             # Partiya o'lchami: Hugging Face CPU uchun 6 ta gap (tez va yengil), OpenAI/OpenRouter uchun 10 ta gap
@@ -514,7 +520,7 @@ async def background_continuous_ai_worker(
                     video_title=video_title
                 )
             except Exception as batch_err:
-                print(f"[Continuous AI] Partiya tarjimasida xatolik: {batch_err}. 2.5s dan so'ng qayta uriniladi...")
+                logger.warning("[Continuous AI] Partiya tarjimasida xatolik: %s. 2.5s dan so'ng qayta uriniladi", batch_err)
                 await asyncio.sleep(2.5)
                 continue
 
@@ -596,7 +602,10 @@ async def background_continuous_ai_worker(
             AI_UPGRADES[upgrade_key]["model"] = target_model
             AI_UPGRADES[upgrade_key]["target_lang"] = t_lang
             AI_UPGRADES[upgrade_key]["timestamp"] = time.time()
-            print(f"[Continuous AI] {video_id} {batch_num}-partiya ({len(upgraded_batch)} ta gap) tayyor! Jami {len(cur_timeline)} ta AI gap keshda.")
+            logger.info(
+                "[Continuous AI] %s %d-partiya (%d ta gap) tayyor. Jami %d ta AI gap keshda",
+                video_id, batch_num, len(upgraded_batch), len(cur_timeline)
+            )
 
             # Barcha audio fayllarni navbat orqali fonda to'liq sintezlash
             enqueue_segments_for_tts(video_id, upgraded_batch, voice)
@@ -605,23 +614,36 @@ async def background_continuous_ai_worker(
             sleep_time = 1.8 if target_engine == "openrouter" else 0.1
             await asyncio.sleep(sleep_time)
 
-        print(f"[Continuous AI] {video_id} uchun barcha {total_segs} ta gap AI orqali to'liq tayyor bo'ldi!")
+        logger.info("[Continuous AI] %s uchun barcha %d ta gap AI orqali tayyor", video_id, total_segs)
     except asyncio.CancelledError:
-        print(f"[Continuous AI] {video_id} fon vazifasi bekor qilindi (boshqa video ochildi).")
+        logger.info("[Continuous AI] %s fon vazifasi bekor qilindi (boshqa video ochildi)", video_id)
         return
     except Exception as e:
-        print(f"[Continuous AI] Xatolik: {e}")
+        logger.error("[Continuous AI] Xatolik: %s", e)
     finally:
         ACTIVE_AI_WORKERS.discard(worker_key)
         ACTIVE_AI_TASKS.pop(video_id, None)
 
 
 @app.get("/api/dub/upgrades")
-def get_dub_upgrades(video_id: str, voice: str | None = "uz-UZ-SardorNeural", target_lang: str | None = "uz"):
-    """Kengaytma uchun tayyor bo'lgan AI tarjimalarni qaytarish."""
+def get_dub_upgrades(
+    video_id: str,
+    voice: str | None = "uz-UZ-SardorNeural",
+    target_lang: str | None = "uz",
+    since: float = 0.0,
+):
+    """
+    Kengaytma uchun tayyor bo'lgan AI tarjimalarni qaytarish.
+
+    `since` — mijoz oxirgi marta olgan yangilanish vaqti (timestamp). Shundan beri yangi
+    partiya tayyor bo'lmagan bo'lsa, butun timeline qayta yuborilmaydi (uzun videolarda
+    har 2.5 soniyada yuzlab gaplarni qayta jo'natishning oldini oladi).
+    """
     t_lang = (target_lang or "uz").strip().lower()
     upgrade_key = f"{video_id.strip()}_{voice.strip()}_{t_lang}"
     data = AI_UPGRADES.get(upgrade_key) or AI_UPGRADES.get(f"{video_id.strip()}_{voice.strip()}")
+    if data and data.get("timeline") and since and data["timestamp"] <= since:
+        return {"has_upgrade": False, "unchanged": True, "timeline": [], "timestamp": data["timestamp"]}
     if data and data.get("timeline"):
         return {
             "has_upgrade": True,
@@ -717,8 +739,8 @@ async def process_video_dub(req: DubRequest):
                 cache_file = os.path.join(TRANSCRIPT_CACHE_DIR, f"{video_id}.json")
                 with open(cache_file, "w", encoding="utf-8") as f:
                     json.dump(all_subtitles, f, ensure_ascii=False, indent=2)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Mijoz subtitrlarini keshga yozib bo'lmadi (%s): %s", video_id, e)
     else:
         all_subtitles = await asyncio.to_thread(get_video_subtitles, video_id, target_lang)
 
@@ -904,7 +926,7 @@ async def process_video_dub(req: DubRequest):
             first_synthesized = True
         except Exception as e:
             err = type(e).__name__ if not str(e) else str(e)
-            print(f"[TTS Initial Fast-Path] Ogohlantirish: {err}")
+            logger.warning("[TTS Initial Fast-Path] Ogohlantirish: %s", err)
 
     # Qolgan barcha gaplarning audiosini fonda to'liq va ketma-ket sintezlab borish
     next_start_idx = 1 if first_synthesized else 0

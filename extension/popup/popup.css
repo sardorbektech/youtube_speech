@@ -40,15 +40,22 @@ body {
   gap: 8px;
 }
 
-.flag-icon {
-  font-size: 24px;
+.logo-img {
+  display: block;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.25);
 }
 
 .title {
   font-size: 15px;
   font-weight: 700;
-  color: #38bdf8;
   letter-spacing: -0.3px;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .subtitle {
