@@ -300,7 +300,7 @@ YouTube Speaker/
 - **`diarization/`:** audio töliq yuklanmaydi: `yt-dlp` manzilni aniqlaydi, `ffmpeg` esa kerakli 120 s bölikni oqimdan öqiydi (oqim oçilmasa, fayl yuklanadi). Böliklar körilayotgan joydan boşlab tahlil qilinadi (pyannote segmentation 3.0 + TitaNet-small, `sherpa-onnx`). Böliklararo bir odam `embedding` kosinusi (>= 0.5) bilan taniladi. Jins F0 ning 40-persentilidan: < 162 Hz erkak, > 168 Hz ayol, orasi noaniq. Natija `cache/speakers/<video_id>.json`.
 - **Alohida jarayon (`worker.py`):** sherpa-onnx GIL'ni uşlaydi, şuning uçun server jarayonida işlatilmaydi.
 - **`voice_casting.py`:** `voice="auto"` da erkak/ayol ovozi, bir jinsdagilar kiçik `pitch` farqi bilan; noaniq bölsa tilning standart ovozi. Jins matndan taxmin qilinmaydi.
-- **`prosody.py`:** gapning odam odatiy nutqidan farqi: `pitch` ±12 Hz, `volume` ±15%, `rate` ±6%.
+- **`prosody.py`:** gapning odam odatiy nutqidan farqi: `pitch` farqning 80% i (köpi bilan ±4 yarim ton), `volume` ±30%, `rate` ±12%.
 - **`transcription.py`:** subtitr topilmasa `faster-whisper` `base` (int8) 60 s böliklarda matn tayyorlaydi. Matn kamida 30 s oldinda bölganda dublyaj boşlanadi, tugagaç `cache/transcripts/` ga yoziladi.
 
 ---
@@ -325,7 +325,7 @@ YouTube Speaker/
   - Video ijro vaqtini millisekund darajasida kuzatadi.
   - Jonli drift korreksiyasi: video va audio orasidagi farqqa qarab ovoz tezligini ±8% içida sozlaydi; keçikiş 1.5 s dan oşsagina 1.25x gaça. Hisoblar `content/speech_sync.js` da.
 - **Ovoz almaşinuvi:** `/api/dub/voices` söraladi va faqat hali öynalmagan segmentlarning audiosi yangilanadi.
-- **Ducking:** dublyaj paytida video ovozi `duckLevel` (standart 35%) gaça pasayadi, keyin foydalanuvçi balandligi tiklanadi.
+- **Ducking:** dublyaj paytida video ovozi `duckLevel` (standart 35%) gaça pasayadi, keyin foydalanuvçi balandligi tiklanadi. YouTube `mute` qilingan bölsa, har video uçun bir marta yoqiladi (`ensureOriginalSound`).
 - **Avans Preloading (Zero-Gap Dubbing):**
   - Dastlabki 4 ta audio segment darhol keşlanadi.
   - Ijro davomida oldindagi 3 ta segment oldindan yuklanadi.

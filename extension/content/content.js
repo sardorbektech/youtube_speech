@@ -764,6 +764,23 @@ function syncDucking() {
   if (!speaking && Math.abs(videoElement.volume - duckedFrom) < 0.001) duckedFrom = null;
 }
 
+let soundRestoredVideoId = null;
+
+/**
+ * YouTube ovozi öçirilgan bölsa, dublyaj boşlanganda uni bir marta yoqadi: videoning
+ * musiqasi va muhit tovuşlari ham eşitilsin. Keyin foydalanuvçi qayta öçirsa, tegilmaydi.
+ */
+function ensureOriginalSound() {
+  // Foydalanuvçi sahifada hali harakat qilmagan bölsa, Chrome ovoz yoqilgan videoni töxtatadi
+  if (!isDubEnabled || !videoElement || !currentVideoId || !navigator.userActivation?.hasBeenActive) return;
+  if (soundRestoredVideoId === currentVideoId) return;
+  soundRestoredVideoId = currentVideoId;
+  if (!videoElement.muted) return;
+  const muteButton = document.querySelector(".ytp-mute-button");
+  if (muteButton) muteButton.click();
+  if (videoElement.muted) videoElement.muted = false;
+}
+
 function restoreOriginalVolume() {
   if (duckedFrom !== null && videoElement) videoElement.volume = duckedFrom;
   duckedFrom = null;
@@ -1302,6 +1319,7 @@ function computeSegmentTargetRate(seg, audioDuration, currentVideoTime) {
 
 function checkFastSync() {
   syncSpeakingIndicator();
+  ensureOriginalSound();
   syncDucking();
   const activeId = getVideoIdFromUrl();
   if (activeId !== currentVideoId) {

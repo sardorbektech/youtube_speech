@@ -75,11 +75,17 @@ def test_casting_by_gender_and_speaker():
     assert cast_voice("en", None) == SpeechStyle(voice="en-US-GuyNeural")
 
 
-def test_prosody_is_subtle_and_directional():
-    excited, calm = offsets_from_deviation(30, 30), offsets_from_deviation(-30, -30)
-    assert (excited.pitch, excited.volume, excited.rate) == (12, 15, 6)
-    assert (calm.pitch, calm.volume, calm.rate) == (-12, -15, -6)
-    assert offsets_from_deviation(0.1, 0.2) == offsets_from_deviation(0, 0)
+def test_prosody_follows_the_original_and_is_limited():
+    excited, calm = offsets_from_deviation(30, 30, 120), offsets_from_deviation(-30, -30, 120)
+    assert (excited.pitch, excited.volume, excited.rate) == (30, 30, 12)
+    assert (calm.pitch, calm.volume, calm.rate) == (-24, -30, -12)
+    assert offsets_from_deviation(0.1, 0.2, 120) == offsets_from_deviation(0, 0, 120)
+
+
+def test_the_same_tone_change_sounds_equal_in_low_and_high_voices():
+    low, high = offsets_from_deviation(3, 0, 120).pitch, offsets_from_deviation(3, 0, 200).pitch
+    assert low / 120 == pytest.approx(high / 200, abs=0.02)
+    assert 12 * np.log2(1 + low / 120) > 2
 
 
 def test_rate_never_exceeds_the_natural_limit():

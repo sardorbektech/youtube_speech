@@ -13,6 +13,9 @@ VOICES_BY_GENDER: dict[str, dict[str, str]] = {
     "en": {"male": "en-US-GuyNeural", "female": "en-US-JennyNeural"},
 }
 
+# Edge ovozlarining odatiy balandligi
+BASE_PITCH_HZ = {"male": 120.0, "female": 200.0}
+
 # Bir jinsdagi odamlarni farqlaş uçun balandlik siljişi (Hz), gapirgan tartibi böyiça
 SPEAKER_PITCH_OFFSETS = (0, -9, 9, -15, 15)
 
@@ -35,7 +38,7 @@ def cast_voice(lang: str, segment_voice: SegmentVoice | None) -> SpeechStyle:
     if segment_voice is None or segment_voice.gender not in ("male", "female"):
         return SpeechStyle(voice=default_voice(lang))
     voices = VOICES_BY_GENDER.get(lang, VOICES_BY_GENDER["uz"])
-    offsets = offsets_from_deviation(segment_voice.semitones, segment_voice.decibels)
+    offsets = offsets_from_deviation(segment_voice.semitones, segment_voice.decibels, BASE_PITCH_HZ[segment_voice.gender])
     speaker_pitch = SPEAKER_PITCH_OFFSETS[segment_voice.rank % len(SPEAKER_PITCH_OFFSETS)]
     return SpeechStyle(
         voice=voices[segment_voice.gender],
