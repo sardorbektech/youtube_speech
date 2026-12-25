@@ -51,6 +51,7 @@ if sys.platform == "win32":
     except Exception:
         pass
 
+from .background import CHUNK_SECONDS, background_service
 from .diarization import speaker_service
 from .logger import get_logger
 from .speech_style import SpeechStyle, fit_to_window
@@ -75,6 +76,7 @@ ACTIVE_AI_TASKS: dict[str, asyncio.Task] = {}
 # Audio fayl nomlari faqat tts_engine.get_audio_filename() formatida böladi: <md5>.mp3
 # (yöl bölaklari orqali keş papkasidan taşqariga çiqişni — path traversal — bloklaydi)
 AUDIO_FILENAME_RE = re.compile(r"^[0-9a-f]{32}\.mp3$")
+BACKGROUND_FILENAME_RE = re.compile(r"^([\w-]{11})_(\d{1,4})\.mp3$")
 VIDEO_ID_RE = re.compile(r"^[\w-]{11}$")
 
 MIN_TRANSCRIPT_AHEAD_SECONDS = 30
@@ -182,6 +184,7 @@ async def lifespan(app: FastAPI):
     asyncio.create_task(asyncio.to_thread(cleanup_cache_lru))
     yield
     speaker_service.close()
+    background_service.close()
     transcription_service.stop_other("")
 
 
@@ -702,6 +705,27 @@ async def get_dub_voices(video_id: str, target_lang: str = "uz", position: float
                          "audio_url": seg["audio_url"], "voice": style.voice})
     enqueue_segments_for_tts(video_id, ready, AUTO_VOICE, lang)
     return {**state, "segments": segments}
+
+
+@app.get("/api/background")
+async def get_background_state(video_id: str, position: float = 0.0):
+    """Nutqsiz fonning tayyor böliklari; sörovning özi yaqin böliklarni tayyorlaşni boşlaydi."""
+    video_id = video_id.strip()
+    if CURRENT_ACTIVE_VIDEO_ID != video_id:
+        return {"chunk_seconds": CHUNK_SECONDS, "ready": [], "error": None}
+    return await asyncio.to_thread(
+        background_service.request, video_id, max(0.0, position), speaker_service.speech_spans
+    )
+
+
+@app.get("/api/background/{filename}")
+async def get_background_chunk(filename: str):
+    """Fonning bitta böligini uzatadi."""
+    match = BACKGROUND_FILENAME_RE.fullmatch(filename)
+    path = background_service.chunk_path(match[1], int(match[2])) if match else ""
+    if not path or not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="Fon audiosi topilmadi")
+    return FileResponse(path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
 
 
 def transcript_reply(transcript: Transcript, position: float, can_wait: bool) -> dict | None:

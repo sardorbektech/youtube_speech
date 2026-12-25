@@ -9,6 +9,7 @@ import os
 import signal
 import sys
 import threading
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
@@ -63,15 +64,19 @@ def _process(samples: np.ndarray, offset: float, data: dict) -> dict:
     return result.to_dict()
 
 
-class ProcessAnalyzer:
-    """Diarizer bilan bir xil interfeys, lekin hisob boşqa jarayonda ketadi."""
+class WorkerProcess:
+    """Oğir hisob uçun bitta past ustuvorlikdagi jarayon."""
 
-    def __init__(self) -> None:
+    def __init__(self, warm_up: Callable[[], None]) -> None:
         others = set(multiprocessing.active_children())
         self._pool = ProcessPoolExecutor(max_workers=1, initializer=_start_worker)
         # Audio manzili aniqlanguniça modellar yuklanib turadi
-        self._pool.submit(_load_models)
+        self._pool.submit(warm_up)
         self._processes = set(multiprocessing.active_children()) - others
+
+    def run(self, function, *args):
+        """Funksiyani jarayonda bajarib, natijasini kutadi."""
+        return self._pool.submit(function, *args).result()
 
     def close(self) -> None:
         """Hisob tugaşini kutmasdan jarayonni töxtatadi."""
@@ -79,7 +84,14 @@ class ProcessAnalyzer:
             process.terminate()
         self._pool.shutdown(wait=False, cancel_futures=True)
 
+
+class ProcessAnalyzer(WorkerProcess):
+    """Diarizer bilan bir xil interfeys, lekin hisob boşqa jarayonda ketadi."""
+
+    def __init__(self) -> None:
+        super().__init__(_load_models)
+
     def process(self, samples: np.ndarray, offset: float, result: SpeakerMap) -> None:
         """Audio böligini tahlil qilib, natijani xaritaga qöşadi."""
-        updated = SpeakerMap.from_dict(self._pool.submit(_process, samples, offset, result.to_dict()).result())
+        updated = SpeakerMap.from_dict(self.run(_process, samples, offset, result.to_dict()))
         result.speakers, result.turns = updated.speakers, updated.turns

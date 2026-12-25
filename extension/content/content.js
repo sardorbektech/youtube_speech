@@ -747,21 +747,39 @@ function discardPooledAudio(index) {
 // Dublyaj gapirayotganda asl ovoz pasayadi, tugagaç foydalanuvçi tanlagan balandlik tiklanadi
 let duckedFrom = null;
 let lastDuckVolume = null;
+// Nol emas: YouTube nol balandlikni "ovoz öçirilgan" deb eslab qoladi, 1% esa eşitilmaydi
+const REPLACED_VOLUME = 0.01;
+const backgroundSound = createBackgroundSound(BACKEND_URL);
 
 function syncDucking() {
   if (!videoElement) return;
   const speaking = isDubEnabled && !videoElement.paused && currentAudio && !currentAudio.paused && !currentAudio._hasEnded;
+  const replaced = syncBackgroundSound();
   if (duckedFrom === null) {
-    if (!speaking || duckLevel >= 100) return;
+    if (!replaced && (!speaking || duckLevel >= 100)) return;
     duckedFrom = videoElement.volume;
   } else if (Math.abs(videoElement.volume - lastDuckVolume) > 0.01) {
     // Foydalanuvçi balandlikni özi özgartirdi: uning tanlovi yangi asl qiymat böladi
     duckedFrom = videoElement.volume;
   }
-  const target = speaking ? duckedFrom * duckLevel / 100 : duckedFrom;
+  let target = speaking ? duckedFrom * duckLevel / 100 : duckedFrom;
+  if (replaced) {
+    // Fonda nutq yöq, dublyajga kam xalaqit beradi: uni asl ovozdan yengilroq pasaytiramiz
+    backgroundSound.setVolume(speaking ? duckedFrom * Math.sqrt(duckLevel / 100) : duckedFrom);
+    target = Math.min(duckedFrom, REPLACED_VOLUME);
+  }
   videoElement.volume = stepVolume(videoElement.volume, target);
   lastDuckVolume = videoElement.volume;
-  if (!speaking && Math.abs(videoElement.volume - duckedFrom) < 0.001) duckedFrom = null;
+  if (!speaking && !replaced && Math.abs(videoElement.volume - duckedFrom) < 0.001) duckedFrom = null;
+}
+
+/** Nutqsiz fon asl ovoz örnini bosgan bölsa true. Reklama paytida asl ovozga tegilmaydi. */
+function syncBackgroundSound() {
+  if (!isDubEnabled || !currentVideoId || timeline.length === 0 || document.querySelector(".ad-showing")) {
+    backgroundSound.stop();
+    return false;
+  }
+  return backgroundSound.sync(videoElement, currentVideoId);
 }
 
 let soundRestoredVideoId = null;
@@ -782,6 +800,7 @@ function ensureOriginalSound() {
 }
 
 function restoreOriginalVolume() {
+  backgroundSound.stop();
   if (duckedFrom !== null && videoElement) videoElement.volume = duckedFrom;
   duckedFrom = null;
 }
@@ -1671,7 +1690,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       targetModel: userOpenRouterModel,
       aiCount: lastAiCount,
       googleCount: lastGoogleCount,
-      warnings: voiceState.error ? [...lastWarnings, voiceState.error] : lastWarnings,
+      warnings: [...lastWarnings, voiceState.error, backgroundSound.getError()].filter(Boolean),
       voiceStatus: voiceState.status,
       speakerCount: voiceState.speakers,
       isLoading: isLoadingWindow,

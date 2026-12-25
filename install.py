@@ -46,7 +46,7 @@ def main():
     subprocess.run([PIP_EXE, "install", "-r", req_file], check=True)
     log("Barça Python kutubxonalari örnatildi.", "✅")
 
-    # 3.1. Suxandonlarni ajratiş modellari (bepul, ~47 MB)
+    # 3.1. Suxandon va fonni ajratiş modellari (bepul, ~93 MB)
     log("Ovoz ajratiş modellari tekşirilmoqda...", "⏳")
     models = subprocess.run([PYTHON_EXE, os.path.join(PROJECT_DIR, "scripts", "download_models.py")])
     if models.returncode == 0:

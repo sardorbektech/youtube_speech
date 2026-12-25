@@ -339,7 +339,7 @@ def test_blocked_stream_falls_back_to_a_full_download(monkeypatch, tmp_path):
         (tmp_path / "audio.webm").write_bytes(b"x")
         return ""
 
-    def decode(location, start, seconds):
+    def decode(location, span, rate, channels):
         if location.startswith("http"):
             raise AudioUnavailableError("403")
         return np.ones(5)

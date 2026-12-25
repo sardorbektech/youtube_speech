@@ -1,4 +1,4 @@
-"""Suxandonlarni ajratiş modellarini rasmiy sherpa-onnx relizidan yuklab, SHA-256 böyiça tekşiradi."""
+"""Suxandon va fonni ajratiş modellarini rasmiy sherpa-onnx relizidan yuklab, SHA-256 böyiça tekşiradi."""
 
 import hashlib
 import io
@@ -8,12 +8,18 @@ import tarfile
 
 import requests
 
-MODEL_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models", "diarization"))
+MODEL_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models"))
+MODEL_DIR = os.path.join(MODEL_ROOT, "diarization")
+SEPARATION_DIR = os.path.join(MODEL_ROOT, "separation")
 RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 SEGMENTATION_ARCHIVE = "sherpa-onnx-pyannote-segmentation-3-0"
 
 EMBEDDING = ("nemo_en_titanet_small.onnx", "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e")
 SEGMENTATION = ("segmentation-3-0.int8.onnx", "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d")
+
+SPLEETER_ARCHIVE = "sherpa-onnx-spleeter-2stems-int8"
+SPLEETER_ARCHIVE_SHA256 = "c5dc8edfa08cc9a6d82670fcca15cfe671e446385e1a28c9da8c1816d238ea17"
+SPLEETER_FILES = ("vocals.int8.onnx", "accompaniment.int8.onnx")
 
 
 def _fetch(url: str) -> bytes:
@@ -37,6 +43,22 @@ def _store(name: str, digest: str, content: bytes) -> None:
         f.write(content)
 
 
+def _install_spleeter(archive: bytes) -> None:
+    if hashlib.sha256(archive).hexdigest() != SPLEETER_ARCHIVE_SHA256:
+        raise ValueError("checksum mismatch for the Spleeter archive, files were not saved")
+    os.makedirs(SEPARATION_DIR, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:bz2") as tar:
+        for name in SPLEETER_FILES:
+            member = tar.extractfile(f"{SPLEETER_ARCHIVE}/{name}")
+            if member is None:
+                raise ValueError(f"{name} is missing in the archive")
+            # Yarim yozilgan fayl keyingi safar tayyor model deb qabul qilinmasligi kerak
+            temporary = os.path.join(SEPARATION_DIR, f"{name}.tmp")
+            with open(temporary, "wb") as f:
+                f.write(member.read())
+            os.replace(temporary, os.path.join(SEPARATION_DIR, name))
+
+
 def main() -> int:
     """Yetişmayotgan modellarni yuklaydi; xatoda 1 qaytaradi."""
     os.makedirs(MODEL_DIR, exist_ok=True)
@@ -52,10 +74,13 @@ def main() -> int:
                 if member is None:
                     raise ValueError("segmentation model is missing in the archive")
                 _store(*SEGMENTATION, member.read())
+        if not all(os.path.exists(os.path.join(SEPARATION_DIR, name)) for name in SPLEETER_FILES):
+            print("Downloading Spleeter (46 MB)")
+            _install_spleeter(_fetch(f"{RELEASES}/source-separation-models/{SPLEETER_ARCHIVE}.tar.bz2"))
     except (requests.RequestException, OSError, KeyError, ValueError, tarfile.TarError) as e:
         print(f"Model download failed: {e}", file=sys.stderr)
         return 1
-    print("Speaker models are ready")
+    print("Speaker and background models are ready")
     return 0
 
 

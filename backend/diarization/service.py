@@ -100,6 +100,16 @@ class SpeakerService:
                 return False
             return not job.result.covers(start, end)
 
+    def speech_spans(self, video_id: str, start: float, end: float) -> list[tuple[float, float]] | None:
+        """Oraliqdagi nutq joylari; hali tahlil qilinayotgan bölsa None, tahlil yöq bölsa butun oraliq."""
+        with self._lock:
+            if self.is_pending(video_id, start, end):
+                return None
+            job = self._job
+            if not job or job.video_id != video_id or not job.result.covers(start, end):
+                return [(start, end)]
+            return [(t.start, t.end) for t in job.result.turns if t.end > start and t.start < end]
+
     def voice_for(self, video_id: str, start: float, end: float) -> SegmentVoice | None:
         """Gapni aytgan odamni qaytaradi; aniqlanmagan bölsa None."""
         with self._lock:

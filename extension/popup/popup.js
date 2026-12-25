@@ -369,7 +369,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             });
             await chrome.scripting.executeScript({
               target: { tabId: tab.id },
-              files: ["content/speech_sync.js", "content/content.js"]
+              files: ["content/speech_sync.js", "content/background_sound.js", "content/content.js"]
             });
             processStatus.textContent = "Ulandi (Tayyor)";
           } catch (injectErr) {

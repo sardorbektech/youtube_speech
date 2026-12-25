@@ -302,6 +302,7 @@ YouTube Speaker/
 - **`voice_casting.py`:** `voice="auto"` da erkak/ayol ovozi, bir jinsdagilar kiçik `pitch` farqi bilan; noaniq bölsa tilning standart ovozi. Jins matndan taxmin qilinmaydi.
 - **`prosody.py`:** gapning odam odatiy nutqidan farqi: `pitch` farqning 80% i (köpi bilan ±4 yarim ton), `volume` ±30%, `rate` ±12%.
 - **`transcription.py`:** subtitr topilmasa `faster-whisper` `base` (int8) 60 s böliklarda matn tayyorlaydi. Matn kamida 30 s oldinda bölganda dublyaj boşlanadi, tugagaç `cache/transcripts/` ga yoziladi.
+- **`background/`:** videoning nutqsiz foni. Spleeter (2 yölka, int8, CPU, alohida jarayon) 60 s stereo bölikdan ovozni ajratadi; nutq bölmagan joyda (suxandon tahlili böyiça) ovoz yölkasi saqlanadi, şuning uçun kulgi va qöşiq qoladi. Faqat joriy va keyingi ikki bölik tayyorlanadi, `cache/background/` da 500 MB gaça saqlanadi. `GET /api/background` holatni beradi va işni boşlaydi, `GET /api/background/{id}_{n}.mp3` bölikni uzatadi. Model yoki audio bölmasa ducking işlaydi va popup sababini aytadi.
 
 ---
 
@@ -326,6 +327,7 @@ YouTube Speaker/
   - Jonli drift korreksiyasi: video va audio orasidagi farqqa qarab ovoz tezligini ±8% içida sozlaydi; keçikiş 1.5 s dan oşsagina 1.25x gaça. Hisoblar `content/speech_sync.js` da.
 - **Ovoz almaşinuvi:** `/api/dub/voices` söraladi va faqat hali öynalmagan segmentlarning audiosi yangilanadi.
 - **Ducking:** dublyaj paytida video ovozi `duckLevel` (standart 35%) gaça pasayadi, keyin foydalanuvçi balandligi tiklanadi. YouTube `mute` qilingan bölsa, har video uçun bir marta yoqiladi (`ensureOriginalSound`).
+- **Nutqsiz fon (`background_sound.js`):** bölik tayyor bölsa asl ovoz 1% ga tuşiriladi va örniga fon video bilan sinxron çalinadi (kiçik siljiş tezlikni 4% özgartirib, 0.15 s dan kattasi sakraş bilan tuzatiladi). Reklama paytida va bölik tayyor bölmaganda asl ovoz qaytadi.
 - **Avans Preloading (Zero-Gap Dubbing):**
   - Dastlabki 4 ta audio segment darhol keşlanadi.
   - Ijro davomida oldindagi 3 ta segment oldindan yuklanadi.
@@ -455,6 +457,7 @@ Testlar taşqi API'larga çiqmaydi.
 - `tests/test_tts.py` — ovozlar va özbekça normalizator.
 - `tests/test_voices.py` — jins, gapiruvçilar, ovoz tanlaş, keş kaliti, ritm, nutqni taniş.
 - `tests/speech_sync.test.js` — kengaytmaning tezlik, drift va ducking hisoblari (`node --test`).
+- `tests/test_background.py`, `tests/background_sound.test.js` — nutqsiz fonni tayyorlaş va sinxronlaş.
 
 ---
 

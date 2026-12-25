@@ -16,6 +16,8 @@ logger = get_logger("audio_source")
 DOWNLOAD_TIMEOUT_SECONDS = 600
 DECODE_TIMEOUT_SECONDS = 60
 
+SMALLEST_AUDIO = "worstaudio/worst"
+
 
 class AudioUnavailableError(RuntimeError):
     """Video audiosini olib bölmadi."""
@@ -28,28 +30,29 @@ class AudioSource:
     daqiqalab vaqt oladi. Oqim oçilmasa, fayl bir marta töliq yuklanadi.
     """
 
-    def __init__(self, video_id: str, folder: str, stop: threading.Event) -> None:
+    def __init__(self, video_id: str, folder: str, stop: threading.Event, audio_format: str = SMALLEST_AUDIO) -> None:
+        self._format = audio_format
         self._video_id = video_id
         self._folder = folder
         self._stop = stop
-        lines = _run_ytdlp(video_id, ["--print", "urls"], stop).splitlines()
+        lines = _run_ytdlp(video_id, ["--format", audio_format, "--print", "urls"], stop).splitlines()
         if not lines:
             raise AudioUnavailableError("no audio stream (live video?)")
         self._location = lines[0].strip()
 
-    def read(self, start: float, seconds: float) -> np.ndarray:
-        """Bölikni 16 kHz mono formatda qaytaradi; video tugagan bölsa böş massiv."""
+    def read(self, start: float, seconds: float, rate: int = SAMPLE_RATE, channels: int = 1) -> np.ndarray:
+        """Bölikni qaytaradi: mono — (namuna,), stereo — (kanal, namuna); video tugagan bölsa böş massiv."""
         try:
-            return _decode(self._location, start, seconds)
+            return _decode(self._location, (start, seconds), rate, channels)
         except AudioUnavailableError as e:
             if not self._location.startswith("http"):
                 raise
             logger.warning("[Audio] %s: stream failed, downloading the file: %s", self._video_id, e)
             self._location = self._download()
-            return _decode(self._location, start, seconds)
+            return _decode(self._location, (start, seconds), rate, channels)
 
     def _download(self) -> str:
-        _run_ytdlp(self._video_id, ["--output", os.path.join(self._folder, "audio.%(ext)s")], self._stop)
+        _run_ytdlp(self._video_id, ["--format", self._format, "--output", os.path.join(self._folder, "audio.%(ext)s")], self._stop)
         files = [n for n in os.listdir(self._folder) if n.startswith("audio.") and not n.endswith(".part")]
         if not files:
             raise AudioUnavailableError("audio file was not downloaded")
@@ -57,10 +60,10 @@ class AudioSource:
 
 
 def _run_ytdlp(video_id: str, options: list[str], stop: threading.Event) -> str:
-    """yt-dlp'ni eng kiçik audio formati uçun işga tuşiradi va çiqişini qaytaradi."""
+    """yt-dlp'ni işga tuşiradi va çiqişini qaytaradi."""
     command = [
         sys.executable, "-m", "yt_dlp", "--quiet", "--no-warnings", "--no-playlist",
-        "--match-filters", "!is_live", "--socket-timeout", "15", "--format", "worstaudio/worst", *options,
+        "--match-filters", "!is_live", "--socket-timeout", "15", *options,
     ]
     if shutil.which("node"):
         command += ["--js-runtimes", "node"]
@@ -83,10 +86,11 @@ def _run_ytdlp(video_id: str, options: list[str], stop: threading.Event) -> str:
     return output.decode("utf-8", "replace")
 
 
-def _decode(location: str, start: float, seconds: float) -> np.ndarray:
+def _decode(location: str, span: tuple[float, float], rate: int, channels: int) -> np.ndarray:
+    start, seconds = span
     command = [
         "ffmpeg", "-v", "error", "-ss", str(start), "-t", str(seconds), "-i", location,
-        "-f", "s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "pipe:1",
+        "-f", "s16le", "-ac", str(channels), "-ar", str(rate), "pipe:1",
     ]
     try:
         process = subprocess.run(command, capture_output=True, timeout=DECODE_TIMEOUT_SECONDS, check=False)
@@ -96,7 +100,9 @@ def _decode(location: str, start: float, seconds: float) -> np.ndarray:
     if process.returncode != 0 and not output:
         # Manzil imzoli havola bölişi mumkin, şuning uçun xato matni logga yozilmaydi
         raise AudioUnavailableError(f"ffmpeg exited with code {process.returncode}")
-    return np.frombuffer(output[: len(output) // 2 * 2], np.int16).astype(np.float32) / 32768
+    frame = 2 * channels
+    samples = np.frombuffer(output[: len(output) // frame * frame], np.int16).astype(np.float32) / 32768
+    return samples if channels == 1 else samples.reshape(-1, channels).T
 
 
 def read_chunk(source: AudioSource, start: float, seconds: float) -> np.ndarray:
