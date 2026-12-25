@@ -38,6 +38,8 @@ PHONETIC_AND_IDIOM_FIXES = [
     (r'\ba fair bit\b', 'quite a lot'),
 ]
 
+DIALOG_DASH = re.compile(r'(^|\n|(?<=[.!?…"”])\s)\s*[-–—]\s*(?=[^\W\d_]|["“])')
+
 TRANSITION_STARTERS = {
     'many', 'how', 'what', 'why', 'where', 'when', 'who', 'which',
     'to answer', 'now', 'first', 'and this is', 'so let', "let's",
@@ -74,7 +76,8 @@ def split_multi_speaker_snippets(snippets: list[dict]) -> list[dict]:
     speaker_split_pat = re.compile(r'(?<=\S)\s*(?:(?:\r?\n)?>>+(?:\s*)|(?:\r?\n)[-–—]\s+)')
 
     for s in snippets:
-        raw_t = s.get('text', '').strip()
+        # "-Rahmat" kabi böş joysiz dialog çiziği ham yangi odamni bildiradi
+        raw_t = DIALOG_DASH.sub(r'\1>> ', s.get('text', '').strip())
         if not raw_t:
             continue
         st = round(float(s.get('start', 0.0)), 2)
@@ -96,7 +99,7 @@ def split_multi_speaker_snippets(snippets: list[dict]) -> list[dict]:
                 })
                 curr_st = round(curr_st + part_dur, 2)
         else:
-            result.append(s)
+            result.append({**s, 'text': raw_t})
     return result
 
 

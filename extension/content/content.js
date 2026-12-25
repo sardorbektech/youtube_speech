@@ -27,6 +27,7 @@ let windowStart = 0;
 let windowEnd = 0;
 let isLoadingWindow = false;
 let windowRequestId = 0;
+let nextAppendAt = 0;
 
 let lastTranslationEngine = "google_semantic";
 let lastTranslationModel = "Google Translate";
@@ -1073,7 +1074,8 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
         openai_model: (currentEngine === "openai" ? (userOpenRouterModel ? userOpenRouterModel.replace(/^openai:/, '') : "gpt-5.6-luna") : "gpt-5.6-luna"),
         target_lang: currentTargetLang || "uz",
         video_title: getVideoTitle(),
-        client_subtitles: customSubtitles || undefined
+        client_subtitles: customSubtitles || undefined,
+        can_wait: true
       })
     });
 
@@ -1158,12 +1160,17 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
       statusMessage = `Faol (${timeline.length} ta gap • ${engLabel})`;
     } else {
       if (!isAppend && videoId === currentVideoId) {
-        if (!customSubtitles) {
+        // Nutq tanilayotgan bölsa pleyer subtitri faqat birinçi marta söraladi
+        if (!customSubtitles && speechWaitVideoId !== videoId) {
           const playerCaptions = await extractYouTubePlayerCaptions(videoId);
           if (playerCaptions && playerCaptions.length > 0) {
             logDiagnostic("INFO", `YouTube pleyeridan ${playerCaptions.length} ta subtitr olindi, qayta yuborilmoqda...`);
             return await loadDubbingWindow(videoId, startTime, false, playerCaptions);
           }
+        }
+        if (data && data.pending) {
+          waitForSpeechRecognition(videoId, data.error);
+          return;
         }
         statusMessage = (data && data.error) ? data.error : "Dublyaj yaratib bölmadi";
         showTemporaryNotice(statusMessage, 4500, "error");
@@ -1191,6 +1198,19 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
       isLoadingWindow = false;
     }
   }
+}
+
+let speechWaitVideoId = null;
+
+/** Subtitrsiz video: server nutqni matnga aylantirguniça qisqa oraliqda qayta söraydi. */
+function waitForSpeechRecognition(videoId, message) {
+  speechWaitVideoId = videoId;
+  statusMessage = message;
+  setPlayerStatus("preparing", message);
+  setTimeout(() => {
+    if (currentVideoId !== videoId || !isDubEnabled) return;
+    loadDubbingWindow(videoId, videoElement ? videoElement.currentTime : 0, false);
+  }, 4000);
 }
 
 function disableDubbing() {
@@ -1305,7 +1325,9 @@ function checkFastSync() {
     lastPlayedVideoTime = 0;
   }
 
-  if (windowEnd > 0 && currentTime >= (windowEnd - 30) && !isLoadingWindow) {
+  if (windowEnd > 0 && currentTime >= (windowEnd - 30) && !isLoadingWindow && Date.now() >= nextAppendAt) {
+    // Video oxirida yoki matn hali tayyor bölmaganda server har 40 ms da söralmasligi kerak
+    nextAppendAt = Date.now() + 4000;
     loadDubbingWindow(currentVideoId, windowEnd, true);
   }
 

@@ -9,7 +9,9 @@ from dataclasses import dataclass, field
 
 from ..logger import get_logger
 from .audio_source import AudioUnavailableError, decode_chunk, download_audio
+from .models import models_available
 from .speaker_map import CHUNK_SECONDS, SegmentVoice, SpeakerMap
+from .worker import ProcessAnalyzer
 
 logger = get_logger("speakers")
 
@@ -110,6 +112,8 @@ class SpeakerService:
             self._fail(job, AUDIO_FAILED, e)
         except Exception as e:  # fon oqimi çegarasi: xato dublyajni töxtatmasligi kerak
             logger.exception("[Speakers] Analysis crashed for %s", job.video_id)
+            with self._analyzer_lock:
+                self._analyzer = None
             self._fail(job, ANALYSIS_FAILED, e)
 
     def _process_chunks(self, job: _Job, analyzer, path: str) -> None:
@@ -187,11 +191,9 @@ def _next_chunk(job: _Job, last_chunk: int | None) -> int | None:
 
 
 def _load_analyzer():
-    from .diarizer import Diarizer, models_available
-
     if not models_available():
         raise FileNotFoundError("speaker models are missing, run install.py")
-    return Diarizer()
+    return ProcessAnalyzer()
 
 
 speaker_service = SpeakerService()

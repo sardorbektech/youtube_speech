@@ -9,12 +9,15 @@ from fastapi.testclient import TestClient
 
 from backend import server, tts_engine as tts_module
 from backend.diarization.audio_source import AudioUnavailableError
+from backend.diarization.models import models_available
 from backend.diarization.service import AUDIO_FAILED, MODEL_MISSING, SpeakerService
 from backend.diarization.speaker_map import SegmentVoice, SpeakerMap, Turn
 from backend.diarization.voice_profile import SAMPLE_RATE, classify_gender, pitch_histogram, pitch_track
+from backend.diarization.worker import ProcessAnalyzer
 from backend.prosody import offsets_from_deviation
 from backend.speech_style import MAX_RATE, SpeechStyle, fit_to_window, max_chars
 from backend.transcriber import clean_and_semantic_group
+from backend.transcription import TranscriptionService
 from backend.voice_casting import cast_voice
 
 VIDEO = "abcdefghijk"
@@ -216,3 +219,74 @@ def test_llm_request_carries_length_limits():
         {"id": 0, "text": "a", "max_chars": 20}, {"id": 1, "text": "b"}]
 
 
+
+
+@pytest.mark.skipif(not models_available(), reason="speaker models are not downloaded")
+def test_real_analysis_does_not_block_the_server(tmp_path):
+    """sherpa-onnx GIL'ni uşlaydi: tahlil server jarayonida işlasa, bu oqim uzoq qotib qoladi."""
+    analyzer = ProcessAnalyzer()
+    worker = threading.Thread(target=analyzer.process, args=(_voice(120, 30), 0.0, SpeakerMap()))
+    worker.start()
+    longest, last = 0.0, time.perf_counter()
+    while worker.is_alive():
+        time.sleep(0.01)
+        now = time.perf_counter()
+        longest, last = max(longest, now - last), now
+    assert longest < 0.5
+
+
+def test_dialog_dash_without_a_space_starts_a_new_speaker():
+    raw = [{"start": 0, "duration": 3.0, "text": "-Thank you for coming.\n-That's very nice."}]
+    grouped = clean_and_semantic_group(raw)
+    assert [s["text"] for s in grouped] == ["Thank you for coming.", "That's very nice."]
+
+
+def test_dialog_dash_in_the_middle_of_a_line_starts_a_new_speaker():
+    raw = [{"start": 0, "duration": 3.0, "text": "You're a great partner. -Thank you."}]
+    assert [s["text"] for s in clean_and_semantic_group(raw)] == ["You're a great partner.", "Thank you."]
+    plain = [{"start": 0, "duration": 3.0, "text": "A well-known idea - simple and good."}]
+    assert len(clean_and_semantic_group(plain)) == 1
+
+
+def test_video_without_subtitles_is_transcribed_locally(monkeypatch, tmp_path):
+    class Recognizer:
+        texts = iter(["Hello everyone.", "Today we talk about space."])
+
+        def recognize(self, samples, language):
+            return [(1.0, 4.0, next(self.texts))], "en"
+
+    gate = threading.Event()
+
+    def decoder(path, start, seconds):
+        if start:
+            gate.wait(5)
+        return np.ones(10) if start < 120 else np.array([])
+
+    service = TranscriptionService(Recognizer, lambda *_: "audio", decoder)
+    monkeypatch.setattr(server, "transcription_service", service)
+    monkeypatch.setattr(server, "TRANSCRIPT_CACHE_DIR", str(tmp_path))
+    transcript = service.start(VIDEO)
+    deadline = time.time() + 5
+    while transcript.ready_until < 60 and time.time() < deadline:
+        time.sleep(0.01)
+    assert server.transcript_reply(transcript, 0, True) is None
+    waiting = server.transcript_reply(transcript, 100, True)
+    assert waiting["pending"] and "1:00" in waiting["error"]
+    gate.set()
+    while not transcript.complete and time.time() < deadline:
+        time.sleep(0.01)
+    segments = server.subtitles_from_transcript(transcript)
+    assert [(s["start"], s["source_lang"]) for s in segments] == [(1.0, "en"), (61.0, "en")]
+    assert (tmp_path / f"{VIDEO}.json").exists()
+
+
+def test_transcription_failure_is_explained():
+    def blocked(*_):
+        raise AudioUnavailableError("403")
+
+    transcript = TranscriptionService(downloader=blocked).start(VIDEO)
+    deadline = time.time() + 5
+    while not transcript.error and time.time() < deadline:
+        time.sleep(0.01)
+    reply = server.transcript_reply(transcript, 0, True)
+    assert reply["success"] is False and "pending" not in reply and reply["error"]

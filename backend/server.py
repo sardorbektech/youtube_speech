@@ -55,6 +55,7 @@ from .diarization import speaker_service
 from .logger import get_logger
 from .speech_style import SpeechStyle, fit_to_window
 from .transcriber import TRANSCRIPT_CACHE_DIR, clean_and_semantic_group, get_video_subtitles
+from .transcription import Transcript, transcription_service
 from .translator import are_same_languages, translator
 from .tts_engine import AUDIO_CACHE_DIR, VOICES, create_silent_mp3, tts_engine
 from .voice_casting import AUTO_VOICE, cast_voice, default_voice
@@ -74,6 +75,9 @@ ACTIVE_AI_TASKS: dict[str, asyncio.Task] = {}
 # Audio fayl nomlari faqat tts_engine.get_audio_filename() formatida böladi: <md5>.mp3
 # (yöl bölaklari orqali keş papkasidan taşqariga çiqişni — path traversal — bloklaydi)
 AUDIO_FILENAME_RE = re.compile(r"^[0-9a-f]{32}\.mp3$")
+VIDEO_ID_RE = re.compile(r"^[\w-]{11}$")
+
+MIN_TRANSCRIPT_AHEAD_SECONDS = 30
 
 
 # Avto rejimda ovozi keyinroq aniqlanadigan gaplar: (video, til) -> {boşlaniş vaqti: gap}
@@ -305,6 +309,8 @@ class DubRequest(BaseModel):
     openai_key: str | None = None
     video_title: str | None = ""
     client_subtitles: list[dict] | None = None
+    # Kengaytma pleyer subtitrini tekşirib bölgan va nutq tanilişini kuta oladi
+    can_wait: bool = False
 
 
 @app.get("/api/status")
@@ -696,6 +702,30 @@ async def get_dub_voices(video_id: str, target_lang: str = "uz", position: float
     return {**state, "segments": segments}
 
 
+def transcript_reply(transcript: Transcript, position: float, can_wait: bool) -> dict | None:
+    """Matn hali tayyor bölmasa mijozga javob; tayyor bölsa None."""
+    reply = {"success": False, "video_id": transcript.video_id, "timeline": []}
+    if transcript.error:
+        return {**reply, "error": transcript.error}
+    if transcript.complete or transcript.ready_until >= position + MIN_TRANSCRIPT_AHEAD_SECONDS:
+        return None
+    minutes, seconds = divmod(int(transcript.ready_until), 60)
+    message = f"Subtitr yöq, nutq tanilmoqda ({minutes}:{seconds:02d} gaça tayyor)"
+    return {**reply, "pending": can_wait, "error": message}
+
+
+def subtitles_from_transcript(transcript: Transcript) -> list[dict]:
+    """Tanilgan nutqni dublyaj segmentlariga guruhlaydi, tugaganda keşga yozadi."""
+    snippets = list(transcript.snippets)
+    segments = clean_and_semantic_group(snippets)
+    for seg in segments:
+        seg["source_lang"] = snippets[0]["source_lang"]
+    if transcript.complete and VIDEO_ID_RE.fullmatch(transcript.video_id):
+        with open(os.path.join(TRANSCRIPT_CACHE_DIR, f"{transcript.video_id}.json"), "w", encoding="utf-8") as f:
+            json.dump(segments, f, ensure_ascii=False, indent=2)
+    return segments
+
+
 @app.post("/api/dub")
 async def process_video_dub(req: DubRequest):
     load_dotenv(ENV_PATH, override=True)
@@ -759,6 +789,7 @@ async def process_video_dub(req: DubRequest):
 
     CURRENT_ACTIVE_VIDEO_ID = video_id
 
+    transcription_service.stop_other(video_id)
     voice = req.voice or default_voice(target_lang)
     c_time = max(0.0, float(req.current_time or 0.0))
     if voice == AUTO_VOICE:
@@ -768,11 +799,14 @@ async def process_video_dub(req: DubRequest):
     # Tezkor (0.3s) boşlaş uçun dastlabki oyna 45-60 sekund (8-15 ta gap) böladi
     w_secs = max(35.0, min(90.0, float(req.window_seconds or 45.0)))
 
+    all_subtitles: list[dict] = []
+    transcript: Transcript | None = None
     # 1. Subtitrlarni oliş (agar extension yuborgan bölsa yoki server keshi/API orqali)
     if req.client_subtitles and isinstance(req.client_subtitles, list) and len(req.client_subtitles) > 0:
         logger.info("Brauzer kengaytmasidan %d ta subtitr qabul qilindi", len(req.client_subtitles))
         all_subtitles = clean_and_semantic_group(req.client_subtitles)
         if all_subtitles:
+            transcription_service.stop_other("")
             c_lang = req.client_subtitles[0].get("source_lang", "auto")
             for s in all_subtitles:
                 s["source_lang"] = c_lang
@@ -782,19 +816,20 @@ async def process_video_dub(req: DubRequest):
                     json.dump(all_subtitles, f, ensure_ascii=False, indent=2)
             except Exception as e:
                 logger.debug("Mijoz subtitrlarini keşga yozib bölmadi (%s): %s", video_id, e)
-    else:
+    elif not (transcript := transcription_service.get(video_id)):
         all_subtitles = await asyncio.to_thread(get_video_subtitles, video_id, target_lang)
 
     if not all_subtitles:
-        return {
-            "success": False,
-            "error": "Uşbu videoda subtitrlar topilmadi. Videoda subtitr mavjudligini tekşiring.",
-            "video_id": video_id,
-            "timeline": []
-        }
+        transcript = transcript or transcription_service.start(video_id)
+        reply = transcript_reply(transcript, c_time, req.can_wait)
+        if reply:
+            return reply
+        all_subtitles = subtitles_from_transcript(transcript)
 
-        # 2. Oynadagi qismlarni ajratiş
+    # 2. Oynadagi qismlarni ajratiş
     window_end = c_time + w_secs
+    if transcript and not transcript.complete:
+        window_end = min(window_end, transcript.ready_until)
     window_segments = [
         s for s in all_subtitles
         if s["end"] >= c_time and s["start"] <= window_end

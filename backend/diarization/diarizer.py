@@ -1,16 +1,11 @@
 """Lokal modellar yordamida audio böligidagi suxandonlarni ajratiş (CPU, API kalitsiz)."""
 
-import os
-
 import numpy as np
 import sherpa_onnx
 
+from .models import EMBEDDING_MODEL, SEGMENTATION_MODEL
 from .speaker_map import SpeakerMap, Turn
 from .voice_profile import SAMPLE_RATE, loudness_db, pitch_histogram, pitch_track
-
-MODEL_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "models", "diarization"))
-SEGMENTATION_MODEL = os.path.join(MODEL_DIR, "segmentation-3-0.int8.onnx")
-EMBEDDING_MODEL = os.path.join(MODEL_DIR, "nemo_en_titanet_small.onnx")
 
 NUM_THREADS = 3
 CLUSTER_THRESHOLD = 0.8
@@ -18,11 +13,6 @@ EMBEDDING_SECONDS = 20
 MIN_SPEAKER_SECONDS = 0.8
 # Ohang uzun gapirişda özgaradi, şuning uçun navbat şunday mayda böliklarda ölçanadi
 PROSODY_SECONDS = 3.0
-
-
-def models_available() -> bool:
-    """Ikkala model fayli ham yuklab olinganmi."""
-    return os.path.exists(SEGMENTATION_MODEL) and os.path.exists(EMBEDDING_MODEL)
 
 
 class Diarizer:
