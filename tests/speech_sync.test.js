@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { rateForRemaining, rateWithDrift, nextUnplayedIndex, plainModelName } = require("../extension/content/speech_sync.js");
+const { rateForRemaining, rateWithDrift, nextUnplayedIndex, plainModelName, isSelfSeek, startTimeFromUrl } = require("../extension/content/speech_sync.js");
 
 test("audio that fits is played at natural speed", () => {
   assert.equal(rateForRemaining(2.0, 3.0), 1.0);
@@ -37,4 +37,16 @@ test("saved and sent model names compare as equal", () => {
   assert.equal(plainModelName("gemini:gemini-3.1-flash-lite"), "gemini-3.1-flash-lite");
   assert.equal(plainModelName("anthropic/claude-haiku-5.5"), "anthropic/claude-haiku-5.5");
   assert.equal(plainModelName(undefined), "");
+});
+
+test("a tiny jump made by YouTube itself does not repeat the line", () => {
+  assert.equal(isSelfSeek(14.2, 14.3), true);
+  assert.equal(isSelfSeek(14.2, 9.2), false);
+  assert.equal(isSelfSeek(null, 0), false);
+});
+
+test("a new video starts from the time in its link", () => {
+  assert.equal(startTimeFromUrl("https://www.youtube.com/watch?v=a"), 0);
+  assert.equal(startTimeFromUrl("https://www.youtube.com/watch?v=a&t=90"), 90);
+  assert.equal(startTimeFromUrl("https://www.youtube.com/watch?v=a&t=1m30s"), 90);
 });

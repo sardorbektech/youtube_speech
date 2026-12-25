@@ -47,6 +47,22 @@ function plainModelName(model) {
   return (model || "").replace(/^(gemini|openai|hf):/, "");
 }
 
+const SELF_SEEK_SECONDS = 1;
+
+/** YouTube yuklaniş tiqilsa videoni özi bir oz suradi: bu tomoşabin sakraşi emas, gap qayta aytilmasligi kerak. */
+function isSelfSeek(fromTime, toTime) {
+  return fromTime !== null && Math.abs(toTime - fromTime) < SELF_SEEK_SECONDS;
+}
+
+/** Havoladagi boşlaniş vaqti (`t=90`, `t=1m30s`), bölmasa 0. */
+function startTimeFromUrl(url) {
+  const value = new URL(url).searchParams.get("t") || "";
+  const match = value.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  if (!match) return 0;
+  const [hours, minutes, seconds] = match.slice(1).map(part => Number(part || 0));
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { rateForRemaining, rateWithDrift, nextUnplayedIndex, plainModelName };
+  module.exports = { rateForRemaining, rateWithDrift, nextUnplayedIndex, plainModelName, isSelfSeek, startTimeFromUrl };
 }
