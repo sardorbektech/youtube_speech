@@ -8,7 +8,7 @@ import threading
 from dataclasses import dataclass, field
 
 from ..logger import get_logger
-from .audio_source import AudioUnavailableError, decode_chunk, download_audio
+from .audio_source import AudioSource, AudioUnavailableError, read_chunk
 from .models import models_available
 from .speaker_map import CHUNK_SECONDS, SegmentVoice, SpeakerMap
 from .worker import ProcessAnalyzer
@@ -37,8 +37,8 @@ class _Job:
 class SpeakerService:
     """Bir vaqtda bitta video uçun işlaydi: yangi video avvalgisini töxtatadi."""
 
-    def __init__(self, cache_dir: str = CACHE_DIR, analyzer_factory=None, downloader=download_audio,
-                 decoder=decode_chunk) -> None:
+    def __init__(self, cache_dir: str = CACHE_DIR, analyzer_factory=None, downloader=AudioSource,
+                 decoder=read_chunk) -> None:
         self._cache_dir = cache_dir
         self._analyzer_factory = analyzer_factory or _load_analyzer
         self._downloader = downloader
@@ -75,6 +75,14 @@ class SpeakerService:
                 self._job.stop.set()
                 self._job = None
 
+    def close(self) -> None:
+        """Server yopilganda tahlilni va uning jarayonini darhol töxtatadi."""
+        self.stop()
+        with self._analyzer_lock:
+            analyzer, self._analyzer = self._analyzer, None
+        if analyzer is not None and hasattr(analyzer, "close"):
+            analyzer.close()
+
     def status(self, video_id: str) -> dict:
         """Popup va kengaytma uçun holat: running, done, failed yoki off."""
         with self._lock:
@@ -104,25 +112,27 @@ class SpeakerService:
         try:
             with tempfile.TemporaryDirectory(prefix="yt_speaker_", ignore_cleanup_errors=True) as folder:
                 analyzer = self._get_analyzer()
-                path = self._downloader(job.video_id, folder, job.stop)
-                self._process_chunks(job, analyzer, path)
+                source = self._downloader(job.video_id, folder, job.stop)
+                self._process_chunks(job, analyzer, source)
         except FileNotFoundError as e:
             self._fail(job, MODEL_MISSING, e)
         except AudioUnavailableError as e:
             self._fail(job, AUDIO_FAILED, e)
         except Exception as e:  # fon oqimi çegarasi: xato dublyajni töxtatmasligi kerak
+            if job.stop.is_set():
+                return
             logger.exception("[Speakers] Analysis crashed for %s", job.video_id)
             with self._analyzer_lock:
                 self._analyzer = None
             self._fail(job, ANALYSIS_FAILED, e)
 
-    def _process_chunks(self, job: _Job, analyzer, path: str) -> None:
+    def _process_chunks(self, job: _Job, analyzer, source) -> None:
         last_chunk: int | None = None
         while not job.stop.is_set():
             index = _next_chunk(job, last_chunk)
             if index is None:
                 break
-            samples = self._decoder(path, index * CHUNK_SECONDS, CHUNK_SECONDS)
+            samples = self._decoder(source, index * CHUNK_SECONDS, CHUNK_SECONDS)
             if len(samples) == 0:
                 last_chunk = index if last_chunk is None else min(last_chunk, index)
                 continue
@@ -138,9 +148,10 @@ class SpeakerService:
         if not job.stop.is_set():
             with self._lock:
                 job.result.complete = True
+            self._save(job)
+            with self._lock:
                 job.status = "done"
                 job.version += 1
-            self._save(job)
             logger.info("[Speakers] %s done: %d speakers", job.video_id, len(job.result.speakers))
 
     def _get_analyzer(self):

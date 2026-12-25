@@ -59,6 +59,17 @@ LENGTH_RULE = (
 )
 
 
+ENGLISH_FILLERS = re.compile(r"(?:^|(?<=[\s,]))(?:u[hm]+|uhm|erm)\b[,.]?(?:\s+|$)", re.IGNORECASE)
+
+
+def strip_fillers(text: str) -> str:
+    """Inglizça "um", "uh" kabi tovuşlarni olib taşlaydi: ovoz ularni söz deb öqiydi."""
+    cleaned = ENGLISH_FILLERS.sub("", text).strip()
+    if not re.search(r"\w", cleaned):
+        return text
+    return cleaned[0].upper() + cleaned[1:] if text[:1].isupper() else cleaned
+
+
 def _build_prompt_items(texts: list[str], char_limits: dict[str, int] | None) -> list[dict]:
     """AI sörovi uçun id va belgi limiti qöşilgan gaplar röyxati."""
     limits = char_limits or {}
@@ -724,6 +735,8 @@ class UzbekTranslator:
             return {"segments": [], "engine": "google_semantic", "model": "Google Translate", "warning": None}
 
         t_lang = (target_lang or "uz").lower()
+        if normalize_lang_code(source_lang) == "en":
+            segments = [{**seg, "text": strip_fillers(seg["text"])} for seg in segments]
 
         # 1. OPTIMIZATSIYA: Agar subtitr tili tanlangan nişon tili bilan bir xil bölsa (masalan en -> en, ru -> ru, uz -> uz),
         # heç qanday taşqi API (Google Translate / OpenAI / OpenRouter / Hugging Face) çaqirilmaydi! 0ms, 0 ta sörov, 0 token.

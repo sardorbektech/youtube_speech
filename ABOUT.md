@@ -296,7 +296,8 @@ YouTube Speaker/
 - **Xato holati:** şu ovozda 3 marta uriniladi, keyin aniq xato. Boşqa ovozga ötilmaydi. `edge-tts` 7.4.2 dan eski bölsa Microsoft HTTP 403 qaytaradi.
 
 ### 4.4.1. Gapiruvçilar, ohang va nutqni taniş (hammasi lokal, CPU, kalitsiz)
-- **`diarization/`:** `yt-dlp` audiosi 120 s böliklarda körilayotgan joydan boşlab tahlil qilinadi (pyannote segmentation 3.0 + TitaNet-small, `sherpa-onnx`). Böliklararo bir odam `embedding` kosinusi (>= 0.5) bilan taniladi. Jins F0 ning 40-persentilidan: < 162 Hz erkak, > 168 Hz ayol, orasi noaniq. Natija `cache/speakers/<video_id>.json`.
+- **`sentence_builder.py`:** subtitr qatorlari sözlarga yoyilib, töliq gaplarga (köpi bilan 10 s) qayta yiğiladi. Tarjima va ovoz faqat şu gaplar bilan işlaydi.
+- **`diarization/`:** audio töliq yuklanmaydi: `yt-dlp` manzilni aniqlaydi, `ffmpeg` esa kerakli 120 s bölikni oqimdan öqiydi (oqim oçilmasa, fayl yuklanadi). Böliklar körilayotgan joydan boşlab tahlil qilinadi (pyannote segmentation 3.0 + TitaNet-small, `sherpa-onnx`). Böliklararo bir odam `embedding` kosinusi (>= 0.5) bilan taniladi. Jins F0 ning 40-persentilidan: < 162 Hz erkak, > 168 Hz ayol, orasi noaniq. Natija `cache/speakers/<video_id>.json`.
 - **Alohida jarayon (`worker.py`):** sherpa-onnx GIL'ni uşlaydi, şuning uçun server jarayonida işlatilmaydi.
 - **`voice_casting.py`:** `voice="auto"` da erkak/ayol ovozi, bir jinsdagilar kiçik `pitch` farqi bilan; noaniq bölsa tilning standart ovozi. Jins matndan taxmin qilinmaydi.
 - **`prosody.py`:** gapning odam odatiy nutqidan farqi: `pitch` ±12 Hz, `volume` ±15%, `rate` ±6%.

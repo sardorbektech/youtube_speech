@@ -181,6 +181,8 @@ async def lifespan(app: FastAPI):
     loop.set_exception_handler(custom_handler)
     asyncio.create_task(asyncio.to_thread(cleanup_cache_lru))
     yield
+    speaker_service.close()
+    transcription_service.stop_other("")
 
 
 app = FastAPI(

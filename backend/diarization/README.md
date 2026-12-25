@@ -4,6 +4,6 @@ Finds who speaks when in a video, with gender and tone, on the local CPU and wit
 
 - **Input:** video id and playback position (`speaker_service.start`).
 - **Output:** `voice_for(video_id, start, end)` → `SegmentVoice`; `status(video_id)` for the UI.
-- **Flow:** `audio_source` (yt-dlp, temporary file) → `diarizer` (sherpa-onnx, 120 s chunks, in a separate process via `worker`: it holds the GIL) → `speaker_map` (matches speakers across chunks) → `cache/speakers/<id>.json`.
+- **Flow:** `audio_source` (reads 120 s ranges from the stream; full download only as a fallback) → `diarizer` (sherpa-onnx, 120 s chunks, in a separate process via `worker`: it holds the GIL) → `speaker_map` (matches speakers across chunks) → `cache/speakers/<id>.json`.
 - **Gender** comes from the 40th percentile of pitch (`voice_profile`); children and noisy audio can be misjudged.
 - **Models:** `models/diarization/`, downloaded by `install.py`.

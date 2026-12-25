@@ -5,7 +5,7 @@ import tempfile
 import threading
 from dataclasses import dataclass, field
 
-from .diarization.audio_source import AudioUnavailableError, decode_chunk, download_audio
+from .diarization.audio_source import AudioSource, AudioUnavailableError, read_chunk
 from .logger import get_logger
 
 logger = get_logger("transcription")
@@ -51,7 +51,7 @@ class WhisperRecognizer:
 class TranscriptionService:
     """Bir vaqtda bitta video matnini fonda, boşidan ketma-ket tayyorlaydi."""
 
-    def __init__(self, recognizer_factory=WhisperRecognizer, downloader=download_audio, decoder=decode_chunk) -> None:
+    def __init__(self, recognizer_factory=WhisperRecognizer, downloader=AudioSource, decoder=read_chunk) -> None:
         self._recognizer_factory = recognizer_factory
         self._downloader = downloader
         self._decoder = decoder
@@ -86,8 +86,8 @@ class TranscriptionService:
     def _run(self, job: Transcript) -> None:
         try:
             with tempfile.TemporaryDirectory(prefix="yt_whisper_", ignore_cleanup_errors=True) as folder:
-                path = self._downloader(job.video_id, folder, job.stop)
-                self._recognize_chunks(job, path)
+                source = self._downloader(job.video_id, folder, job.stop)
+                self._recognize_chunks(job, source)
         except AudioUnavailableError as e:
             logger.warning("[Whisper] %s: %s", job.video_id, e)
             job.error = AUDIO_FAILED
@@ -95,13 +95,13 @@ class TranscriptionService:
             logger.exception("[Whisper] Recognition failed for %s", job.video_id)
             job.error = RECOGNITION_FAILED
 
-    def _recognize_chunks(self, job: Transcript, path: str) -> None:
+    def _recognize_chunks(self, job: Transcript, source) -> None:
         with self._recognizer_lock:
             if self._recognizer is None:
                 self._recognizer = self._recognizer_factory()
         language, offset = None, 0.0
         while not job.stop.is_set():
-            samples = self._decoder(path, offset, CHUNK_SECONDS)
+            samples = self._decoder(source, offset, CHUNK_SECONDS)
             if len(samples) == 0:
                 break
             found, detected = self._recognizer.recognize(samples, language)

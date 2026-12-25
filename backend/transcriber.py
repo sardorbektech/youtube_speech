@@ -16,6 +16,7 @@ import requests
 from youtube_transcript_api import YouTubeTranscriptApi
 
 from .logger import get_logger
+from .sentence_builder import build_sentences
 
 logger = get_logger("transcriber")
 
@@ -151,6 +152,9 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
     """
     if not raw_snippets:
         return []
+    # Keşdagi tayyor gaplar qayta yiğilsa çegaralari siljib, sörovlar orasida farq çiqadi
+    if all(s.get('sentence') for s in raw_snippets):
+        return raw_snippets
 
     # 1. Bitta qatordagi bir neçta sözlovçilarni alohida vaqtli snippetlarga ajratiş
     expanded_snippets = split_multi_speaker_snippets(raw_snippets)
@@ -336,6 +340,8 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
         if clean_sentences[i]['end'] > clean_sentences[i + 1]['start']:
             clean_sentences[i]['end'] = clean_sentences[i + 1]['start']
         clean_sentences[i]['duration'] = round(max(0.4, clean_sentences[i]['end'] - clean_sentences[i]['start']), 2)
+
+    clean_sentences = build_sentences(clean_sentences)
 
     # 7. Nutq moslaşuvi (Speech Alignment) va pauzalarni hisoblaş
     for i in range(len(clean_sentences)):

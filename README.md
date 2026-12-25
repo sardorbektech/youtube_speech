@@ -96,7 +96,7 @@ LOG_LEVEL=INFO
 ### 4.2. Qölda (Manual) Işga Tuşiriş
 Virtual muhit faol holatda:
 ```bash
-uvicorn backend.server:app --host 127.0.0.1 --port 8000 --reload
+uvicorn backend.server:app --host 127.0.0.1 --port 8000
 ```
 Server `http://127.0.0.1:8000` manzilida işlaydi.
 

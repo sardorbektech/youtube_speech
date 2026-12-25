@@ -2,7 +2,7 @@ import json
 import urllib.request
 from unittest.mock import MagicMock
 
-from backend.translator import UzbekTranslator, parse_llm_json_response
+from backend.translator import UzbekTranslator, parse_llm_json_response, strip_fillers
 
 
 def test_parse_llm_json_clean_array():
@@ -460,3 +460,9 @@ def test_openai_default_model_is_luna(monkeypatch):
     assert res["engine"] == "openai"
     assert passed_model == ["gpt-5.6-luna"]
     assert res["model"] == "gpt-5.6-luna"
+
+
+def test_english_fillers_are_not_spoken():
+    assert strip_fillers("Um it is really hard, uh to introduce you.") == "It is really hard, to introduce you."
+    assert strip_fillers("The umbrella is under the drum.") == "The umbrella is under the drum."
+    assert strip_fillers("Um.") == "Um."

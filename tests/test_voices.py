@@ -1,5 +1,7 @@
 """Suxandon ajratiş, ovoz tanlaş, ohang va audio keş testlari (taşqi xizmatlarsiz)."""
 
+import subprocess
+import sys
 import threading
 import time
 
@@ -8,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import server, tts_engine as tts_module
+from backend.diarization import audio_source
 from backend.diarization.audio_source import AudioUnavailableError
 from backend.diarization.models import models_available
 from backend.diarization.service import AUDIO_FAILED, MODEL_MISSING, SpeakerService
@@ -15,6 +18,7 @@ from backend.diarization.speaker_map import SegmentVoice, SpeakerMap, Turn
 from backend.diarization.voice_profile import SAMPLE_RATE, classify_gender, pitch_histogram, pitch_track
 from backend.diarization.worker import ProcessAnalyzer
 from backend.prosody import offsets_from_deviation
+from backend.sentence_builder import build_sentences
 from backend.speech_style import MAX_RATE, SpeechStyle, fit_to_window, max_chars
 from backend.transcriber import clean_and_semantic_group
 from backend.transcription import TranscriptionService
@@ -290,3 +294,84 @@ def test_transcription_failure_is_explained():
         time.sleep(0.01)
     reply = server.transcript_reply(transcript, 0, True)
     assert reply["success"] is False and "pending" not in reply and reply["error"]
+
+
+def test_overlapping_caption_lines_become_whole_sentences():
+    """YouTube avtomatik subtitrlari ustma-ust tuşadi va qator örtasida kesiladi."""
+    raw = [
+        {"start": 0.0, "duration": 3.4, "text": "Elon Musk, thank you so much for joining"},
+        {"start": 1.6, "duration": 3.5, "text": "me on this side of it. Thank you for"},
+        {"start": 2.8, "duration": 4.0, "text": "having us here at Tesla Giga."},
+    ]
+    grouped = clean_and_semantic_group(raw)
+    assert [s["text"] for s in grouped] == [
+        "Elon Musk, thank you so much for joining me on this side of it.",
+        "Thank you for having us here at Tesla Giga.",
+    ]
+    assert grouped[0]["end"] <= grouped[1]["start"]
+    assert clean_and_semantic_group(grouped) == grouped
+
+
+def test_abbreviations_and_long_speech_are_split_at_natural_places():
+    short = build_sentences([{"start": 0, "end": 4, "text": "I met Dr. Smith in the U.S. last year."}])
+    assert len(short) == 1
+    text = "we walked along the river for a while " * 4 + "and then we went back home to make some dinner"
+    parts = build_sentences([{"start": 0, "end": 18, "text": text}])
+    assert " ".join(p["text"] for p in parts) == text
+    assert len(parts) > 1 and all(p["duration"] <= 10 for p in parts)
+
+
+def test_question_and_answer_stay_separate():
+    parts = build_sentences([{"start": 0, "end": 2.5, "text": "Can you do it? Yes."}])
+    assert [p["text"] for p in parts] == ["Can you do it?", "Yes."]
+
+
+def test_blocked_stream_falls_back_to_a_full_download(monkeypatch, tmp_path):
+    def ytdlp(video_id, options, stop):
+        if "--print" in options:
+            return "https://example.invalid/audio\n"
+        (tmp_path / "audio.webm").write_bytes(b"x")
+        return ""
+
+    def decode(location, start, seconds):
+        if location.startswith("http"):
+            raise AudioUnavailableError("403")
+        return np.ones(5)
+
+    monkeypatch.setattr(audio_source, "_run_ytdlp", ytdlp)
+    monkeypatch.setattr(audio_source, "_decode", decode)
+    source = audio_source.AudioSource(VIDEO, str(tmp_path), threading.Event())
+    assert len(source.read(0, 120)) == 5
+
+
+def test_analysis_process_exits_when_the_server_is_killed():
+    """--reload serverni keskin töxtatadi: tahlil jarayoni yetim qolmasligi kerak."""
+    code = (
+        "import os\n"
+        "from backend.diarization import worker\n"
+        "if __name__ == '__main__':\n"
+        "    worker._load_models = os.getpid\n"
+        "    pool = worker.ProcessAnalyzer()._pool\n"
+        "    pool.submit(os.getpid).result()\n"
+        "    os._exit(0)\n"
+    )
+    # Yetim bola çiqiş kanalini oçiq uşlab turadi, şuning uçun kutiş vaqtida tugamay qoladi
+    done = subprocess.run([sys.executable, "-c", code], stdout=subprocess.PIPE, timeout=20, check=False)
+    assert done.returncode == 0
+
+
+@pytest.mark.skipif(not models_available(), reason="speaker models are not downloaded")
+def test_closing_the_service_does_not_wait_for_the_analysis(tmp_path):
+    service = SpeakerService(str(tmp_path), None, lambda *_: "audio", lambda *_: _voice(120, 120))
+    service.start(VIDEO, 0)
+    deadline = time.time() + 5
+    while service._analyzer is None and time.time() < deadline:
+        time.sleep(0.01)
+    processes = service._analyzer._processes
+    time.sleep(1.5)
+    started = time.time()
+    service.close()
+    for process in processes:
+        process.join(3)
+    assert processes and not any(p.is_alive() for p in processes)
+    assert time.time() - started < 3
