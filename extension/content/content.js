@@ -14,8 +14,9 @@ const AI_SOURCES = new Set(["openai", "openrouter", "huggingface"]);
 
 let isDubEnabled = false;
 let currentTargetLang = "uz";
-let currentVoice = "uz-UZ-SardorNeural";
+let currentVoice = "auto";
 let dubVolume = 100;
+let duckLevel = 35;
 let showSubtitles = false;
 let currentEngine = "google";
 let userOpenRouterModel = "openrouter/free";
@@ -58,15 +59,17 @@ let syncInterval = null;
 chrome.storage.local.get({
   dubEnabled: false,
   targetLang: "uz",
-  voice: "uz-UZ-SardorNeural",
+  voice: "auto",
   dubVolume: 100,
+  duckLevel: 35,
   showSubtitles: false,
   translationEngine: "google",
   openrouterModel: "openrouter/free"
 }).then(settings => {
   isDubEnabled = settings.dubEnabled;
   currentTargetLang = settings.targetLang || "uz";
-  currentVoice = settings.voice || (currentTargetLang === "ru" ? "ru-RU-DmitryNeural" : (currentTargetLang === "en" ? "en-US-GuyNeural" : "uz-UZ-SardorNeural"));
+  currentVoice = settings.voice || "auto";
+  duckLevel = settings.duckLevel;
   dubVolume = settings.dubVolume !== undefined ? settings.dubVolume : 100;
   showSubtitles = settings.showSubtitles || false;
   currentEngine = settings.translationEngine || "google";
@@ -669,6 +672,109 @@ function startAiUpgradeWatcher(videoId, voice) {
   }, 2500);
 }
 
+let voiceWatcherInterval = null;
+let voiceState = { status: "off", error: null, speakers: 0 };
+
+function stopVoiceWatcher() {
+  if (voiceWatcherInterval) {
+    clearInterval(voiceWatcherInterval);
+    voiceWatcherInterval = null;
+  }
+}
+
+/** Avto rejimda suxandonlar aniqlangani sari kelgusi gaplarning ovozini yangilab boradi. */
+function startVoiceWatcher(videoId) {
+  stopVoiceWatcher();
+  voiceState = { status: "off", error: null, speakers: 0 };
+  if (currentVoice !== "auto") return;
+  let inFlight = false;
+  let version = -1;
+  voiceWatcherInterval = setInterval(async () => {
+    if (currentVideoId !== videoId || !isDubEnabled || currentVoice !== "auto") {
+      stopVoiceWatcher();
+      return;
+    }
+    if (inFlight || !videoElement) return;
+    inFlight = true;
+    try {
+      const params = new URLSearchParams({
+        video_id: videoId,
+        target_lang: currentTargetLang || "uz",
+        position: String(videoElement.currentTime),
+        since: String(version)
+      });
+      const res = await fetch(`${BACKEND_URL}/api/dub/voices?${params}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (currentVideoId !== videoId || !isDubEnabled || currentVoice !== "auto") return;
+      if (data.status === "failed" && voiceState.status !== "failed") {
+        logDiagnostic("WARNING", data.error);
+      }
+      voiceState = data;
+      version = data.version;
+      applySegmentVoices(data.segments);
+      if (data.status === "done" || data.status === "failed") stopVoiceWatcher();
+    } catch (e) {
+      console.debug("[Dub] Suxandon ovozlarini olişda xatolik:", e);
+    } finally {
+      inFlight = false;
+    }
+  }, 2500);
+}
+
+/** Faqat hali boşlanmagan gaplarning audiosini almaştiradi, çalinayotganiga tegmaydi. */
+function applySegmentVoices(segments) {
+  for (const voiced of segments) {
+    const index = timeline.findIndex(s => Math.abs(s.start - voiced.start) < 0.02 && s.uzbek_text === voiced.uzbek_text);
+    if (index === -1 || index === activeSegmentIndex || timeline[index].audio_url === voiced.audio_url) continue;
+    timeline[index].audio_url = voiced.audio_url;
+    timeline[index]._failed = false;
+    discardPooledAudio(index);
+  }
+}
+
+function discardPooledAudio(index) {
+  const audio = audioPool.get(index);
+  if (!audio) return;
+  audioPool.delete(index);
+  audio.pause();
+  audio.removeAttribute("src");
+  audio.load();
+  audio.remove();
+}
+
+// Dublyaj gapirayotganda asl ovoz pasayadi, tugagaç foydalanuvçi tanlagan balandlik tiklanadi
+let duckedFrom = null;
+let lastDuckVolume = null;
+
+function syncDucking() {
+  if (!videoElement) return;
+  const speaking = isDubEnabled && !videoElement.paused && currentAudio && !currentAudio.paused && !currentAudio._hasEnded;
+  if (duckedFrom === null) {
+    if (!speaking || duckLevel >= 100) return;
+    duckedFrom = videoElement.volume;
+  } else if (Math.abs(videoElement.volume - lastDuckVolume) > 0.01) {
+    // Foydalanuvçi balandlikni özi özgartirdi: uning tanlovi yangi asl qiymat böladi
+    duckedFrom = videoElement.volume;
+  }
+  const target = speaking ? duckedFrom * duckLevel / 100 : duckedFrom;
+  videoElement.volume = stepVolume(videoElement.volume, target);
+  lastDuckVolume = videoElement.volume;
+  if (!speaking && Math.abs(videoElement.volume - duckedFrom) < 0.001) duckedFrom = null;
+}
+
+function restoreOriginalVolume() {
+  if (duckedFrom !== null && videoElement) videoElement.volume = duckedFrom;
+  duckedFrom = null;
+}
+
+// Sahifa yopilsa YouTube pasaytirilgan balandlikni eslab qolmasligi kerak
+window.addEventListener("pagehide", restoreOriginalVolume);
+
+function segmentKey(seg) {
+  return `${Math.round(seg.start * 10)}_${Math.round(seg.end * 10)}`;
+}
+
 function deduplicateTimeline(list) {
   if (!list || list.length <= 1) return list;
   list.sort((a, b) => a.start - b.start);
@@ -850,6 +956,8 @@ function applyAiUpgrade(upData) {
 // Xavfsiz audio töxtatiş va xotirani tozalaş
 function resetAudioState() {
   stopAiUpgradeWatcher();
+  stopVoiceWatcher();
+  restoreOriginalVolume();
   isAiUpgradePending = false;
   aiUpgradeAnnounced = false;
   timeline = [];
@@ -1019,6 +1127,8 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
         if (videoId !== currentVideoId) return;
         timeline = deduplicateTimeline(data.timeline);
 
+        startVoiceWatcher(videoId);
+
         // Boşlanğiç 4 ta audio faylni darhol xotiraga yuklaş (0.0s keçikiş kafolati)
         for (let i = 0; i < Math.min(4, timeline.length); i++) {
           getOrCreateAudio(i);
@@ -1163,42 +1273,16 @@ function preloadUpcoming(index) {
   pruneAudioPool(index);
 }
 
-/**
- * Speech Alignment: Har bir segment uçun uning audio davomiyligi,
- * mavjud oynasi (seg.max_window) va joriy ijro vaqtiga qarab optimal tezlikni hisoblaydi.
- */
+/** Gapning qolgan oynasiga (keyingi gapgaça bölgan vaqt) qarab ijro tezligini tanlaydi. */
 function computeSegmentTargetRate(seg, audioDuration, currentVideoTime) {
-  const baseDur = seg.duration || 3.0;
-  const maxWindow = seg.max_window || (baseDur + (seg.pause_after || 0.0));
-  const audioDur = (audioDuration && !isNaN(audioDuration) && audioDuration > 0.1) ? audioDuration : baseDur;
-  
-  const elapsedDelay = Math.max(0, currentVideoTime - seg.start);
-  const remainingWindow = Math.max(0.35, maxWindow - elapsedDelay);
-
-  // 1. Agar audio mavjud oynadan (max_window) oşib ketgan bölsa:
-  // Keyingi sözlovçining vaqtiga xalal bermaslik uçun vaqtiga moslab tezlaştiramiz (maksimal 1.40x)
-  if (audioDur > (remainingWindow - 0.05)) {
-    const neededRate = audioDur / Math.max(0.25, remainingWindow - 0.04);
-    return Math.min(1.40, Math.max(1.0, neededRate));
-  }
-
-  // 2. Agar audio asl gapdan biroz uzunroq bölsa, ammo max_window içiga bemalol siğsa:
-  if (audioDur > baseDur) {
-    const gentleRate = audioDur / (baseDur + Math.min(0.3, (maxWindow - baseDur) * 0.4));
-    return Math.min(1.12, Math.max(1.0, gentleRate));
-  }
-
-  // 3. Agar audio asl gapdan juda qisqa bölsa:
-  if (audioDur < (baseDur * 0.72) && baseDur > 2.0) {
-    const gentleCadence = audioDur / (baseDur * 0.88);
-    return Math.max(0.95, Math.min(1.0, gentleCadence));
-  }
-
-  return 1.0;
+  const window = seg.max_window || (seg.duration + (seg.pause_after || 0));
+  const audioSeconds = audioDuration > 0.1 ? audioDuration : seg.duration;
+  return rateForRemaining(audioSeconds, window - Math.max(0, currentVideoTime - seg.start));
 }
 
 function checkFastSync() {
   syncSpeakingIndicator();
+  syncDucking();
   const activeId = getVideoIdFromUrl();
   if (activeId !== currentVideoId) {
     onNavigateStart();
@@ -1237,20 +1321,10 @@ function checkFastSync() {
     const curSeg = timeline[activeSegmentIndex];
     if (curSeg) {
       const segRate = curSeg._calibratedRate || 1.0;
-      const elapsedInSegment = Math.max(0, currentTime - curSeg.start);
-      const expectedAudioTime = elapsedInSegment * segRate;
-      const liveDrift = expectedAudioTime - currentAudio.currentTime;
-
-      if (liveDrift > 0.18) {
-        // Audio video ortidan qolmoqda: yetkazib oliş uçun tezlaşadi
-        currentAudio.playbackRate = Math.min(1.25, segRate * 1.15) * baseVideoRate;
-      } else if (liveDrift < -0.15) {
-        // Audio oldinga ötib ketyapti: sekinlaşadi va video yetib olişini kutadi
-        currentAudio.playbackRate = Math.max(0.85, segRate * 0.85) * baseVideoRate;
-      } else {
-        // Sinxron: möljallangan kalibrlangan tezlikda davom etadi
-        currentAudio.playbackRate = segRate * baseVideoRate;
-      }
+      // Keç boşlangan gap "ortda qolgan" hisoblanmaydi: siljiş haqiqiy boşlangan paytdan ölçanadi
+      const expectedAudioTime = Math.max(0, currentTime - curSeg._startedAt) * segRate;
+      const drift = expectedAudioTime - currentAudio.currentTime;
+      currentAudio.playbackRate = rateWithDrift(segRate, drift) * baseVideoRate;
     }
   }
 
@@ -1263,7 +1337,7 @@ function checkFastSync() {
 
   if (segIndex !== -1) {
     const curSeg = timeline[segIndex];
-    const segKey = `${Math.round(curSeg.start * 10)}_${Math.round(curSeg.end * 10)}`;
+    const segKey = segmentKey(curSeg);
 
     if (segIndex !== activeSegmentIndex) {
       // Bir marta ijro etilgan gap normal oqimda heç qaçon qayta boşlanmaydi
@@ -1283,19 +1357,10 @@ function checkFastSync() {
         const curSegRate = (currentAudio.playbackRate > 0) ? currentAudio.playbackRate : 1.0;
         const remainSecs = (currentAudio.duration - currentAudio.currentTime) / curSegRate;
 
-        // Agar avvalgi suxandonning faqat oxirgi nafasi / 0.35s gaça dumi qolgan bölsa:
-        // Keyingi odamning nutqini öz vaqtida (lipsync buzilmasdan) boşlaş uçun
-        // avvalgi audioni darhol töxtatamiz va yangi odamni 0-sekunddan töliq boşlaymiz!
-        if (remainSecs <= 0.35) {
-          stopCurrentAudio();
-          playSegment(segIndex, 0);
-          return;
-        }
-
-        // Agar hali tugamagan bölsa (Gap Daxlsizligi Kafolati):
-        currentAudio.preservesPitch = true;
-        const catchupRate = Math.min(1.40, Math.max(1.18, 1.08 + (remainSecs * 0.25))) * baseVideoRate;
-        currentAudio.playbackRate = catchupRate;
+        // Gap oxirigaça aytiladi; keçikiş oşib ketsagina tezlaşadi
+        const curSegBaseRate = timeline[activeSegmentIndex]._calibratedRate || 1.0;
+        const lagRate = remainSecs > MAX_LAG_SECONDS ? URGENT_MAX_RATE : NATURAL_MAX_RATE;
+        currentAudio.playbackRate = Math.max(curSegBaseRate, lagRate) * baseVideoRate;
         pendingHandoffIndex = segIndex;
         return;
       }
@@ -1323,7 +1388,7 @@ function playSegment(index, seekOffset = 0) {
   const seg = timeline[index];
   if (!seg) return;
 
-  const segKey = `${Math.round(seg.start * 10)}_${Math.round(seg.end * 10)}`;
+  const segKey = segmentKey(seg);
   if (playedSegmentKeys.has(segKey)) {
     return;
   }
@@ -1362,16 +1427,10 @@ function playSegment(index, seekOffset = 0) {
   audio.onended = () => {
     audio._hasEnded = true;
     if (activeAudioId !== thisAudioId || currentVideoId !== thisVideoId) return;
-    if (pendingHandoffIndex !== -1 && pendingHandoffIndex > index) {
-      const nextIdx = pendingHandoffIndex;
-      pendingHandoffIndex = -1;
-      const nextSeg = timeline[nextIdx];
-      const curVT = videoElement ? videoElement.currentTime : 0;
-      if (nextSeg && curVT >= (nextSeg.start - 0.15)) {
-        playSegment(nextIdx, 0);
-        return;
-      }
-    }
+    pendingHandoffIndex = -1;
+    const videoTime = videoElement ? videoElement.currentTime : 0;
+    const nextIndex = nextUnplayedIndex(timeline, index, videoTime, s => playedSegmentKeys.has(segmentKey(s)));
+    if (nextIndex !== -1) playSegment(nextIndex, 0);
   };
 
   currentAudio = audio;
@@ -1388,6 +1447,7 @@ function playSegment(index, seekOffset = 0) {
     // Speech Alignment: Original speaker timeline'iga moslaşgan kalibrlangan tezlik
     const calibratedRate = computeSegmentTargetRate(seg, audioDur, curPlaybackTime);
     seg._calibratedRate = calibratedRate;
+    seg._startedAt = curPlaybackTime;
 
     audio.preservesPitch = true;
     audio.mozPreservesPitch = true;
@@ -1571,7 +1631,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       targetModel: userOpenRouterModel,
       aiCount: lastAiCount,
       googleCount: lastGoogleCount,
-      warnings: lastWarnings,
+      warnings: voiceState.error ? [...lastWarnings, voiceState.error] : lastWarnings,
+      voiceStatus: voiceState.status,
+      speakerCount: voiceState.speakers,
       isLoading: isLoadingWindow,
       isSpeaking: isSpeaking,
       activeSegmentIndex: activeSegmentIndex,
@@ -1591,7 +1653,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.targetLang) {
       currentTargetLang = request.targetLang;
     }
-    currentVoice = request.voice || (currentTargetLang === "ru" ? "ru-RU-DmitryNeural" : (currentTargetLang === "en" ? "en-US-GuyNeural" : "uz-UZ-SardorNeural"));
+    currentVoice = request.voice || "auto";
+    if (request.duckLevel !== undefined) duckLevel = request.duckLevel;
     dubVolume = request.dubVolume !== undefined ? request.dubVolume : 100;
     showSubtitles = request.showSubtitles || false;
     currentEngine = request.translationEngine || "google";

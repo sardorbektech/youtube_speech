@@ -46,6 +46,14 @@ def main():
     subprocess.run([PIP_EXE, "install", "-r", req_file], check=True)
     log("Barça Python kutubxonalari örnatildi.", "✅")
 
+    # 3.1. Suxandonlarni ajratiş modellari (bepul, ~47 MB)
+    log("Ovoz ajratiş modellari tekşirilmoqda...", "⏳")
+    models = subprocess.run([PYTHON_EXE, os.path.join(PROJECT_DIR, "scripts", "download_models.py")])
+    if models.returncode == 0:
+        log("Ovoz ajratiş modellari tayyor.", "✅")
+    else:
+        log("Modellar yuklanmadi: dastur bitta ovozda işlaydi. install.py ni qayta işga tuşiring.", "⚠️")
+
     # 4. FFmpeg va FFprobe tekşiruvi
     ffmpeg_ok = shutil.which("ffmpeg") is not None
     ffprobe_ok = shutil.which("ffprobe") is not None

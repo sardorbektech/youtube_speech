@@ -115,12 +115,13 @@
         <label class="section-label" for="voice-select">Suxandon Ovozi:</label>
       </div>
       <select id="voice-select" class="custom-select">
+        <option value="auto" selected>🎭 Avto (erkak/ayol) Standart</option>
         <optgroup label="Edge TTS (Bulutli Tezkor & Aniq Talaffuz)">
-          <option value="uz-UZ-SardorNeural" selected>🌐 Sardor (Edge TTS - Erkak) Standart</option>
+          <option value="uz-UZ-SardorNeural">🌐 Sardor (Edge TTS - Erkak)</option>
           <option value="uz-UZ-MadinaNeural">🌐 Madina (Edge TTS - Ayol)</option>
         </optgroup>
       </select>
-      <p class="input-hint">⚡ Microsoft Edge TTS: Çaqmoqdek tezkor, oʻ, gʻ, ch harflari töğri fonetika bilan talaffuz qilinadi.</p>
+      <p class="input-hint" id="voice-hint">Avto rejim videodagi erkak va ayolni özi ajratadi.</p>
     </div>
 
     <!-- Tarjima ovozi balandligi -->
@@ -138,7 +139,21 @@
       <input type="range" id="dub-volume-slider" min="0" max="100" value="100" step="5" class="custom-slider">
       <div class="slider-subtext">
         <span>0%</span>
-        <span>YouTube asl ovoziga tegmaydi</span>
+        <span>Dublyaj balandligi</span>
+        <span>100%</span>
+      </div>
+    </div>
+
+    <!-- Dublyaj paytida asl ovoz balandligi -->
+    <div class="card">
+      <div class="slider-header">
+        <span class="section-label">Asl Ovoz (dublyaj paytida):</span>
+        <span id="duck-level-val" class="slider-value">35%</span>
+      </div>
+      <input type="range" id="duck-level-slider" min="0" max="100" value="35" step="5" class="custom-slider">
+      <div class="slider-subtext">
+        <span>0%</span>
+        <span>100% — pasaytirilmaydi</span>
         <span>100%</span>
       </div>
     </div>

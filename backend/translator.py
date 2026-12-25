@@ -16,12 +16,9 @@ import time
 import urllib.parse
 import urllib.request
 
-try:
-    from .logger import get_logger
-    from .uzbek_normalizer import clean_repeated_phrases
-except ImportError:
-    from logger import get_logger
-    from uzbek_normalizer import clean_repeated_phrases
+from .logger import get_logger
+from .speech_style import max_chars
+from .uzbek_normalizer import clean_repeated_phrases
 
 logger = get_logger("translator")
 
@@ -54,6 +51,21 @@ def are_same_languages(source_lang: str | None, target_lang: str | None) -> bool
     if not s or not t or s == "auto" or t == "auto":
         return False
     return s == t
+
+
+LENGTH_RULE = (
+    "\nLENGTH: every input item has max_chars, the longest translation that fits its time slot. "
+    "Stay within it by rephrasing concisely; keep the meaning and never cut a sentence off."
+)
+
+
+def _build_prompt_items(texts: list[str], char_limits: dict[str, int] | None) -> list[dict]:
+    """AI sörovi uçun id va belgi limiti qöşilgan gaplar röyxati."""
+    limits = char_limits or {}
+    return [
+        {"id": i, "text": text, **({"max_chars": limits[text]} if text in limits else {})}
+        for i, text in enumerate(texts)
+    ]
 
 
 def parse_llm_json_response(content: str, expected_count: int) -> list[str] | None:
@@ -394,7 +406,8 @@ class UzbekTranslator:
         target_lang: str = "uz",
         source_lang: str = "auto",
         max_retries: int = 4,
-        video_title: str = ""
+        video_title: str = "",
+        char_limits: dict[str, int] | None = None
     ) -> tuple[list[str] | None, str | None]:
         """
         OpenRouter API orqali kontekstual tarjima qiliş.
@@ -458,7 +471,8 @@ class UzbekTranslator:
             )
             user_inst = f"Video konteksti: '{vt_clean}'. Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n" if vt_clean else f"Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n"
 
-        indexed_items = [{"id": i, "text": t} for i, t in enumerate(text_list)]
+        indexed_items = _build_prompt_items(text_list, char_limits)
+        system_prompt += LENGTH_RULE
         user_content = json.dumps(indexed_items, ensure_ascii=False)
         payload = {
             "model": model,
@@ -550,7 +564,8 @@ class UzbekTranslator:
         target_lang: str = "uz",
         source_lang: str = "auto",
         max_retries: int = 4,
-        video_title: str = ""
+        video_title: str = "",
+        char_limits: dict[str, int] | None = None
     ) -> tuple[list[str] | None, str | None]:
         """
         Rasmiy OpenAI API (api.openai.com/v1/chat/completions) orqali kontekstual tarjima qiliş.
@@ -614,7 +629,8 @@ class UzbekTranslator:
             )
             user_inst = f"Video konteksti: '{vt_clean}'. Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n" if vt_clean else f"Quyidagi {len(text_list)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n"
 
-        indexed_items = [{"id": i, "text": t} for i, t in enumerate(text_list)]
+        indexed_items = _build_prompt_items(text_list, char_limits)
+        system_prompt += LENGTH_RULE
         user_content = json.dumps(indexed_items, ensure_ascii=False)
         payload = {
             "model": model or "gpt-5.6-luna",
@@ -870,6 +886,12 @@ class UzbekTranslator:
                 texts_to_translate.append(orig)
 
         unique_texts = list(dict.fromkeys(texts_to_translate))
+        # Bir xil matn bir neçta joyda kelsa, eng qisqa oynaga siğadigan tarjima kerak
+        char_limits: dict[str, int] = {}
+        for seg in segments:
+            limit = max_chars(seg.get("max_window", seg["duration"]))
+            orig = seg["text"].strip()
+            char_limits[orig] = min(limit, char_limits.get(orig, limit))
 
         changed = False
         warning_msg = None
@@ -954,7 +976,8 @@ class UzbekTranslator:
                     chosen_model,
                     t_lang,
                     source_lang=source_lang,
-                    video_title=video_title
+                    video_title=video_title,
+                    char_limits=char_limits
                 )
                 if oa_res and len(oa_res) == len(unique_texts):
                     trans_map = dict(zip(unique_texts, oa_res))
@@ -1016,7 +1039,8 @@ class UzbekTranslator:
                     chosen_model,
                     t_lang,
                     source_lang=source_lang,
-                    video_title=video_title
+                    video_title=video_title,
+                    char_limits=char_limits
                 )
                 if or_res and len(or_res) == len(unique_texts):
                     trans_map = dict(zip(unique_texts, or_res))

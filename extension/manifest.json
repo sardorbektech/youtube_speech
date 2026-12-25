@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouTube Uzbek Speaker (Özbekça Dublyaj)",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "YouTube videolarini özbek tiliga tabiiy va neyron ovozda (TTS) sinxron dublyaj qiliş kengaytmasi",
   "permissions": [
     "storage",
@@ -43,7 +43,7 @@
     },
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["content/content.js"],
+      "js": ["content/speech_sync.js", "content/content.js"],
       "css": ["content/content.css"],
       "run_at": "document_idle"
     }

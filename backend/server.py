@@ -51,10 +51,13 @@ if sys.platform == "win32":
     except Exception:
         pass
 
+from .diarization import speaker_service
 from .logger import get_logger
+from .speech_style import SpeechStyle, fit_to_window
 from .transcriber import TRANSCRIPT_CACHE_DIR, clean_and_semantic_group, get_video_subtitles
 from .translator import are_same_languages, translator
 from .tts_engine import AUDIO_CACHE_DIR, VOICES, create_silent_mp3, tts_engine
+from .voice_casting import AUTO_VOICE, cast_voice, default_voice
 
 logger = get_logger("server")
 
@@ -73,16 +76,37 @@ ACTIVE_AI_TASKS: dict[str, asyncio.Task] = {}
 AUDIO_FILENAME_RE = re.compile(r"^[0-9a-f]{32}\.mp3$")
 
 
-def record_audio_text(filename: str, text: str, voice: str, duration: float):
+# Avto rejimda ovozi keyinroq aniqlanadigan gaplar: (video, til) -> {boşlaniş vaqti: gap}
+VOICED_SEGMENTS: dict[tuple[str, str], dict[float, dict]] = {}
+VOICE_LOOKAHEAD_SECONDS = 240
+
+
+def record_audio_text(filename: str, text: str, style: SpeechStyle):
     """Xotira tölib ketişini oldini oluvçi xavfsiz audio matn xaritasi."""
     if len(AUDIO_TEXT_MAP) > 3000:
         for k in list(AUDIO_TEXT_MAP.keys())[:1000]:
             AUDIO_TEXT_MAP.pop(k, None)
-    AUDIO_TEXT_MAP[filename] = {
-        "text": text,
-        "voice": voice,
-        "duration": duration
-    }
+    AUDIO_TEXT_MAP[filename] = {"text": text, "style": style}
+
+
+def style_for_segment(video_id: str, voice: str, lang: str, seg: dict) -> SpeechStyle:
+    """Gap uçun ovozni tanlaydi: avto rejimda suxandonga qarab, aks holda foydalanuvçi tanlagani."""
+    if voice == AUTO_VOICE:
+        style = cast_voice(lang, speaker_service.voice_for(video_id, seg["start"], seg["end"]))
+    else:
+        style = SpeechStyle(voice=voice)
+    return fit_to_window(style, seg["uzbek_text"], seg.get("max_window", seg["duration"]))
+
+
+def attach_audio(video_id: str, voice: str, lang: str, seg: dict) -> SpeechStyle:
+    """Gapga audio manzilini biriktiradi va uni sintezlaş uçun kerakli ma'lumotni eslab qoladi."""
+    style = style_for_segment(video_id, voice, lang, seg)
+    filename = tts_engine.get_audio_filename(seg["uzbek_text"], style)
+    record_audio_text(filename, seg["uzbek_text"], style)
+    seg["audio_url"] = f"/api/audio/{filename}"
+    if voice == AUTO_VOICE:
+        VOICED_SEGMENTS.setdefault((video_id, lang), {})[round(seg["start"], 2)] = seg
+    return style
 
 
 def cleanup_cache_lru(max_size_gb: float = 1.5, max_age_days: int = 14):
@@ -338,8 +362,7 @@ async def get_audio(filename: str):
                 res = await asyncio.wait_for(
                     tts_engine.generate_speech_async(
                         text=meta["text"],
-                        voice=meta["voice"],
-                        target_duration=meta.get("duration")
+                        style=meta["style"]
                     ),
                     timeout=15.0
                 )
@@ -398,8 +421,7 @@ async def tts_queue_worker():
                 try:
                     await tts_engine.generate_speech_async(
                         text=item["text"],
-                        voice=item["voice"],
-                        target_duration=item.get("duration")
+                        style=item["style"]
                     )
                 except Exception as e:
                     logger.warning("[TTS Queue] Sintez xatosi (%s): %s", filename, e)
@@ -413,7 +435,7 @@ async def tts_queue_worker():
             await asyncio.sleep(0.1)
 
 
-def enqueue_segments_for_tts(video_id: str, segments: list[dict], voice: str):
+def enqueue_segments_for_tts(video_id: str, segments: list[dict], voice: str, lang: str):
     """Segmentlarni fonda sintezlaş navbatiga qöşiş."""
     global TTS_WORKER_TASK
     if TTS_WORKER_TASK is None or TTS_WORKER_TASK.done():
@@ -423,8 +445,12 @@ def enqueue_segments_for_tts(video_id: str, segments: list[dict], voice: str):
         text = seg.get("uzbek_text", "").strip()
         if not text:
             continue
-        max_win = seg.get("max_window", seg.get("duration", 3.0))
-        filename = tts_engine.get_audio_filename(text, voice, max_win)
+        # Suxandoni hali aniqlanmagan gapni oldindan sintezlaş behuda: ovozi almaşişi mumkin.
+        # Navbati kelib qolsa /api/audio uni talab böyiça yaratadi.
+        if voice == AUTO_VOICE and speaker_service.is_pending(video_id, seg["start"], seg["end"]):
+            continue
+        style = attach_audio(video_id, voice, lang, seg)
+        filename = seg["audio_url"].rsplit("/", 1)[-1]
         key = f"{video_id}_{filename}"
         if key not in ENQUEUED_AUDIO_KEYS:
             ENQUEUED_AUDIO_KEYS.add(key)
@@ -434,15 +460,8 @@ def enqueue_segments_for_tts(video_id: str, segments: list[dict], voice: str):
                     "video_id": video_id,
                     "filename": filename,
                     "text": text,
-                    "voice": voice,
-                    "duration": max_win
+                    "style": style
                 })
-
-
-async def background_synthesize_remaining(video_id: str, timeline_segments: list[dict], voice: str, start_index: int = 0):
-    """Qolgan barça gaplarning audiosini navbat orqali töliq sintezlaş."""
-    segs = timeline_segments[start_index:] if start_index > 0 else timeline_segments
-    enqueue_segments_for_tts(video_id, segs, voice)
 
 
 ACTIVE_AI_WORKERS: set[str] = set()
@@ -503,8 +522,8 @@ async def background_continuous_ai_worker(
                 logger.info("[Continuous AI] %s töxtatildi, yangi video: %s", video_id, CURRENT_ACTIVE_VIDEO_ID)
                 break
 
-            # Partiya ölçami: Hugging Face CPU uçun 6 ta gap (tez va yengil), OpenAI/OpenRouter uçun 10 ta gap
-            batch_size = 10 if target_engine in ["openai", "openrouter"] else (6 if target_engine == "huggingface" else 12)
+            # Partiya ölçami: Hugging Face CPU uçun 6 ta gap (tez va yengil), OpenAI/OpenRouter uçun 25 ta gap (bepul tarif kuniga 50 sörov)
+            batch_size = 25 if target_engine in ["openai", "openrouter"] else (6 if target_engine == "huggingface" else 12)
             batch = future_segments[curr_idx:curr_idx + batch_size]
 
             try:
@@ -536,11 +555,6 @@ async def background_continuous_ai_worker(
                 mod = seg.get("model", target_model)
 
                 uz_max_window = seg.get("max_window", seg.get("duration", 3.0))
-                filename = tts_engine.get_audio_filename(uz_text, voice, uz_max_window)
-                audio_url = f"/api/audio/{filename}"
-
-                record_audio_text(filename, uz_text, voice, uz_max_window)
-
                 upgraded_batch.append({
                     "start": seg["start"],
                     "end": seg["end"],
@@ -550,17 +564,16 @@ async def background_continuous_ai_worker(
                     "original_text": seg.get("original_text", ""),
                     "uzbek_text": uz_text,
                     "source": src,
-                    "model": mod,
-                    "audio_url": audio_url
+                    "model": mod
                 })
+                attach_audio(video_id, voice, t_lang, upgraded_batch[-1])
 
             # Dastlabki 2 ta audio faylni tezkor sintezlaş
             tts_count = min(2, len(upgraded_batch))
             tts_tasks = [
                 tts_engine.generate_speech_async(
                     text=upgraded_batch[j]["uzbek_text"],
-                    voice=voice,
-                    target_duration=upgraded_batch[j].get("max_window", upgraded_batch[j]["duration"])
+                    style=style_for_segment(video_id, voice, t_lang, upgraded_batch[j])
                 )
                 for j in range(tts_count)
             ]
@@ -589,10 +602,7 @@ async def background_continuous_ai_worker(
                             trim_text = " ".join(cw[k:]).strip()
                             if trim_text and re.search(r'[\w\u0400-\u04FF]', trim_text):
                                 cur_timeline[ci + 1]["uzbek_text"] = trim_text
-                                m_win = cur_timeline[ci + 1].get("max_window", cur_timeline[ci + 1].get("duration", 3.0))
-                                fn = tts_engine.get_audio_filename(trim_text, voice, m_win)
-                                cur_timeline[ci + 1]["audio_url"] = f"/api/audio/{fn}"
-                                record_audio_text(fn, trim_text, voice, m_win)
+                                attach_audio(video_id, voice, t_lang, cur_timeline[ci + 1])
                             break
             for idx, s in enumerate(cur_timeline):
                 s["index"] = idx
@@ -608,7 +618,7 @@ async def background_continuous_ai_worker(
             )
 
             # Barça audio fayllarni navbat orqali fonda töliq sintezlaş
-            enqueue_segments_for_tts(video_id, upgraded_batch, voice)
+            enqueue_segments_for_tts(video_id, upgraded_batch, voice, t_lang)
 
             # Pacing: OpenRouter bepul limitiga tuşmaslik uçun 1.8s kutiş
             sleep_time = 1.8 if target_engine == "openrouter" else 0.1
@@ -645,6 +655,9 @@ def get_dub_upgrades(
     if data and data.get("timeline") and since and data["timestamp"] <= since:
         return {"has_upgrade": False, "unchanged": True, "timeline": [], "timestamp": data["timestamp"]}
     if data and data.get("timeline"):
+        if voice == AUTO_VOICE:
+            for seg in data["timeline"]:
+                attach_audio(video_id.strip(), voice, t_lang, seg)
         return {
             "has_upgrade": True,
             "timeline": data["timeline"],
@@ -654,6 +667,33 @@ def get_dub_upgrades(
             "timestamp": data["timestamp"]
         }
     return {"has_upgrade": False, "timeline": []}
+
+
+@app.get("/api/dub/voices")
+async def get_dub_voices(video_id: str, target_lang: str = "uz", position: float = 0.0, since: int = -1):
+    """
+    Avto rejimda suxandoni aniqlangan gaplarning yangi audio manzillari.
+
+    `since` — mijoz oxirgi olgan versiya: özgariş bölmasa gaplar qayta yuborilmaydi.
+    """
+    video_id, lang = video_id.strip(), target_lang.strip().lower()
+    if CURRENT_ACTIVE_VIDEO_ID == video_id:
+        speaker_service.start(video_id, max(0.0, position))
+    state = speaker_service.status(video_id)
+    if state["version"] == since:
+        return {**state, "segments": []}
+    ready = [
+        seg for start, seg in sorted(VOICED_SEGMENTS.get((video_id, lang), {}).items())
+        if position - 10 <= start <= position + VOICE_LOOKAHEAD_SECONDS
+        and not speaker_service.is_pending(video_id, seg["start"], seg["end"])
+    ]
+    segments = []
+    for seg in ready:
+        style = attach_audio(video_id, AUTO_VOICE, lang, seg)
+        segments.append({"start": seg["start"], "uzbek_text": seg["uzbek_text"],
+                         "audio_url": seg["audio_url"], "voice": style.voice})
+    enqueue_segments_for_tts(video_id, ready, AUTO_VOICE, lang)
+    return {**state, "segments": segments}
 
 
 @app.post("/api/dub")
@@ -715,15 +755,16 @@ async def process_video_dub(req: DubRequest):
                 old_task.cancel()
         ACTIVE_AI_TASKS.clear()
         ACTIVE_AI_WORKERS.clear()
+        VOICED_SEGMENTS.clear()
 
     CURRENT_ACTIVE_VIDEO_ID = video_id
 
-    voice = req.voice or (
-        "uz-UZ-SardorNeural" if target_lang in ["uz", "kaa"] else (
-            "ru-RU-DmitryNeural" if target_lang == "ru" else "en-US-GuyNeural"
-        )
-    )
+    voice = req.voice or default_voice(target_lang)
     c_time = max(0.0, float(req.current_time or 0.0))
+    if voice == AUTO_VOICE:
+        speaker_service.start(video_id, c_time)
+    else:
+        speaker_service.stop()
     # Tezkor (0.3s) boşlaş uçun dastlabki oyna 45-60 sekund (8-15 ta gap) böladi
     w_secs = max(35.0, min(90.0, float(req.window_seconds or 45.0)))
 
@@ -776,6 +817,8 @@ async def process_video_dub(req: DubRequest):
     # TÖĞRIDAN-TÖĞRI 100% AI TIMELINE QAYTARAMIZ!
     if needs_ai_upgrade and len(ready_ai_segments) == len(window_segments) and len(window_segments) > 0:
         timeline = ready_ai_segments
+        for seg in timeline:
+            attach_audio(video_id, voice, target_lang, seg)
         ai_count = len(timeline)
         oa_count = sum(1 for t in timeline if t.get("source") == "openai")
         hf_count = sum(1 for t in timeline if t.get("source") == "huggingface")
@@ -801,7 +844,7 @@ async def process_video_dub(req: DubRequest):
             "warnings": [],
             "timeline": timeline
         }
-        enqueue_segments_for_tts(video_id, timeline, voice)
+        enqueue_segments_for_tts(video_id, timeline, voice, target_lang)
         return result
 
     # Manba tilini aniqlaş (har qanday til: ingliz, rus, turk, nemis, ispan, arab va b.)
@@ -852,11 +895,6 @@ async def process_video_dub(req: DubRequest):
         used_model = seg.get("model", init_model)
         uz_max_window = seg.get("max_window", seg.get("duration", 3.0))
 
-        filename = tts_engine.get_audio_filename(uz_text, voice, uz_max_window)
-        audio_url = f"/api/audio/{filename}"
-
-        record_audio_text(filename, uz_text, voice, uz_max_window)
-
         timeline.append({
             "index": i,
             "start": seg["start"],
@@ -867,9 +905,9 @@ async def process_video_dub(req: DubRequest):
             "original_text": seg["original_text"],
             "uzbek_text": uz_text,
             "source": source_engine,
-            "model": used_model,
-            "audio_url": audio_url
+            "model": used_model
         })
+        attach_audio(video_id, voice, target_lang, timeline[-1])
 
     # Backend darajasida timeline dublikatlarini qat'iy tozalaş
     deduped_timeline = []
@@ -900,10 +938,7 @@ async def process_video_dub(req: DubRequest):
                     trimmed = " ".join(curr_w[k:]).strip()
                     if trimmed and re.search(r'[\w\u0400-\u04FF]', trimmed):
                         s["uzbek_text"] = trimmed
-                        max_win = s.get("max_window", s.get("duration", 3.0))
-                        fname = tts_engine.get_audio_filename(s["uzbek_text"], voice, max_win)
-                        s["audio_url"] = f"/api/audio/{fname}"
-                        record_audio_text(fname, s["uzbek_text"], voice, max_win)
+                        attach_audio(video_id, voice, target_lang, s)
                     break
 
         deduped_timeline.append(s)
@@ -918,8 +953,7 @@ async def process_video_dub(req: DubRequest):
             await asyncio.wait_for(
                 tts_engine.generate_speech_async(
                     text=timeline[0]["uzbek_text"],
-                    voice=voice,
-                    target_duration=timeline[0].get("max_window", timeline[0]["duration"])
+                    style=style_for_segment(video_id, voice, target_lang, timeline[0])
                 ),
                 timeout=3.5
             )
@@ -931,7 +965,7 @@ async def process_video_dub(req: DubRequest):
     # Qolgan barça gaplarning audiosini fonda töliq va ketma-ket sintezlab boriş
     next_start_idx = 1 if first_synthesized else 0
     if len(timeline) > next_start_idx:
-        enqueue_segments_for_tts(video_id, timeline[next_start_idx:], voice)
+        enqueue_segments_for_tts(video_id, timeline[next_start_idx:], voice, target_lang)
 
     # 5. 2-BOSQICH: Agar AI tanlangan bölsa (va bir xil til bölmasa!), butun videoni uzluksiz fonda AI ga tarjima qilamiz!
     if needs_ai_upgrade and not is_same_lang:

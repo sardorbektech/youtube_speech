@@ -18,6 +18,16 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     await chrome.storage.local.set({ securityToken: token });
   }
 
+  // Eski standart ovoz (Sardor) avtomatik saqlangan edi: bir marta yangi avto rejimga ötkazamiz
+  const { voice, voiceAutoMigrated } = await chrome.storage.local.get(["voice", "voiceAutoMigrated"]);
+  if (!voiceAutoMigrated) {
+    const oldDefaults = ["uz-UZ-SardorNeural", "ru-RU-DmitryNeural", "en-US-GuyNeural"];
+    await chrome.storage.local.set({
+      voiceAutoMigrated: true,
+      ...(oldDefaults.includes(voice) ? { voice: "auto" } : {})
+    });
+  }
+
   addDiagnosticLog("system", `Kengaytma o'rnatildi/yangilandi: ${details.reason} (v${chrome.runtime.getManifest().version})`);
 });
 

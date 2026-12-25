@@ -417,7 +417,7 @@ def test_openai_translate_segments_with_key(monkeypatch):
     translator = UzbekTranslator()
     translator.cache = {}
 
-    def mock_oa(texts, api_key, model, target_lang="uz", source_lang="auto", video_title="", max_retries=2):
+    def mock_oa(texts, api_key, model, target_lang="uz", source_lang="auto", video_title="", max_retries=2, **kwargs):
         return [f"OA_{t}" for t in texts], None
 
     monkeypatch.setattr(translator, "translate_with_openai", mock_oa)
@@ -442,7 +442,7 @@ def test_openai_default_model_is_luna(monkeypatch):
     translator.cache = {}
     passed_model = []
 
-    def mock_oa(texts, api_key, model="gpt-5.6-luna", target_lang="uz", source_lang="auto", video_title="", max_retries=2):
+    def mock_oa(texts, api_key, model="gpt-5.6-luna", target_lang="uz", source_lang="auto", video_title="", max_retries=2, **kwargs):
         passed_model.append(model)
         return [f"OA_{t}" for t in texts], None
 

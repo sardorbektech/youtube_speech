@@ -26,10 +26,6 @@ os.makedirs(TRANSCRIPT_CACHE_DIR, exist_ok=True)
 PHONETIC_AND_IDIOM_FIXES = [
     (r'\bthrow pick\b', 'Anthropic'),
     (r'\bthro pick\b', 'Anthropic'),
-    (r'\bclaude fable\b', 'Claude Sonnet'),
-    (r'\bfable 5\b', 'Sonnet 3.5'),
-    (r'\bkimmy k3\b', 'Kimi K1.5'),
-    (r'\bkimiko 3\b', 'Kimi K1.5'),
     (r'\bscratching our heads\b', 'puzzled and wondering'),
     (r'\bgetting our cake and eating it\b', 'getting both benefits at once'),
     (r'\bhave our cake and eat it\b', 'getting both benefits at once'),
@@ -132,6 +128,15 @@ def clean_and_normalize_text(text: str, preserve_speaker_turn: bool = False) -> 
     return remove_internal_stutters(text)
 
 
+def _starts_speaker_turn(text: str) -> bool:
+    """Matn yangi odam gapi bilan boşlanganini subtitr belgisidan aniqlaydi."""
+    return (
+        text.startswith(">>")
+        or bool(re.match(r'^[-–—]\s+[A-Za-z\u0400-\u04FF]', text))
+        or bool(re.match(r'^(?:[A-Z][a-zA-Z0-9\s]{1,15}|Speaker\s*\d+|Host|Guest):\s*', text))
+    )
+
+
 def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min_dur: float = 1.4) -> list[dict]:
     """
     Subtitrlarni ustma-ustlikdan, takroriy gaplardan va rolling-window qaytariqlaridan
@@ -151,7 +156,7 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
     cleaned_items = []
     for c in expanded_snippets:
         orig_text = c.get('text', '')
-        has_speaker_marker = bool(re.match(r'^(?:>>|[-–—]\s+|[A-Z][a-zA-Z0-9\s]{1,15}:)', orig_text.strip()))
+        has_speaker_marker = bool(c.get('speaker_turn')) or bool(re.match(r'^(?:>>|[-–—]\s+|[A-Z][a-zA-Z0-9\s]{1,15}:)', orig_text.strip()))
         t = clean_and_normalize_text(orig_text, preserve_speaker_turn=True)
         if not t or not re.search(r'[\w\u0400-\u04FF]', t):
             continue
@@ -221,20 +226,18 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
     c_start = None
     c_end = None
     c_words = []
+    c_turn = False
 
     for item in deduped:
         if c_start is None:
             c_start = item['start']
             c_end = item['end']
             c_words = [item['text']]
+            c_turn = _starts_speaker_turn(item['text'])
             continue
 
         text_lower = item['text'].lower()
-        is_speaker_turn = (
-            item['text'].startswith(">>")
-            or bool(re.match(r'^[-–—]\s+[A-Za-z\u0400-\u04FF]', item['text']))
-            or bool(re.match(r'^(?:[A-Z][a-zA-Z0-9\s]{1,15}|Speaker\s*\d+|Host|Guest):\s*', item['text']))
-        )
+        is_speaker_turn = _starts_speaker_turn(item['text'])
         starts_new_clause = any(text_lower.startswith(starter) for starter in TRANSITION_STARTERS)
         ends_with_q = bool(re.search(r'\?\s*$', c_words[-1]))
         ends_with_punct = bool(re.search(r'[.!?]\s*$', c_words[-1]))
@@ -271,11 +274,13 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
                     'start': round(c_start, 2),
                     'end': round(c_end, 2),
                     'duration': round(max(0.4, c_end - c_start), 2),
-                    'text': full_txt
+                    'text': full_txt,
+                    'speaker_turn': c_turn
                 })
             c_start = item['start']
             c_end = item['end']
             c_words = [item['text']]
+            c_turn = is_speaker_turn
         else:
             c_words.append(item['text'])
             c_end = max(c_end, item['end'])
@@ -287,7 +292,8 @@ def clean_and_semantic_group(raw_snippets: list[dict], max_dur: float = 6.0, min
                 'start': round(c_start, 2),
                 'end': round(c_end, 2),
                 'duration': round(max(0.4, c_end - c_start), 2),
-                'text': full_txt
+                'text': full_txt,
+                'speaker_turn': c_turn
             })
 
     # 5. Gap darajasidagi qat'iy deduplikatsiya

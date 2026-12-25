@@ -1,0 +1,218 @@
+"""Suxandon ajratiş, ovoz tanlaş, ohang va audio keş testlari (taşqi xizmatlarsiz)."""
+
+import threading
+import time
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import server, tts_engine as tts_module
+from backend.diarization.audio_source import AudioUnavailableError
+from backend.diarization.service import AUDIO_FAILED, MODEL_MISSING, SpeakerService
+from backend.diarization.speaker_map import SegmentVoice, SpeakerMap, Turn
+from backend.diarization.voice_profile import SAMPLE_RATE, classify_gender, pitch_histogram, pitch_track
+from backend.prosody import offsets_from_deviation
+from backend.speech_style import MAX_RATE, SpeechStyle, fit_to_window, max_chars
+from backend.transcriber import clean_and_semantic_group
+from backend.voice_casting import cast_voice
+
+VIDEO = "abcdefghijk"
+
+
+def _voice(pitch: float, seconds: float = 3.0) -> np.ndarray:
+    t = np.arange(int(seconds * SAMPLE_RATE)) / SAMPLE_RATE
+    return sum(np.sin(2 * np.pi * pitch * k * t) / k for k in range(1, 6)).astype(np.float32) * 0.2
+
+
+@pytest.mark.parametrize(("pitch", "gender"), [(110, "male"), (135, "male"), (200, "female"), (230, "female")])
+def test_gender_from_pitch(pitch, gender):
+    pitches = pitch_track(_voice(pitch))
+    assert np.median(pitches) == pytest.approx(pitch, rel=0.03)
+    assert classify_gender(pitch_histogram(pitches)) == gender
+
+
+def test_gender_is_unknown_without_enough_speech():
+    assert classify_gender(pitch_histogram(np.array([200.0] * 5))) == "unknown"
+    assert len(pitch_track(np.zeros(SAMPLE_RATE, np.float32))) == 0
+
+
+def test_same_speaker_is_recognized_across_chunks():
+    result = SpeakerMap()
+    male, female = pitch_histogram(np.full(100, 110.0)), pitch_histogram(np.full(100, 210.0))
+    assert result.match_speaker(np.array([1.0, 0.0, 0.1]), male) == 0
+    assert result.match_speaker(np.array([0.0, 1.0, 0.0]), female) == 1
+    assert result.match_speaker(np.array([0.9, 0.1, 0.1]), male) == 0
+    assert result.match_speaker(np.array([0.0, 0.0, 1.0]), male) == 2
+    assert [(s.gender, s.rank) for s in result.speakers] == [("male", 0), ("female", 0), ("male", 1)]
+
+
+def test_segment_voice_uses_the_longest_overlap():
+    result = SpeakerMap(chunks=[0])
+    result.match_speaker(np.array([1.0, 0.0]), pitch_histogram(np.full(100, 110.0)))
+    result.match_speaker(np.array([0.0, 1.0]), pitch_histogram(np.full(100, 210.0)))
+    result.turns = [Turn(0, 5, 0), Turn(5, 10, 1)]
+    assert result.voice_for(4, 9).gender == "female"
+    assert result.voice_for(1, 5.5).gender == "male"
+    assert result.voice_for(50, 55) is None
+    assert SpeakerMap.from_dict(result.to_dict()) == result
+
+
+def test_casting_by_gender_and_speaker():
+    man, second_man, woman = (SegmentVoice(i, g, r, 0, 0) for i, (g, r) in
+                              enumerate([("male", 0), ("male", 1), ("female", 0)]))
+    assert cast_voice("uz", man).voice == "uz-UZ-SardorNeural"
+    assert cast_voice("uz", woman).voice == "uz-UZ-MadinaNeural"
+    assert cast_voice("ru", woman).voice == "ru-RU-SvetlanaNeural"
+    assert cast_voice("uz", man).pitch != cast_voice("uz", second_man).pitch
+    assert cast_voice("en", None) == SpeechStyle(voice="en-US-GuyNeural")
+
+
+def test_prosody_is_subtle_and_directional():
+    excited, calm = offsets_from_deviation(30, 30), offsets_from_deviation(-30, -30)
+    assert (excited.pitch, excited.volume, excited.rate) == (12, 15, 6)
+    assert (calm.pitch, calm.volume, calm.rate) == (-12, -15, -6)
+    assert offsets_from_deviation(0.1, 0.2) == offsets_from_deviation(0, 0)
+
+
+def test_rate_never_exceeds_the_natural_limit():
+    style = SpeechStyle()
+    assert fit_to_window(style, "Salom", 5.0).rate == 0
+    assert fit_to_window(style, "a" * 60, 3.4).rate == 10
+    assert fit_to_window(style, "a" * 500, 1.0).rate == MAX_RATE
+    assert max_chars(3.0) < max_chars(6.0)
+
+
+def test_audio_cache_name_depends_on_style():
+    names = {tts_module.tts_engine.get_audio_filename("Salom", s) for s in
+             (SpeechStyle(), SpeechStyle(pitch=3), SpeechStyle(rate=5), SpeechStyle(voice="uz-UZ-MadinaNeural"))}
+    assert len(names) == 4
+    assert all(server.AUDIO_FILENAME_RE.fullmatch(n) for n in names)
+
+
+@pytest.mark.asyncio
+async def test_failed_female_voice_never_falls_back_to_male(monkeypatch, tmp_path):
+    used = []
+
+    class FailingSpeech:
+        def __init__(self, text, voice, **kwargs):
+            used.append(voice)
+
+        async def save(self, path):
+            raise ConnectionError("403")
+
+    async def no_wait(_):
+        return None
+
+    monkeypatch.setattr(tts_module, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tts_module.edge_tts, "Communicate", FailingSpeech)
+    monkeypatch.setattr(tts_module.asyncio, "sleep", no_wait)
+    result = await tts_module.UzbekTTSEngine().generate_speech_async("Salom", SpeechStyle(voice="uz-UZ-MadinaNeural"))
+    assert result is None
+    assert set(used) == {"uz-UZ-MadinaNeural"}
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_speaker_turn_survives_the_transcript_cache():
+    raw = [{"start": 0, "duration": 1.0, "text": "Do you like it"}, {"start": 1.0, "duration": 1.0, "text": ">> yes I do"}]
+    first = clean_and_semantic_group(raw)
+    again = clean_and_semantic_group(first)
+    assert [s["speaker_turn"] for s in again] == [False, True]
+    assert [s["text"] for s in again] == [s["text"] for s in first]
+
+
+class _FakeAnalyzer:
+    def process(self, samples, offset, result):
+        speaker = result.match_speaker(np.array([1.0, 0.0]), pitch_histogram(np.full(100, 210.0)))
+        result.turns.append(Turn(offset, offset + 120, speaker))
+
+
+def _service(tmp_path, chunks=3, downloader=None, factory=_FakeAnalyzer, seen=None):
+    def decoder(path, start, seconds):
+        if seen is not None:
+            seen.append(int(start // 120))
+        return np.ones(10) if start < chunks * 120 else np.array([])
+
+    return SpeakerService(str(tmp_path), factory, downloader or (lambda *_: "audio"), decoder)
+
+
+def _wait(service, status):
+    deadline = time.time() + 5
+    while service.status(VIDEO)["status"] != status and time.time() < deadline:
+        time.sleep(0.01)
+    assert service.status(VIDEO)["status"] == status
+
+
+def test_analysis_starts_at_the_playback_position_and_is_cached(tmp_path):
+    seen = []
+    service = _service(tmp_path, seen=seen)
+    service.start(VIDEO, 130)
+    _wait(service, "done")
+    assert seen == [1, 2, 3, 0]
+    assert service.voice_for(VIDEO, 10, 12).gender == "female"
+
+    cached = _service(tmp_path, factory=lambda: pytest.fail("cache was not used"))
+    cached.start(VIDEO, 0)
+    assert cached.status(VIDEO)["status"] == "done"
+
+
+def test_missing_audio_or_model_is_reported(tmp_path):
+    def blocked(*_):
+        raise AudioUnavailableError("403")
+
+    def no_models():
+        raise FileNotFoundError("models")
+
+    service = _service(tmp_path, downloader=blocked)
+    service.start(VIDEO, 0)
+    _wait(service, "failed")
+    assert service.status(VIDEO)["error"] == AUDIO_FAILED
+    assert not service.is_pending(VIDEO, 0, 3)
+    assert service.voice_for(VIDEO, 0, 3) is None
+
+    service = _service(tmp_path, factory=no_models)
+    service.start(VIDEO, 0)
+    _wait(service, "failed")
+    assert service.status(VIDEO)["error"] == MODEL_MISSING
+
+
+def test_unsafe_video_id_never_reaches_the_file_system(tmp_path):
+    service = _service(tmp_path, downloader=lambda *_: pytest.fail("must not download"))
+    service.start("../../evil", 0)
+    assert service.status("../../evil")["status"] == "failed"
+
+
+def test_voices_endpoint_returns_the_recast_audio(tmp_path, monkeypatch):
+    release = threading.Event()
+
+    def slow_download(*_):
+        release.wait(5)
+        return "audio"
+
+    service = _service(tmp_path, downloader=slow_download)
+    monkeypatch.setattr(server, "speaker_service", service)
+    monkeypatch.setattr(server, "CURRENT_ACTIVE_VIDEO_ID", VIDEO)
+    monkeypatch.setattr(server, "VOICED_SEGMENTS", {})
+    monkeypatch.setattr(server, "enqueue_segments_for_tts", lambda *_: None)
+    service.start(VIDEO, 0)
+    segment = {"start": 1.0, "end": 3.0, "duration": 2.0, "uzbek_text": "Salom"}
+    server.attach_audio(VIDEO, "auto", "uz", segment)
+    before = segment["audio_url"]
+    client = TestClient(server.app)
+    url = f"/api/dub/voices?video_id={VIDEO}&target_lang=uz&position=0"
+    assert client.get(url).json()["segments"] == []
+    release.set()
+    _wait(service, "done")
+    data = client.get(url).json()
+    assert data["segments"][0]["voice"] == "uz-UZ-MadinaNeural"
+    assert data["segments"][0]["audio_url"] != before
+    assert client.get(f"{url}&since={data['version']}").json()["segments"] == []
+
+
+def test_llm_request_carries_length_limits():
+    from backend.translator import _build_prompt_items
+
+    assert _build_prompt_items(["a", "b"], {"a": 20}) == [
+        {"id": 0, "text": "a", "max_chars": 20}, {"id": 1, "text": "b"}]
+
+

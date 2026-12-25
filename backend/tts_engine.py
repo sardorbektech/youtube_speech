@@ -3,7 +3,7 @@
 - uz-UZ-SardorNeural (Sardor - Erkak) Standart
 - uz-UZ-MadinaNeural (Madina - Ayol)
 - Dublikat generatsiyani oldini oluvçi in-flight task qulfi.
-- FFmpeg atempo time-stretching async thread da bajariladi (event loop bloklanmaydi).
+- Tezlik Edge'ning öz `rate` parametri bilan beriladi, FFmpeg faqat çetdagi sukunatni kesadi.
 """
 
 import asyncio
@@ -13,17 +13,24 @@ import os
 import re
 import shutil
 import subprocess
-import time
+import uuid
+from dataclasses import replace
 
 import edge_tts
 
 from .logger import get_logger
+from .speech_style import DEFAULT_VOICE, SpeechStyle, estimate_duration
 from .uzbek_normalizer import normalize_uzbek_for_edge_tts
 
 logger = get_logger("tts")
 
 AUDIO_CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cache", "audio"))
 os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
+
+# Audio tayyorlaş usuli özgarsa oşiriladi, eski fayllar qayta işlatilmaydi
+CACHE_VERSION = "v8"
+MIN_AUDIO_BYTES = 1000
+SYNTHESIS_ATTEMPTS = 3
 
 VOICES = [
     # 1-variant: Microsoft Edge TTS (Bulutli / Cloud)
@@ -63,35 +70,24 @@ def get_audio_duration(file_path: str) -> float:
         return 0.0
 
 
-def _run_ffmpeg_atempo(input_file: str, output_file: str, speed_ratio: float):
-    """FFmpeg ni alohida oqimda işga tuşiriş (ovoz balandligi/pitch buzilmaydi)."""
-    ratio = min(max(speed_ratio, 0.92), 1.35)
-    temp_stretched = output_file + f".tmp_{int(time.time()*1000)}.mp3"
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i", input_file,
-        "-filter:a", f"atempo={ratio:.3f}",
-        "-vn",
-        temp_stretched
-    ]
+# Edge har bir audioga boşida ~0.2 s, oxirida ~0.85 s sukunat qöşadi: u gapni bekorga "uzun" qilib körsatadi
+TRIM_FILTER = (
+    "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05,areverse,"
+    "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.1,areverse"
+)
+
+
+def trim_silence(input_file: str, output_file: str) -> None:
+    """Audio boşi va oxiridagi sukunatni kesadi; FFmpeg xato bersa asl audio saqlanadi."""
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", input_file, "-af", TRIM_FILTER, "-b:a", "48k", "-f", "mp3", output_file]
     try:
-        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5.0)
-        for _ in range(5):
-            try:
-                if os.path.exists(output_file):
-                    os.remove(output_file)
-                shutil.move(temp_stretched, output_file)
-                break
-            except Exception:
-                time.sleep(0.05)
-    except Exception as e:
-        logger.warning("[TTS FFmpeg] Xatolik: %s", e)
-        try:
-            if os.path.exists(temp_stretched):
-                os.remove(temp_stretched)
-        except Exception:
-            pass
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=10.0)
+        if os.path.getsize(output_file) > MIN_AUDIO_BYTES:
+            return
+        logger.warning("[TTS] Trimmed audio is empty, keeping the original")
+    except (OSError, subprocess.SubprocessError) as e:
+        logger.warning("[TTS] Silence trim failed, keeping the original: %s", e)
+    shutil.copyfile(input_file, output_file)
 
 
 def create_silent_mp3(file_path: str, duration: float = 0.5) -> bool:
@@ -115,166 +111,100 @@ def create_silent_mp3(file_path: str, duration: float = 0.5) -> bool:
 
 
 class UzbekTTSEngine:
-    def __init__(self):
-        self.default_voice = "uz-UZ-SardorNeural"
-        self._sem = None
+    """Edge TTS orqali gaplarni ovozlaştiradi va natijani diskda keşlaydi."""
 
-    def _get_semaphore(self):
+    def __init__(self) -> None:
+        self._sem: asyncio.Semaphore | None = None
+
+    def _get_semaphore(self) -> asyncio.Semaphore:
         if self._sem is None:
             self._sem = asyncio.Semaphore(2)
         return self._sem
 
-    def get_audio_filename(self, text: str, voice: str, target_duration: float | None = None) -> str:
-        clean_text = text.strip()
-        active_voice = voice if voice in SUPPORTED_VOICES else self.default_voice
-        dur_tag = f"_w{round(target_duration * 2) / 2:.1f}" if (target_duration and target_duration > 0.5) else ""
-        content_hash = hashlib.md5(f"{clean_text}_{active_voice}{dur_tag}".encode()).hexdigest()
-        return f"{content_hash}.mp3"
+    def get_audio_filename(self, text: str, style: SpeechStyle) -> str:
+        """Matn va ohangga mos barqaror keş fayli nomi."""
+        content = f"{CACHE_VERSION}_{text.strip()}_{style.cache_key}"
+        return f"{hashlib.md5(content.encode()).hexdigest()}.mp3"
 
-    async def generate_speech_async(
-        self,
-        text: str,
-        voice: str = "uz-UZ-SardorNeural",
-        target_duration: float | None = None
-    ) -> dict[str, any] | None:
+    async def generate_speech_async(self, text: str, style: SpeechStyle | None = None) -> dict[str, any] | None:
+        """Matnni berilgan ohangda ovozlaştiradi.
+
+        Args:
+            text: Öqiladigan matn.
+            style: Ovoz va ohang; None bölsa standart ovoz.
+
+        Returns:
+            Fayl nomi, yöli va davomiyligi; sintez bölmasa None.
+        """
         clean_text = text.strip()
         if not clean_text:
             return None
+        style = style or SpeechStyle()
+        if style.voice not in SUPPORTED_VOICES:
+            logger.warning("[TTS] Unsupported voice %s, using the default", style.voice)
+            style = replace(style, voice=DEFAULT_VOICE)
 
-        active_voice = voice if voice in SUPPORTED_VOICES else self.default_voice
+        filename = self.get_audio_filename(clean_text, style)
+        path = os.path.join(AUDIO_CACHE_DIR, filename)
+        if os.path.exists(path) and os.path.getsize(path) > MIN_AUDIO_BYTES:
+            return await self._describe(filename, clean_text, cached=True)
 
-        # Keş kaliti va fayl nomi
-        final_filename = self.get_audio_filename(clean_text, active_voice, target_duration)
-        content_hash = final_filename.replace(".mp3", "")
-        final_path = os.path.join(AUDIO_CACHE_DIR, final_filename)
+        # Şu faylni boşqa sörov yaratayotgan bölsa, öşani kutamiz
+        if filename in IN_FLIGHT_TASKS:
+            return await asyncio.shield(IN_FLIGHT_TASKS[filename])
 
-        # 1. Agar keşda allaqaçon mavjud bölsa
-        # (ffprobe/ffmpeg subprocess'lari event loop'ni bloklamasligi uçun alohida oqimda işlaydi)
-        if os.path.exists(final_path) and os.path.getsize(final_path) > 1000:
-            duration = await asyncio.to_thread(get_audio_duration, final_path)
-            if duration <= 0.0:
-                duration = max(0.5, len(clean_text) * 0.075)
-            return {
-                "filename": final_filename,
-                "path": final_path,
-                "duration": round(duration, 2),
-                "cached": True
-            }
-
-        # 2. Agar ayni paytda boşqa sörov uşbu faylni generatsiya qilayotgan bölsa, öşani kutamiz!
-        if content_hash in IN_FLIGHT_TASKS:
-            try:
-                return await asyncio.shield(IN_FLIGHT_TASKS[content_hash])
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                return None
-
-        # 3. Yangi generatsiya vazifasi yaratiş
-        loop = asyncio.get_running_loop()
-        future = loop.create_future()
-        IN_FLIGHT_TASKS[content_hash] = future
-
-        # Nutqsiz belgilarni tekşiriş (masalan '>>', '...', '---', '♪')
-        has_letters = bool(re.search(r'[\w\u0400-\u04FF]', clean_text))
-        if not has_letters:
-            dur = max(0.5, target_duration or 1.0)
-            if await asyncio.to_thread(create_silent_mp3, final_path, dur):
-                result = {
-                    "filename": final_filename,
-                    "path": final_path,
-                    "duration": dur,
-                    "cached": False
-                }
-                if not future.done():
-                    future.set_result(result)
-                IN_FLIGHT_TASKS.pop(content_hash, None)
-                return result
-
-        temp_path = os.path.join(AUDIO_CACHE_DIR, f"temp_{content_hash}_{int(time.time()*1000)}.mp3")
-
+        future = asyncio.get_running_loop().create_future()
+        IN_FLIGHT_TASKS[filename] = future
+        result = None
         try:
-            for attempt in range(2):
-                try:
-                    sem = self._get_semaphore()
-                    async with sem:
-                        # Özbek tili fonetik normalizatsiyasi (o', g', ch, sh, kirill va sonlar)
-                        is_uzbek_voice = active_voice.startswith("uz-") or active_voice.startswith("kaa-")
-                        tts_text = normalize_uzbek_for_edge_tts(clean_text) if is_uzbek_voice else clean_text
-                        communicate = edge_tts.Communicate(tts_text, active_voice, rate="+0%")
-                        await asyncio.wait_for(communicate.save(temp_path), timeout=20.0)
-                        raw_duration = await asyncio.to_thread(get_audio_duration, temp_path)
-
-                    if raw_duration <= 0.0:
-                        raw_duration = max(0.5, len(clean_text) * 0.075)
-
-                    # Speech Alignment & Duration Fitting
-                    if target_duration and target_duration > 0.5 and raw_duration > (target_duration * 1.04):
-                        speed_ratio = min(1.40, raw_duration / target_duration)
-                        await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
-                        try:
-                            if os.path.exists(temp_path):
-                                os.remove(temp_path)
-                        except Exception:
-                            pass
-                        final_dur = await asyncio.to_thread(get_audio_duration, final_path)
-                        if final_dur <= 0.0:
-                            final_dur = round(raw_duration / speed_ratio, 2)
-                    elif target_duration and target_duration > 2.0 and raw_duration < (target_duration * 0.72):
-                        speed_ratio = max(0.92, raw_duration / target_duration)
-                        await asyncio.to_thread(_run_ffmpeg_atempo, temp_path, final_path, speed_ratio)
-                        try:
-                            if os.path.exists(temp_path):
-                                os.remove(temp_path)
-                        except Exception:
-                            pass
-                        final_dur = await asyncio.to_thread(get_audio_duration, final_path)
-                        if final_dur <= 0.0:
-                            final_dur = round(raw_duration / speed_ratio, 2)
-                    else:
-                        try:
-                            os.replace(temp_path, final_path)
-                        except Exception:
-                            for _ in range(5):
-                                try:
-                                    if os.path.exists(final_path):
-                                        os.remove(final_path)
-                                    shutil.move(temp_path, final_path)
-                                    break
-                                except Exception:
-                                    await asyncio.sleep(0.02)
-                        final_dur = raw_duration
-
-                    result = {
-                        "filename": final_filename,
-                        "path": final_path,
-                        "duration": round(final_dur, 2),
-                        "cached": False
-                    }
-                    if not future.done():
-                        future.set_result(result)
-                    return result
-                except Exception as e:
-                    err_name = type(e).__name__ if not str(e) else str(e)
-                    logger.warning("[TTS Engine] Uriniş %d (%s): %s", attempt + 1, active_voice, err_name)
-                    if attempt == 0 and active_voice != self.default_voice:
-                        active_voice = self.default_voice
-                    try:
-                        if os.path.exists(temp_path):
-                            os.remove(temp_path)
-                    except Exception as clean_err:
-                        logger.debug("Vaqtinçalik faylni öçirişda xatolik: %s", clean_err)
-                    if attempt == 0:
-                        await asyncio.sleep(0.4)
-
-            # Agar ikkala uriniş ham omadsiz bölsa, faylga sukunat YOZMAYMIZ (keşni zararlamaslik uçun)
-            if not future.done():
-                future.set_result(None)
-            return None
+            if not re.search(r'[\w\u0400-\u04FF]', clean_text):
+                created = await asyncio.to_thread(create_silent_mp3, path, 0.5)
+            else:
+                created = await self._synthesize(clean_text, style, path)
+            if created:
+                result = await self._describe(filename, clean_text, cached=False)
+            return result
         finally:
             if not future.done():
-                future.set_result(None)
-            IN_FLIGHT_TASKS.pop(content_hash, None)
+                future.set_result(result)
+            IN_FLIGHT_TASKS.pop(filename, None)
+
+    async def _describe(self, filename: str, text: str, cached: bool) -> dict[str, any]:
+        path = os.path.join(AUDIO_CACHE_DIR, filename)
+        duration = await asyncio.to_thread(get_audio_duration, path)
+        if duration <= 0.0:
+            duration = estimate_duration(text)
+        return {"filename": filename, "path": path, "duration": round(duration, 2), "cached": cached}
+
+    async def _synthesize(self, text: str, style: SpeechStyle, path: str) -> bool:
+        """Faqat söralgan ovozda sintezlaydi: boşqa ovozga ötiş suxandon jinsini almaştirib qöyadi."""
+        is_uzbek = style.voice.startswith("uz-")
+        tts_text = normalize_uzbek_for_edge_tts(text) if is_uzbek else text
+        base = os.path.join(AUDIO_CACHE_DIR, f"temp_{uuid.uuid4().hex}")
+        raw_path, trimmed_path = f"{base}_raw.mp3", f"{base}.mp3"
+        try:
+            for attempt in range(SYNTHESIS_ATTEMPTS):
+                try:
+                    async with self._get_semaphore():
+                        speech = edge_tts.Communicate(
+                            tts_text, style.voice,
+                            rate=f"{style.rate:+d}%", pitch=f"{style.pitch:+d}Hz", volume=f"{style.volume:+d}%",
+                        )
+                        await asyncio.wait_for(speech.save(raw_path), timeout=20.0)
+                    await asyncio.to_thread(trim_silence, raw_path, trimmed_path)
+                    await asyncio.to_thread(os.replace, trimmed_path, path)
+                    return True
+                except Exception as e:  # tarmoq çegarasi: aiohttp, edge_tts va fayl xatolari
+                    logger.warning("[TTS] Attempt %d failed (%s): %s: %s", attempt + 1, style.voice, type(e).__name__, str(e)[:120])
+                    if attempt + 1 < SYNTHESIS_ATTEMPTS:
+                        await asyncio.sleep(0.4 * 2**attempt)
+            # Keşni zararlamaslik uçun muvaffaqiyatsiz sintez örniga sukunat yozilmaydi
+            logger.error("[TTS] Synthesis failed for voice %s", style.voice)
+            return False
+        finally:
+            for leftover in (raw_path, trimmed_path):
+                if os.path.exists(leftover):
+                    os.remove(leftover)
 
 
 tts_engine = UzbekTTSEngine()

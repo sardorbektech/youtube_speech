@@ -1,20 +1,26 @@
 const BACKEND_URL = "http://127.0.0.1:8000";
 
+const AUTO_VOICE = { value: "auto", label: "🎭 Avto (erkak/ayol) Standart" };
+
 const VOICES_BY_LANG = {
   uz: [
-    { value: "uz-UZ-SardorNeural", label: "🌐 Sardor (Edge TTS - Erkak) Standart" },
+    AUTO_VOICE,
+    { value: "uz-UZ-SardorNeural", label: "🌐 Sardor (Edge TTS - Erkak)" },
     { value: "uz-UZ-MadinaNeural", label: "🌐 Madina (Edge TTS - Ayol)" }
   ],
   kaa: [
-    { value: "uz-UZ-SardorNeural", label: "🌐 Sardor (Edge TTS - Standart)" },
-    { value: "uz-UZ-MadinaNeural", label: "🌐 Madina (Edge TTS)" }
+    AUTO_VOICE,
+    { value: "uz-UZ-SardorNeural", label: "🌐 Sardor (Edge TTS - Erkak)" },
+    { value: "uz-UZ-MadinaNeural", label: "🌐 Madina (Edge TTS - Ayol)" }
   ],
   ru: [
-    { value: "ru-RU-DmitryNeural", label: "🌐 Дмитрий (Мужской) Standart" },
+    AUTO_VOICE,
+    { value: "ru-RU-DmitryNeural", label: "🌐 Дмитрий (Мужской)" },
     { value: "ru-RU-SvetlanaNeural", label: "🌐 Светлана (Женский)" }
   ],
   en: [
-    { value: "en-US-GuyNeural", label: "🌐 Guy (Male) Standart" },
+    AUTO_VOICE,
+    { value: "en-US-GuyNeural", label: "🌐 Guy (Male)" },
     { value: "en-US-JennyNeural", label: "🌐 Jenny (Female)" }
   ]
 };
@@ -34,6 +40,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   const voiceSelect = document.getElementById("voice-select");
 
   const dubVolumeSlider = document.getElementById("dub-volume-slider");
+  const duckLevelSlider = document.getElementById("duck-level-slider");
+  const duckLevelVal = document.getElementById("duck-level-val");
+  const voiceHint = document.getElementById("voice-hint");
   const dubVolumeVal = document.getElementById("dub-volume-val");
   const subtitlesToggle = document.getElementById("subtitles-toggle");
 
@@ -112,12 +121,25 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
+  function updateVoiceHint(voice, status, speakers) {
+    if (voice !== "auto") {
+      voiceHint.textContent = "Butun video şu ovozda öqiladi.";
+    } else if (status === "running") {
+      voiceHint.textContent = "Suxandonlar aniqlanmoqda...";
+    } else if (status === "done") {
+      voiceHint.textContent = `${speakers} ta suxandon topildi.`;
+    } else {
+      voiceHint.textContent = "Avto rejim videodagi erkak va ayolni özi ajratadi.";
+    }
+  }
+
   // 1. Saqlangan sozlamalarni yuklaş
   const settings = await chrome.storage.local.get({
     dubEnabled: false,
     targetLang: "uz",
-    voice: "uz-UZ-SardorNeural",
+    voice: "auto",
     dubVolume: 100,
+    duckLevel: 35,
     showSubtitles: false,
     translationEngine: "google",
     openrouterModel: "google",
@@ -137,6 +159,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   toggleDesc.textContent = settings.dubEnabled ? "Faol (Yoqilgan)" : "Öçirilgan";
   dubVolumeSlider.value = settings.dubVolume !== undefined ? settings.dubVolume : 100;
   dubVolumeVal.textContent = `${dubVolumeSlider.value}%`;
+  duckLevelSlider.value = settings.duckLevel;
+  duckLevelVal.textContent = `${duckLevelSlider.value}%`;
   subtitlesToggle.checked = settings.showSubtitles || false;
   customModelInput.value = settings.customModelName || "";
 
@@ -345,7 +369,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             });
             await chrome.scripting.executeScript({
               target: { tabId: tab.id },
-              files: ["content/content.js"]
+              files: ["content/speech_sync.js", "content/content.js"]
             });
             processStatus.textContent = "Ulandi (Tayyor)";
           } catch (injectErr) {
@@ -457,6 +481,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             updateVoiceList(response.targetLang, response.voice);
           }
 
+          updateVoiceHint(response.voice, response.voiceStatus, response.speakerCount);
+
           if (response.warnings && response.warnings.length > 0) {
             modelWarningBox.textContent = `⚠️ ${response.warnings[0]}`;
             modelWarningBox.classList.remove("hidden");
@@ -485,6 +511,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       targetLang: targetLang,
       voice: voice,
       dubVolume: volume,
+      duckLevel: parseInt(duckLevelSlider.value, 10),
       showSubtitles: showSubs,
       translationEngine: eng,
       openrouterModel: rawSavedModel,
@@ -499,6 +526,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         targetLang: targetLang,
         voice: voice,
         dubVolume: volume,
+        duckLevel: parseInt(duckLevelSlider.value, 10),
         showSubtitles: showSubs,
         translationEngine: eng,
         openrouterModel: orModel
@@ -554,6 +582,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   dubToggle.addEventListener("change", () => {
     toggleDesc.textContent = dubToggle.checked ? "Faol (Yoqilgan)" : "Öçirilgan";
+    sendSettingsToTab();
+  });
+
+  duckLevelSlider.addEventListener("input", () => {
+    duckLevelVal.textContent = `${duckLevelSlider.value}%`;
+  });
+
+  duckLevelSlider.addEventListener("change", () => {
     sendSettingsToTab();
   });
 
