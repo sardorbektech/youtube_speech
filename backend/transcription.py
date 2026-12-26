@@ -14,6 +14,8 @@ MODEL_NAME = "base"
 MODEL_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models", "whisper"))
 CHUNK_SECONDS = 60
 CPU_THREADS = 4
+# Qöşiqdan "tanilgan" ma'nosiz sözlarda −1.3, tiniq nutqda −0.25…−0.45 çiqadi
+MIN_CONFIDENCE = -1.0
 
 AUDIO_FAILED = "Videoda subtitr yöq va audiosini ham olib bölmadi"
 RECOGNITION_FAILED = "Videoda subtitr yöq, nutqni tanib ham bölmadi"
@@ -43,9 +45,9 @@ class WhisperRecognizer:
         )
 
     def recognize(self, samples, language: str | None) -> tuple[list[tuple[float, float, str]], str]:
-        """Audio böligini gaplarga aylantiradi va aniqlangan tilni qaytaradi."""
+        """Audio böligidagi işonçli tanilgan gaplarni va aniqlangan tilni qaytaradi."""
         segments, info = self._model.transcribe(samples, language=language, vad_filter=True, beam_size=1)
-        return [(s.start, s.end, s.text.strip()) for s in segments], info.language
+        return [(s.start, s.end, s.text.strip()) for s in segments if s.avg_logprob >= MIN_CONFIDENCE], info.language
 
 
 class TranscriptionService:

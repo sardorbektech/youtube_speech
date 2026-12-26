@@ -36,8 +36,8 @@ def test_server_voices():
     # Russian voices
     res_ru = client.get("/api/voices?lang=ru")
     assert res_ru.status_code == 200
-    assert len(res_ru.json()) == 2
-    assert all(v["id"].startswith("ru-") for v in res_ru.json())
+    assert {v["gender"] for v in res_ru.json()} == {"Male", "Female"}
+    assert all(v["id"].startswith("ru-") or "Multilingual" in v["id"] for v in res_ru.json())
 
     # English voices
     res_en = client.get("/api/voices?lang=en")

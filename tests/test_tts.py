@@ -1,6 +1,10 @@
+import asyncio
 
 import pytest
+from fastapi import HTTPException
 
+from backend import server, tts_engine as tts_module
+from backend.speech_style import SpeechStyle
 from backend.tts_engine import VOICES, tts_engine
 
 
@@ -67,3 +71,47 @@ def test_clean_repeated_phrases():
     assert clean_repeated_phrases("rejimida ham hamma narsaga ega") == "rejimida ham hamma narsaga ega"
     # 4. Multi-word phrase repetition
     assert clean_repeated_phrases("Bu qimmat edi. Bu qimmat edi, lekin ajoyib edi") == "Bu qimmat edi, lekin ajoyib edi"
+
+
+def _fake_voice(monkeypatch, tmp_path, stalled):
+    calls = []
+
+    class Communicate:
+        def __init__(self, text, voice, **_):
+            calls.append(voice)
+
+        async def stream(self):
+            if len(calls) <= stalled:
+                await asyncio.sleep(5)
+            yield {"type": "audio", "data": b"x" * 3000}
+
+    monkeypatch.setattr(tts_module.edge_tts, "Communicate", Communicate)
+    monkeypatch.setattr(tts_module, "STALL_SECONDS", 0.02)
+    monkeypatch.setattr(tts_module, "RETRY_DELAY_SECONDS", 0)
+    monkeypatch.setattr(tts_module, "trim_silence", lambda raw, out: tts_module.os.replace(raw, out))
+    monkeypatch.setattr(tts_module, "get_audio_duration", lambda _: 1.0)
+    monkeypatch.setattr(tts_module, "AUDIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(server, "AUDIO_CACHE_DIR", str(tmp_path))
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_stalled_voice_connection_is_replaced_quickly(monkeypatch, tmp_path):
+    """Regressiya: rus ovozida jim qolgan ulaniş 14 soniya kutilib, gap ovozsiz qolgan."""
+    calls = _fake_voice(monkeypatch, tmp_path, stalled=2)
+    style = SpeechStyle(voice="ru-RU-DmitryNeural")
+    result = await tts_module.UzbekTTSEngine().generate_speech_async("Привет", style)
+    assert result and calls == ["ru-RU-DmitryNeural"] * 3
+
+
+@pytest.mark.asyncio
+async def test_missing_voice_is_an_error_not_silence(monkeypatch, tmp_path):
+    _fake_voice(monkeypatch, tmp_path, stalled=99)
+    engine = tts_module.UzbekTTSEngine()
+    monkeypatch.setattr(server, "tts_engine", engine)
+    style = SpeechStyle(voice="ru-RU-DmitryNeural")
+    name = engine.get_audio_filename("Привет", style)
+    monkeypatch.setitem(server.AUDIO_TEXT_MAP, name, {"text": "Привет", "style": style})
+    with pytest.raises(HTTPException) as error:
+        await server.get_audio(name)
+    assert error.value.status_code == 503 and not list(tmp_path.iterdir())

@@ -31,7 +31,12 @@ os.makedirs(AUDIO_CACHE_DIR, exist_ok=True)
 # Audio tayyorlaş usuli özgarsa oşiriladi, eski fayllar qayta işlatilmaydi
 CACHE_VERSION = "v8"
 MIN_AUDIO_BYTES = 1000
-SYNTHESIS_ATTEMPTS = 3
+# Tez suhbatda har 2 soniyada yangi gap keladi, bittasi esa 2–4 soniyada tayyor böladi
+PARALLEL_SYNTHESES = 4
+SYNTHESIS_ATTEMPTS = 5
+RETRY_DELAY_SECONDS = 0.3
+# Soğlom ulaniş 1–2 soniyada gapiradi; jim qolgani 14 soniyadan keyin baribir uziladi
+STALL_SECONDS = 5.0
 
 VOICES = [
     # 1-variant: Microsoft Edge TTS (Bulutli / Cloud)
@@ -44,6 +49,8 @@ VOICES = [
     # Rus tili
     {"id": "ru-RU-DmitryNeural", "name": "Dmitriy (Edge TTS - Erkak)", "gender": "Male", "lang": "ru", "engine": "edge", "default": True},
     {"id": "ru-RU-SvetlanaNeural", "name": "Svetlana (Edge TTS - Ayol)", "gender": "Female", "lang": "ru", "engine": "edge", "default": False},
+    {"id": "en-US-BrianMultilingualNeural", "name": "Brian (Edge TTS - Erkak, köp tilli)", "gender": "Male", "lang": "ru", "engine": "edge", "default": False},
+    {"id": "en-US-EmmaMultilingualNeural", "name": "Emma (Edge TTS - Ayol, köp tilli)", "gender": "Female", "lang": "ru", "engine": "edge", "default": False},
     # Ingliz tili
     {"id": "en-US-GuyNeural", "name": "Guy (Edge TTS - Erkak)", "gender": "Male", "lang": "en", "engine": "edge", "default": True},
     {"id": "en-US-JennyNeural", "name": "Jenny (Edge TTS - Ayol)", "gender": "Female", "lang": "en", "engine": "edge", "default": False}
@@ -119,7 +126,7 @@ class UzbekTTSEngine:
 
     def _get_semaphore(self) -> asyncio.Semaphore:
         if self._sem is None:
-            self._sem = asyncio.Semaphore(2)
+            self._sem = asyncio.Semaphore(PARALLEL_SYNTHESES)
         return self._sem
 
     def get_audio_filename(self, text: str, style: SpeechStyle) -> str:
@@ -196,6 +203,17 @@ class UzbekTTSEngine:
             duration = estimate_duration(text)
         return {"filename": filename, "path": path, "duration": round(duration, 2), "cached": cached}
 
+    @staticmethod
+    async def _receive(speech: edge_tts.Communicate, path: str) -> None:
+        """Audioni faylga yozadi; oqim jim qolsa TimeoutError beradi."""
+        loop = asyncio.get_running_loop()
+        with open(path, "wb") as f:
+            async with asyncio.timeout(STALL_SECONDS) as limit:
+                async for chunk in speech.stream():
+                    if chunk["type"] == "audio":
+                        f.write(chunk["data"])
+                        limit.reschedule(loop.time() + STALL_SECONDS)
+
     async def _synthesize(self, text: str, style: SpeechStyle, path: str) -> bool:
         """Faqat söralgan ovozda sintezlaydi: boşqa ovozga ötiş suxandon jinsini almaştirib qöyadi."""
         is_uzbek = style.voice.startswith("uz-")
@@ -210,14 +228,14 @@ class UzbekTTSEngine:
                             tts_text, style.voice,
                             rate=f"{style.rate:+d}%", pitch=f"{style.pitch:+d}Hz", volume=f"{style.volume:+d}%",
                         )
-                        await asyncio.wait_for(speech.save(raw_path), timeout=20.0)
+                        await self._receive(speech, raw_path)
                     await asyncio.to_thread(trim_silence, raw_path, trimmed_path)
                     await asyncio.to_thread(os.replace, trimmed_path, path)
                     return True
                 except Exception as e:  # tarmoq çegarasi: aiohttp, edge_tts va fayl xatolari
                     logger.warning("[TTS] Attempt %d failed (%s): %s: %s", attempt + 1, style.voice, type(e).__name__, str(e)[:120])
                     if attempt + 1 < SYNTHESIS_ATTEMPTS:
-                        await asyncio.sleep(0.4 * 2**attempt)
+                        await asyncio.sleep(RETRY_DELAY_SECONDS)
             # Keşni zararlamaslik uçun muvaffaqiyatsiz sintez örniga sukunat yozilmaydi
             logger.error("[TTS] Synthesis failed for voice %s", style.voice)
             return False

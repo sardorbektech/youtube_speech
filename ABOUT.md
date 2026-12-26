@@ -13,7 +13,7 @@ YouTube platformasidagi istalgan videoni (ma'ruzalar, intervyular, podkastlar, h
 - **Köp Tilli Dublyaj (Multilingual Target Support):**
   - 🇺🇿 **Özbekça (`uz`)**: `uz-UZ-SardorNeural` (Erkak), `uz-UZ-MadinaNeural` (Ayol).
   - 🇺🇿 **Qoraqalpoqça (`kaa`)**: Qoraqalpoq tili uçun maxsus moslaştirilgan ovoz va tarjima.
-  - 🇷🇺 **Rusça (`ru`)**: `ru-RU-DmitryNeural` (Erkak), `ru-RU-SvetlanaNeural` (Ayol).
+  - 🇷🇺 **Rusça (`ru`)**: Avto — `en-US-BrianMultilingualNeural` (Erkak), `en-US-EmmaMultilingualNeural` (Ayol); qölda — `ru-RU-DmitryNeural`, `ru-RU-SvetlanaNeural` (ulanişlari tez-tez jim uziladi).
   - 🇬🇧 **Inglizça (`en`)**: `en-US-GuyNeural` (Erkak), `en-US-JennyNeural` (Ayol).
 - **Podcast va Köp Ovozli Suhbatlarni Töğri Ajratiş (Multi-Speaker Dialogue Separation):**
   - Podkast va intervyularda YouTube subtitrlaridagi suxandon almaşiş belgilari (`>>`, `— `, `- [Katta harf]`, `Speaker 1:`, `Host:`, `Guest:`) saqlanadi va yangi suxandon çegarasi sifatida aniqlanadi.
@@ -287,11 +287,12 @@ YouTube Speaker/
 ### 4.4. `backend/tts_engine.py` — Neyron Nutq Sintezi va FFmpeg Tezlaştiriş
 - **Köp Tilli Ovozlar:**
   - `uz`: `uz-UZ-SardorNeural`, `uz-UZ-MadinaNeural`.
-  - `ru`: `ru-RU-DmitryNeural`, `ru-RU-SvetlanaNeural`.
+  - `ru`: `en-US-BrianMultilingualNeural`, `en-US-EmmaMultilingualNeural` (Avto), `ru-RU-DmitryNeural`, `ru-RU-SvetlanaNeural`.
   - `en`: `en-US-GuyNeural`, `en-US-JennyNeural`.
 - **Dublikat Generatsiya Qulfi (`IN_FLIGHT_TASKS`):**
   Bir vaqtda bir xil matn va ovoz uçun TTS sörovi kelsa, ikkinçi sörov qayta sintez qilmasdan birinçisining natijasini kutib oladi. Bu Windows tizimidagi fayl bloklanişi (`WinError 32`) va 0 baytli fayllarni yöqotadi.
 - **`SpeechStyle` (`speech_style.py`):** `voice`, `rate`, `pitch`, `volume`; keş kalitining bir qismi. `fit_to_window` gapni oynaga siğdiriş uçun faqat Edge `rate` ini oşiradi (köpi bilan +20%). `atempo` işlatilmaydi.
+- **Jim ulaniş:** 5 s audio kelmasa ulaniş yangilanadi (5 martagaça), bir vaqtda 4 ta gap sintezlanadi.
 - **Sukunatni qirqiş:** Edge klipining boşi va oxiridagi sukunat olib taşlanadi.
 - **Xato holati:** şu ovozda 3 marta uriniladi, keyin aniq xato. Boşqa ovozga ötilmaydi. `edge-tts` 7.4.2 dan eski bölsa Microsoft HTTP 403 qaytaradi.
 
@@ -301,7 +302,7 @@ YouTube Speaker/
 - **Alohida jarayon (`worker.py`):** sherpa-onnx GIL'ni uşlaydi, şuning uçun server jarayonida işlatilmaydi.
 - **`voice_casting.py`:** `voice="auto"` da erkak/ayol ovozi, bir jinsdagilar kiçik `pitch` farqi bilan; noaniq bölsa tilning standart ovozi. Jins matndan taxmin qilinmaydi.
 - **`prosody.py`:** gapning odam odatiy nutqidan farqi: `pitch` farqning 40% i (köpi bilan ±1.5 yarim ton: ortiği bitta odamni bir neçta odamdek eşittiradi), `volume` ±25%, `rate` ±12%.
-- **`transcription.py`:** subtitr topilmasa `faster-whisper` `base` (int8) 60 s böliklarda matn tayyorlaydi. Matn kamida 30 s oldinda bölganda dublyaj boşlanadi, tugagaç `cache/transcripts/` ga yoziladi.
+- **`transcription.py`:** subtitr topilmasa `faster-whisper` `base` (int8) 60 s böliklarda matn tayyorlaydi. Matn kamida 30 s oldinda bölganda dublyaj boşlanadi, tugagaç `cache/transcripts/` ga yoziladi. Işonçi past gaplar (`avg_logprob` < −1.0, odatda qöşiq) taşlanadi. Bu paytda video kutdirilmaydi: javobdagi `no_subtitles` sabab kengaytma subtitr yöqligini aytib, videoni asl holatida qöyib yuboradi.
 - **`timbre/` va `timbre_queue.py`:** ixtiyoriy "Aktyorga öxşatiş" (`similar_voice`, odatda öçiq, faqat avto ovozda). Har odamning 5–15 s nutqidan musiqasiz ovoz izi olinadi (`cache/timbre/`), kelgusi gaplar OpenVoice V2 (ONNX, CPU, alohida jarayon) bilan şu tembrga oldindan ötkaziladi. Pleyerga faqat tayyor fayl manzili beriladi, ulgurmagan yoki xato bergan gap oddiy Edge ovozida qoladi. Ohang özgarmaydi. Model `scripts/build_timbre_model.py` bilan tayyorlanadi.
 - **`background/`:** videoning nutqsiz foni. Spleeter (2 yölka, int8, CPU, alohida jarayon) 60 s stereo bölikdan ovozni ajratadi; nutq bölmagan joyda (suxandon tahlili böyiça) ovoz yölkasi saqlanadi, şuning uçun kulgi va qöşiq qoladi. Faqat joriy va keyingi ikki bölik tayyorlanadi, `cache/background/` da 500 MB gaça saqlanadi. `GET /api/background` holatni beradi va işni boşlaydi, `GET /api/background/{id}_{n}.mp3` bölikni uzatadi. Bölmasa faqat dublyaj ovozi eşitiladi va popup sababini aytadi.
 
@@ -443,7 +444,7 @@ Subtitr bölmasa va nutq hali tanilayotgan bölsa: `{"success": false, "pending"
 Gapiruvçilar tahlili holati: `status`, `error`, `speakers`, `version` va `since` dan keyin ovozi aniqlangan `segments` (`start`, `voice`, `audio_url`).
 
 ### 6.3. `GET /api/audio/{filename}`
-Sintezlangan `.mp3` faylni HTTP 206 Partial Content (Accept-Ranges) rejimida uzatadi. Agar audio hali yaratilmagan bölsa, on-demand yaratadi yoki xavfsiz sukunatli fallback qaytaradi.
+Sintezlangan `.mp3` faylni HTTP 206 Partial Content (Accept-Ranges) rejimida uzatadi. Agar audio hali yaratilmagan bölsa, on-demand yaratadi; yaratib bölmasa 503 qaytaradi va kengaytma ovoz yöqligini aytadi (sukunatli fayl qaytarilmaydi).
 
 ### 6.4. `GET /api/dub/ai-upgrade`
 Fonda `background_continuous_ai_worker` tomonidan tarjima qilingan AI segmentlarini oladi va frontend taymlaynini silliq yangilaydi.

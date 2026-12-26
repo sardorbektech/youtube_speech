@@ -4,6 +4,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -21,7 +22,7 @@ from backend.prosody import offsets_from_deviation
 from backend.sentence_builder import build_sentences
 from backend.speech_style import MAX_RATE, SpeechStyle, fit_to_window, max_chars
 from backend.transcriber import clean_and_semantic_group
-from backend.transcription import TranscriptionService
+from backend.transcription import Transcript, TranscriptionService, WhisperRecognizer
 from backend.voice_casting import cast_voice
 
 VIDEO = "abcdefghijk"
@@ -98,7 +99,7 @@ def test_casting_by_gender_and_speaker():
                               enumerate([("male", 0), ("male", 1), ("female", 0)]))
     assert cast_voice("uz", man).voice == "uz-UZ-SardorNeural"
     assert cast_voice("uz", woman).voice == "uz-UZ-MadinaNeural"
-    assert cast_voice("ru", woman).voice == "ru-RU-SvetlanaNeural"
+    assert cast_voice("ru", woman).voice == "en-US-EmmaMultilingualNeural"
     assert cast_voice("uz", man).pitch != cast_voice("uz", second_man).pitch
     assert cast_voice("en", None) == SpeechStyle(voice="en-US-GuyNeural")
 
@@ -353,6 +354,25 @@ def test_transcription_failure_is_explained():
         time.sleep(0.01)
     reply = server.transcript_reply(transcript, 0, True)
     assert reply["success"] is False and "pending" not in reply and reply["error"]
+
+
+def test_song_is_not_taken_for_speech():
+    """Regressiya: qöşiqdan "tanilgan" ma'nosiz sözlar dublyaj qilingan."""
+    def segment(text, confidence):
+        return SimpleNamespace(start=0.0, end=2.0, text=text, avg_logprob=confidence)
+
+    recognizer = WhisperRecognizer.__new__(WhisperRecognizer)
+    found = [segment(" ao, sao, seo", -1.33), segment(" Thank you.", -0.34)]
+    recognizer._model = SimpleNamespace(transcribe=lambda *_, **__: (found, SimpleNamespace(language="en")))
+    assert recognizer.recognize(None, None) == ([(0.0, 2.0, "Thank you.")], "en")
+
+
+def test_viewer_is_told_about_missing_subtitles_until_speech_is_found():
+    transcript = Transcript(VIDEO, ready_until=60.0)
+    reply = server.transcript_reply(transcript, 0, True)
+    assert reply["pending"] and reply["no_subtitles"]
+    transcript.snippets.append({"start": 50.0, "duration": 2.0, "text": "Hi", "source_lang": "en"})
+    assert server.transcript_reply(transcript, 0, True) is None
 
 
 def test_overlapping_caption_lines_become_whole_sentences():

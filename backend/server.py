@@ -62,7 +62,7 @@ from .transcriber import TRANSCRIPT_CACHE_DIR, clean_and_semantic_group, get_vid
 from .transcription import Transcript, transcription_service
 from .translation_engines import AI_ENGINES, resolve_engine
 from .translator import are_same_languages, translator
-from .tts_engine import AUDIO_CACHE_DIR, VOICES, create_silent_mp3, tts_engine
+from .tts_engine import AUDIO_CACHE_DIR, VOICES, tts_engine
 from .voice_casting import AUTO_VOICE, cast_voice, default_voice
 
 logger = get_logger("server")
@@ -377,6 +377,10 @@ def get_voices(lang: str | None = None):
     return VOICES
 
 
+# Uzilgan ulanişlar uçun qayta urinişlar ham şu vaqtga siğişi kerak
+AUDIO_TIMEOUT_SECONDS = 28.0
+
+
 @app.get("/api/audio/{filename}")
 async def get_audio(filename: str):
     if not AUDIO_FILENAME_RE.fullmatch(filename):
@@ -395,7 +399,7 @@ async def get_audio(filename: str):
                         text=meta["text"],
                         style=meta["style"]
                     ),
-                    timeout=15.0
+                    timeout=AUDIO_TIMEOUT_SECONDS
                 )
                 if res and os.path.exists(res["path"]) and os.path.getsize(res["path"]) > 1000:
                     return FileResponse(res["path"], media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
@@ -409,18 +413,9 @@ async def get_audio(filename: str):
                 return FileResponse(file_path, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
             await asyncio.sleep(0.1)
 
-        # Agar audio yaratilmagan bölsa, fayl keşini ZARARLAMASLIK uçun
-        # alohida vaqtinçalik sukunatli fayl qaytaramiz (file_path ustiga yozilmaydi)
-        fallback_silent = os.path.join(AUDIO_CACHE_DIR, "_temp_silent_fallback.mp3")
-        try:
-            if not os.path.exists(fallback_silent) or os.path.getsize(fallback_silent) < 500:
-                await asyncio.to_thread(create_silent_mp3, fallback_silent, 0.5)
-            if os.path.exists(fallback_silent):
-                return FileResponse(fallback_silent, media_type="audio/mpeg", headers={"Accept-Ranges": "bytes"})
-        except Exception as e:
-            logger.warning("[Audio API] Silent fallback xatolik: %s", e)
-
-        raise HTTPException(status_code=404, detail="Audio hali tayyor emas")
+        # Sukunatli fayl qaytarilmaydi: kengaytma ovoz yöqligini bilib, sababini aytişi kerak
+        logger.error("[Audio API] No audio for %s", filename)
+        raise HTTPException(status_code=503, detail="Ovoz xizmati javob bermadi")
     except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError):
         return Response(status_code=204)
 
@@ -787,11 +782,12 @@ def transcript_reply(transcript: Transcript, position: float, can_wait: bool) ->
     if transcript.error:
         return {**reply, "error": transcript.error}
     needed_until = position + MIN_TRANSCRIPT_AHEAD_SECONDS
-    if transcript.complete or transcript.ready_until >= needed_until:
+    # Tayyor qismda hali gap uçramagan bölsa (musiqa, kiriş), taniş davom etadi
+    if transcript.complete or (transcript.snippets and transcript.ready_until >= needed_until):
         return None
     minutes, seconds = divmod(int(transcript.ready_until), 60)
     message = f"Subtitr yöq, nutq tanilmoqda ({minutes}:{seconds:02d} gaça tayyor)"
-    progress = {"ready_until": transcript.ready_until, "needed_until": needed_until}
+    progress = {"ready_until": transcript.ready_until, "needed_until": needed_until, "no_subtitles": True}
     return {**reply, **progress, "pending": can_wait, "error": message}
 
 

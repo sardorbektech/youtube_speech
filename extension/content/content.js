@@ -42,6 +42,7 @@ let lastTranslationModel = "Google Translate";
 let lastAiCount = 0;
 let lastGoogleCount = 0;
 let lastWarnings = [];
+let voiceFailure = "";
 
 let activeSegmentIndex = -1;
 let currentAudio = null;
@@ -750,7 +751,8 @@ function startVoiceWatcher(videoId) {
   }, 2500);
 }
 
-const IMMINENT_SECONDS = 1.5;
+// Yangi ovoz 2–4 soniyada tayyor böladi: bundan yaqin gap jim qolgandan köra eski ovozda aytilgani yaxşi
+const IMMINENT_SECONDS = 5;
 
 /** Faqat hali boşlanmagan gaplarning audiosini almaştiradi, çalinayotganiga tegmaydi. */
 function applySegmentVoices(segments) {
@@ -828,6 +830,27 @@ function continueDubbing(currentTime) {
   if (currentTime >= windowEnd && !isAppendFailed && !readyGate.isHolding()) holdUntilReady(currentVideoId);
 }
 
+/** Dublyaj bölmaydi: sababi pleyerda va popup'da aytiladi, video asl holatida davom etadi. */
+function continueUndubbed(message) {
+  const muted = videoElement && !isPlayerAudible(videoElement) ? ". YouTube ovozi öçiq, uni yoqing" : "";
+  statusMessage = `${message}. Video asl holatida davom etadi${muted}`;
+  lastWarnings = [statusMessage];
+  logDiagnostic("WARNING", statusMessage);
+  showTemporaryNotice(statusMessage, 8000, "error");
+  disableDubbing();
+}
+
+const VOICE_FAILED = "Ovoz xizmati ulgurmayapti, ayrim gaplar ovozsiz qoldi";
+
+/** Gapning ovozi kelmadi yoki keçikdi: jim ötkazib yuborilmaydi, birinçi marta sababi aytiladi. */
+function reportVoiceFailure(seg) {
+  seg._failed = true;
+  if (voiceFailure) return;
+  voiceFailure = currentVoice === "auto" ? VOICE_FAILED : `${VOICE_FAILED}. "Avto" ovozni tanlab köring`;
+  logDiagnostic("WARNING", voiceFailure);
+  showTemporaryNotice(voiceFailure, 8000, "error");
+}
+
 /** Keyingi qism tayyor bölmadi: sababi körsatiladi va video qöyib yuboriladi. */
 function reportAppendFailure(message) {
   lastWarnings = [message];
@@ -838,6 +861,8 @@ function reportAppendFailure(message) {
 }
 
 function holdUntilReady(videoId) {
+  // Subtitri yöq video kutdirilmaydi: nutq tanilguniça asl holatida ketadi
+  if (speechWaitVideoId === videoId) return;
   // Musiqa ham kutilsa, tayyorlaş uzoqroq çöziladi: vaqti alohida örganiladi
   const needsMusic = videoElement && !isPlayerAudible(videoElement);
   readyGate.begin(videoId, currentEngine, needsMusic ? `${userOpenRouterModel}+music` : userOpenRouterModel);
@@ -1156,7 +1181,12 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
     resetAudioState();
     isLoadingWindow = true;
     statusMessage = "Tayyorlanmoqda...";
-    pillNoticeUntil = 0;
+    voiceFailure = "";
+    // Subtitrsiz videoda qayta söraşlar tomoşabinga körinmaydi
+    if (speechWaitVideoId !== videoId) {
+      lastWarnings = [];
+      pillNoticeUntil = 0;
+    }
     if (isDubEnabled) holdUntilReady(videoId);
     readyGate.tick();
   }
@@ -1284,13 +1314,10 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
           }
         }
         if (data && data.pending) {
-          readyGate.setSpeechProgress(data.ready_until, data.needed_until);
-          waitForSpeechRecognition(videoId, data.error);
+          waitForSpeechRecognition(videoId);
           return;
         }
-        statusMessage = (data && data.error) ? data.error : "Dublyaj yaratib bölmadi";
-        showTemporaryNotice(statusMessage, 4500, "error");
-        disableDubbing();
+        continueUndubbed(data?.error || "Dublyaj yaratib bölmadi");
       }
     }
   } catch (err) {
@@ -1300,13 +1327,10 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
     }
     if (videoId === currentVideoId && !isAppend) {
       if (err.name === "AbortError") {
-        statusMessage = "Server javob beriş vaqti tugadi";
-        showTemporaryNotice("Server javob beriş vaqti tugadi", 4000, "error");
+        continueUndubbed("Server javob beriş vaqti tugadi");
       } else {
-        statusMessage = "Serverga ulanmadi";
-        showTemporaryNotice("Serverga ulanmadi — run_backend.bat ni işga tuşiring", 4500, "error");
+        continueUndubbed("Serverga ulanmadi, run_backend.bat ni işga tuşiring");
       }
-      disableDubbing();
     } else if (videoId === currentVideoId) {
       reportAppendFailure(err.name === "AbortError" ? "Server javob beriş vaqti tugadi" : "Serverga ulanmadi — run_backend.bat ni işga tuşiring");
     }
@@ -1320,10 +1344,12 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
 
 let speechWaitVideoId = null;
 
-/** Subtitrsiz video: server nutqni matnga aylantirguniça qisqa oraliqda qayta söraydi. */
-function waitForSpeechRecognition(videoId, message) {
-  speechWaitVideoId = videoId;
-  statusMessage = message;
+/** Subtitrsiz video asl holatida ketadi; nutq tanilsa, dublyaj öşa yerdan qöşiladi. */
+function waitForSpeechRecognition(videoId) {
+  if (speechWaitVideoId !== videoId) {
+    speechWaitVideoId = videoId;
+    continueUndubbed("Bu videoda subtitr yöq, nutqi tanilsa dublyaj qöşiladi");
+  }
   setTimeout(() => {
     if (currentVideoId !== videoId || !isDubEnabled) return;
     loadDubbingWindow(videoId, videoElement ? videoElement.currentTime : 0, false);
@@ -1378,7 +1404,10 @@ function getOrCreateAudio(index) {
     try {
       if (audio.parentElement) audio.parentElement.removeChild(audio);
     } catch (e) {}
+    // Almaştirilgan yoki tozalangan audio ham "error" beradi, u xato emas
+    if (audioPool.get(index) !== audio) return;
     audioPool.delete(index);
+    if (timeline[index] === seg) reportVoiceFailure(seg);
   }, { once: true });
 
   audioPool.set(index, audio);
@@ -1565,6 +1594,8 @@ function playSegment(index, seekOffset = 0) {
   lastPlayedVideoTime = curVTime;
 
   const thisVideoId = currentVideoId;
+  const previous = timeline[activeSegmentIndex];
+  if (previous && previous !== seg && currentAudio?._isLoading) reportVoiceFailure(previous);
   activeSegmentIndex = index;
   pendingHandoffIndex = -1;
 
@@ -1646,7 +1677,7 @@ function playSegment(index, seekOffset = 0) {
     audio.onerror = null;
     if (activeAudioId !== thisAudioId || currentVideoId !== thisVideoId) return;
     console.warn(`[Dub] Audio yuklanmadi (${index}), keyingisiga o'tkazilmoqda:`, seg.audio_url);
-    seg._failed = true;
+    reportVoiceFailure(seg);
     currentAudio = null;
   };
 
@@ -1801,7 +1832,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       targetModel: userOpenRouterModel,
       aiCount: lastAiCount,
       googleCount: lastGoogleCount,
-      warnings: [...lastWarnings, voiceState.error, voiceState.timbre?.error, backgroundSound.getError()].filter(Boolean),
+      warnings: [...lastWarnings, voiceFailure, voiceState.error, voiceState.timbre?.error, backgroundSound.getError()].filter(Boolean),
       musicStatus: backgroundSound.getStatus(videoElement),
       isHolding: readyGate.isHolding(),
       voiceStatus: voiceState.status,

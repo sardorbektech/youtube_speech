@@ -9,7 +9,8 @@ AUTO_VOICE = "auto"
 VOICES_BY_GENDER: dict[str, dict[str, str]] = {
     "uz": {"male": "uz-UZ-SardorNeural", "female": "uz-UZ-MadinaNeural"},
     "kaa": {"male": "uz-UZ-SardorNeural", "female": "uz-UZ-MadinaNeural"},
-    "ru": {"male": "ru-RU-DmitryNeural", "female": "ru-RU-SvetlanaNeural"},
+    # Dmitry va Svetlana ulanişlarining köpi jim uziladi; köp tilli ovozlar barqaror işlaydi
+    "ru": {"male": "en-US-BrianMultilingualNeural", "female": "en-US-EmmaMultilingualNeural"},
     "en": {"male": "en-US-GuyNeural", "female": "en-US-JennyNeural"},
 }
 

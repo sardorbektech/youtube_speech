@@ -22,7 +22,7 @@ YouTube platformasidagi istalgan çet tili (ingliz, rus, turk, nemis va h.k.) vi
   - **Erkak va ayol ovozi (bepul, kalitsiz)**: "Avto" rejimda gapiruvçilar şu kompyuterda ajratiladi, erkakka Sardor, ayolga Madina ovozi beriladi. Tahlil tayyor bölgunça standart ovoz işlaydi.
   - **Tabiiy ritm**: audio sun'iy çözilmaydi. Tezlik odatda ±8% içida, faqat keçikiş 1.5 soniyadan oşsa 1.25x gaça.
   - **Asl ohangga moslaşiş**: balandlik, tezlik va ovoz kuçi asl gapiruvçiga qarab biroz özgaradi (yiğlaş yoki kuliş taqlid qilinmaydi).
-  - **Subtitrsiz videolar**: nutq lokal Whisper (`base`) bilan matnga aylantiriladi. Model (~145 MB) birinçi işlatilganda yuklanadi.
+  - **Subtitrsiz videolar**: nutq lokal Whisper (`base`) bilan matnga aylantiriladi. Model (~145 MB) birinçi işlatilganda yuklanadi. Bu paytda video asl holatida ketadi, nutq tanilsa dublyaj qöşiladi; nutq topilmasa (masalan, qöşiq) sababi aytiladi.
   - **Aktyorga öxşatiş** (ixtiyoriy): dublyaj ovozining rangini videodagi odamga yaqinlaştiradi. Avval bir marta `.venv\Scripts\python.exe scripts/build_timbre_model.py` ni işga tuşiring (131 MB). Faqat özingiz köriş uçun: birovning ovoziga öxşatilgan yozuvni ruxsatisiz tarqatmang.
   - **Mustaqil ovozlar**: dastur YouTube ovoziga tegmaydi. YouTube balandligi YouTube pleyerida, dublyaj balandligi popup'da sozlanadi; birini öçirsangiz, ikkinçisi işlayveradi. YouTube ovozi öçiq bölsa, dastur dublyaj bilan birga musiqa va muhit tovuşlarini ham çaladi (asl nutqsiz).
 
