@@ -157,7 +157,15 @@ function createBackgroundSound(backendUrl) {
     return error !== null || ready.has(backgroundChunkAt(position, chunkSeconds).index);
   }
 
-  return { sync, stop, setVolume, isReady, getError: () => error };
+  /** Popup uçun: tovuş çalinyaptimi, çalinmasa nega. */
+  function getStatus(video) {
+    if (video && isPlayerAudible(video)) return "youtube";
+    if (current && !current.audio.paused) return "playing";
+    if (video && ready.has(backgroundChunkAt(video.currentTime, chunkSeconds).index)) return "playing";
+    return error ? "failed" : "preparing";
+  }
+
+  return { sync, stop, setVolume, isReady, getStatus, getError: () => error };
 }
 
 if (typeof module !== "undefined") {

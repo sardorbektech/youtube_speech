@@ -1792,6 +1792,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       aiCount: lastAiCount,
       googleCount: lastGoogleCount,
       warnings: [...lastWarnings, voiceState.error, backgroundSound.getError()].filter(Boolean),
+      musicStatus: backgroundSound.getStatus(videoElement),
+      isHolding: readyGate.isHolding(),
       voiceStatus: voiceState.status,
       speakerCount: voiceState.speakers,
       isLoading: isLoadingWindow,

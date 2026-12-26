@@ -1,0 +1,39 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const { parseModel, describeStatus, describeVoice, describeMusic, describeTranslation } =
+  require("../extension/popup/popup_model.js");
+
+test("tarjimon va model nomi tanlangan qiymatdan ajratiladi", () => {
+  const cases = {
+    google: ["google", "google"],
+    "gemini:gemini-3.1-flash-lite": ["gemini", "gemini-3.1-flash-lite"],
+    "openai:gpt-4o": ["openai", "gpt-4o"],
+    "gpt-4o": ["openai", "gpt-4o"],
+    "hf:OvozifyLabs/nllb-200-uz-en-v1": ["huggingface", "OvozifyLabs/nllb-200-uz-en-v1"],
+    "anthropic/claude-haiku-5.5": ["openrouter", "anthropic/claude-haiku-5.5"],
+    "": ["openrouter", "openrouter/free"]
+  };
+  for (const [value, [engine, model]] of Object.entries(cases)) {
+    assert.deepStrictEqual(parseModel(value), { engine, model });
+  }
+});
+
+test("holat matni öng muhim narsani aytadi", () => {
+  const on = { dubEnabled: true, totalSegments: 4, activeSegmentIndex: 1 };
+  assert.strictEqual(describeStatus({ dubEnabled: false }).percent, 0);
+  assert.strictEqual(describeStatus({ ...on, isHolding: true, isVideoPaused: true }).percent, null);
+  assert.deepStrictEqual(describeStatus({ ...on, isSpeaking: true }), { text: "Dublyaj ketmoqda", percent: 50 });
+  assert.match(describeStatus({ ...on, nextSpeechTime: 65 }).text, /1:05/);
+});
+
+test("tovuş yöq bölsa sababi aytiladi", () => {
+  for (const musicStatus of ["preparing", "youtube", "failed", "playing"]) {
+    assert.ok(describeMusic({ dubEnabled: true, musicStatus }));
+  }
+  assert.strictEqual(describeMusic({ dubEnabled: false, musicStatus: "failed" }), "");
+});
+
+test("odamlar soni va tarjima soni körsatiladi", () => {
+  assert.match(describeVoice("auto", "done", 2), /2/);
+  assert.match(describeTranslation({ dubEnabled: true, totalSegments: 9, translationEngine: "gemini", aiCount: 9 }), /9/);
+});

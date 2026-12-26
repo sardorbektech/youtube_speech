@@ -7,235 +7,94 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="container">
-    <!-- Header -->
-    <header class="header">
-      <div class="logo-box">
-        <img class="logo-img" src="../icons/logo.svg" width="34" height="34" alt="">
-        <div>
-          <h1 class="title">Uzbek Speaker</h1>
-          <p class="subtitle"><span id="header-flag">🇺🇿</span> YouTube dublyaj</p>
-        </div>
-      </div>
-      <div class="header-right">
-        <span class="shortcut-badge" title="Tezkor klaviatura buyrug'i">Alt+U</span>
-        <div id="server-status-dot" class="status-dot offline" title="Server holati"></div>
-      </div>
-    </header>
+  <header class="header">
+    <img src="../icons/logo.svg" width="26" height="26" alt="">
+    <h1>Uzbek Speaker</h1>
+    <span id="server-state" class="server" role="status">Tekşirilmoqda</span>
+  </header>
 
-    <!-- Asosiy yoqiş/o'chirish kartasi -->
-    <div class="card master-toggle-card">
-      <div class="toggle-info">
-        <div class="card-icon-row">
-          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
-            <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
-          </svg>
-          <span class="toggle-title">Dublyajni Yoqish</span>
-        </div>
-        <span id="toggle-desc" class="toggle-desc">O'chirilgan</span>
+  <main>
+    <section class="hero">
+      <div class="hero-text">
+        <p id="status-text" class="status" role="status">Tekşirilmoqda</p>
+        <p id="video-title" class="video-title"></p>
       </div>
-      <label class="switch">
-        <input type="checkbox" id="dub-toggle">
-        <span class="slider round"></span>
+      <label class="switch switch-large" title="Tezkor tugma: Alt+U">
+        <input type="checkbox" id="dub-toggle" aria-label="Dublyaj">
+        <span></span>
       </label>
-    </div>
+      <div class="progress" aria-hidden="true"><div id="progress-bar"></div></div>
+    </section>
 
-    <!-- Jonli Tarjima Manbasi (Google yoki AI) -->
-    <div class="card source-status-card">
-      <div class="source-header">
-        <span class="section-label">⚡ Tarjima Dvijogi:</span>
-        <span id="source-badge" class="source-badge google">
-          <span class="badge-pulse"></span>
-          <span id="source-name">🌐 Google Translate</span>
+    <p id="notice" class="notice" role="alert" hidden></p>
+
+    <section class="group">
+      <div class="field">
+        <div class="field-head">
+          <label for="volume">Dublyaj balandligi</label>
+          <output id="volume-value" for="volume">100%</output>
+        </div>
+        <input type="range" id="volume" min="0" max="100" step="5" value="100">
+        <p id="music-hint" class="hint"></p>
+      </div>
+
+      <fieldset class="field">
+        <legend>Ovoz</legend>
+        <div id="voice-options" class="segments"></div>
+        <p id="voice-hint" class="hint"></p>
+      </fieldset>
+    </section>
+
+    <section class="group">
+      <fieldset class="field">
+        <legend>Dublyaj tili</legend>
+        <div id="lang-options" class="segments"></div>
+      </fieldset>
+
+      <div class="field">
+        <label for="model">Tarjimon</label>
+        <select id="model">
+          <optgroup label="Bepul">
+            <option value="google">Google Translate (öng tez)</option>
+            <option value="gemini:gemini-3.1-flash-lite">Gemini 3.1 Flash Lite</option>
+            <option value="gemini:gemini-3.5-flash">Gemini 3.5 Flash (sekinroq)</option>
+            <option value="openrouter/free">OpenRouter bepul modeli</option>
+            <option value="hf:OvozifyLabs/nllb-200-uz-en-v1">NLLB, şu kompyuterda (2.5 GB yuklanadi)</option>
+          </optgroup>
+          <optgroup label="Pullik kalit kerak">
+            <option value="anthropic/claude-haiku-5.5">Claude Haiku 5.5</option>
+            <option value="openai:gpt-5.6-luna">GPT-5.6 Luna</option>
+            <option value="openai:gpt-4o">GPT-4o</option>
+            <option value="openai:gpt-4o-mini">GPT-4o mini</option>
+          </optgroup>
+          <option value="custom">Boşqa model</option>
+        </select>
+        <input type="text" id="custom-model" placeholder="anthropic/claude-haiku-5.5" aria-label="Model nomi" hidden>
+        <p id="model-hint" class="hint"></p>
+      </div>
+
+      <label class="field row">
+        <span>Subtitrni ekranda körsatiş</span>
+        <span class="switch">
+          <input type="checkbox" id="subtitles">
+          <span></span>
         </span>
-      </div>
-      <div id="source-stats" class="source-stats">
-        <span>Google: <b id="stat-google-count">0</b> ta gap</span>
-        <span class="stat-sep">•</span>
-        <span>AI: <b id="stat-ai-count">0</b> ta gap</span>
-      </div>
-    </div>
-
-    <!-- Agar model işlamasa çiqadigan ogohlantiriş qutisi -->
-    <div id="model-warning-box" class="warning-banner hidden"></div>
-
-    <!-- Dublyaj Tili Tanlaş -->
-    <div class="card">
-      <div class="card-icon-row">
-        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10"></circle>
-          <line x1="2" y1="12" x2="22" y2="12"></line>
-          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-        </svg>
-        <label class="section-label" for="target-lang-select">Dublyaj Tili:</label>
-      </div>
-      <select id="target-lang-select" class="custom-select">
-        <option value="uz" selected>🇺🇿 Özbek tili (Standart)</option>
-        <option value="kaa">🇺🇿 Qoraqalpoq tili (Qaraqalpaqsha)</option>
-        <option value="ru">🇷🇺 Rus tili (Русский)</option>
-        <option value="en">🇬🇧 Ingliz tili (English)</option>
-      </select>
-    </div>
-
-    <!-- Tarjima Dvijogi va Modeli Tanlaş -->
-    <div class="card">
-      <div class="card-icon-row">
-        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"></path>
-          <path d="M7 7h.01"></path>
-        </svg>
-        <label class="section-label" for="model-select">Tarjima Usuli / Modeli:</label>
-      </div>
-      <select id="model-select" class="custom-select">
-        <option value="google" selected>Google Translate (Semantik) Standart & Tezkor</option>
-        <option value="gemini:gemini-3.1-flash-lite">✨ Google Gemini (3.1 Flash Lite) Bepul &amp; Tezkor</option>
-        <option value="gemini:gemini-3.5-flash">✨ Google Gemini (3.5 Flash) Sekinroq</option>
-        <option value="openai:gpt-5.6-luna">🟢 OpenAI (GPT-5.6 Luna) ⚡ Standart</option>
-        <option value="openai:gpt-4o">🟢 OpenAI (GPT-4o) 🧠 Yuqori aniqlik</option>
-        <option value="openai:gpt-4o-mini">🟢 OpenAI (GPT-4o mini)</option>
-        <option value="hf:OvozifyLabs/nllb-200-uz-en-v1">🤗 HF (nllb-200-uz-en-v1)</option>
-        <option value="anthropic/claude-haiku-5.5">🟠 OpenRouter (Claude Haiku 5.5)</option>
-        <option value="openrouter/free">OpenRouter Free Model (AI)</option>
-        <option value="custom">Boşqa model nomini kiritish...</option>
-      </select>
-
-      <div id="custom-model-box" class="custom-model-box hidden">
-        <input type="text" id="custom-model-input" placeholder="masalan: anthropic/claude-3.5-sonnet" class="custom-input custom-model-field">
-      </div>
-      <p class="input-hint">Google Translate 0.2s da işlaydi. AI model işlamasa aniq xabar beriladi.</p>
-    </div>
-
-    <!-- Ovoz tanlaş -->
-    <div class="card">
-      <div class="card-icon-row">
-        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-          <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-          <line x1="12" y1="19" x2="12" y2="23"></line>
-          <line x1="8" y1="23" x2="16" y2="23"></line>
-        </svg>
-        <label class="section-label" for="voice-select">Suxandon Ovozi:</label>
-      </div>
-      <select id="voice-select" class="custom-select">
-        <option value="auto" selected>🎭 Avto (erkak/ayol) Standart</option>
-        <optgroup label="Edge TTS (Bulutli Tezkor & Aniq Talaffuz)">
-          <option value="uz-UZ-SardorNeural">🌐 Sardor (Edge TTS - Erkak)</option>
-          <option value="uz-UZ-MadinaNeural">🌐 Madina (Edge TTS - Ayol)</option>
-        </optgroup>
-      </select>
-      <p class="input-hint" id="voice-hint">Avto rejim videodagi erkak va ayolni özi ajratadi.</p>
-    </div>
-
-    <!-- Tarjima ovozi balandligi -->
-    <div class="card">
-      <div class="slider-header">
-        <div class="card-icon-row">
-          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-          </svg>
-          <span class="section-label">Tarjima Ovozi:</span>
-        </div>
-        <span id="dub-volume-val" class="slider-value">100%</span>
-      </div>
-      <input type="range" id="dub-volume-slider" min="0" max="100" value="100" step="5" class="custom-slider">
-      <div class="slider-subtext">
-        <span>0%</span>
-        <span>Dublyaj balandligi</span>
-        <span>100%</span>
-      </div>
-    </div>
-
-    <!-- Subtitr körsatiş -->
-    <div class="card subtitle-toggle-card">
-      <div class="toggle-info">
-        <div class="card-icon-row">
-          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="7" width="20" height="15" rx="2" ry="2"></rect>
-            <polyline points="17 2 12 7 7 2"></polyline>
-          </svg>
-          <span class="section-label">Özbekça Subtitr Ekranda Chiqsin:</span>
-        </div>
-        <span class="input-hint">Faqat kerak bölganda yoqiş mumkin</span>
-      </div>
-      <label class="switch small-switch">
-        <input type="checkbox" id="subtitles-toggle">
-        <span class="slider round"></span>
       </label>
-    </div>
+    </section>
 
-    <!-- Jonli Dublyaj Faollik Paneli -->
-    <div class="card status-card" id="activity-card">
-      <div class="activity-top-row">
-        <div class="activity-video-title" id="video-info" title="Video nomi">
-          <span class="video-icon">🎬</span>
-          <span id="video-title-text">YouTube sahifasi ochilmagan</span>
-        </div>
+    <details id="journal" class="journal">
+      <summary>Hodisalar jurnali</summary>
+      <div id="journal-entries" class="entries"></div>
+      <div class="actions">
+        <button id="journal-copy" type="button">Nusxalaş</button>
+        <button id="journal-clear" type="button">Tozalaş</button>
       </div>
-      
-      <div class="activity-live-status">
-        <div class="live-dot-wrap">
-          <div id="live-indicator-dot" class="live-indicator-dot idle"></div>
-          <div id="popup-soundwave" class="popup-soundwave hidden">
-            <span></span><span></span><span></span><span></span><span></span>
-          </div>
-        </div>
-        <span id="process-status" class="process-status">Kutilmoqda...</span>
-      </div>
+    </details>
+  </main>
 
-      <!-- Dublyaj Jarayoni va Gaplar Körsatkiçi -->
-      <div id="dub-progress-container" class="dub-progress-container">
-        <div class="dub-progress-meta">
-          <span id="progress-meta-left" class="progress-meta-text">0 / 0 ta gap</span>
-          <span id="progress-meta-right" class="progress-meta-text">0%</span>
-        </div>
-        <div class="dub-progress-track">
-          <div id="dub-progress-bar" class="dub-progress-bar" style="width: 0%;"></div>
-        </div>
-        <div id="next-speech-row" class="next-speech-row hidden">
-          <span class="next-speech-label">⏱️ Keyingi nutq:</span>
-          <span id="next-speech-time" class="next-speech-val">--:--</span>
-        </div>
-      </div>
-    </div>
+  <footer><span id="version"></span><span><kbd>Alt</kbd> <kbd>U</kbd> dublyajni yoqadi va öçiradi</span></footer>
 
-    <!-- Diagnostika va Xatolar Jurnali -->
-    <div class="card diagnostics-card">
-      <div class="diagnostics-header" id="diagnostics-toggle">
-        <div class="card-icon-row">
-          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="16" y1="13" x2="8" y2="13"></line>
-            <line x1="16" y1="17" x2="8" y2="17"></line>
-          </svg>
-          <span class="section-label">Diagnostika Jurnali</span>
-        </div>
-        <span id="diagnostics-arrow" class="arrow-icon">▼</span>
-      </div>
-      <div id="diagnostics-content" class="diagnostics-content hidden">
-        <div id="diagnostics-log-box" class="diagnostics-log-box">Hozirça xatoliklar yo'q</div>
-        <div class="diagnostics-actions">
-          <button id="copy-logs-btn" class="btn-sm" type="button">Nusxalaş 📋</button>
-          <button id="clear-logs-btn" class="btn-sm btn-secondary" type="button">Tozalaş 🗑️</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Server ogohlantiriş -->
-    <div id="server-warning" class="warning-box hidden">
-      ⚠️ <b>Serverga ulanmadi!</b><br>
-      Loyiha papkasidagi <code>run_backend.bat</code> faylini işga tuşiring.
-    </div>
-
-    <!-- Footer -->
-    <footer class="footer">
-      <span>http://127.0.0.1:8000 • <span id="app-version">v</span></span>
-      <button id="refresh-btn" class="refresh-btn" title="Yangilash">🔄</button>
-    </footer>
-  </div>
-
+  <script src="popup_model.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
