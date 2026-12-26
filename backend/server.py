@@ -13,6 +13,7 @@ import re
 import sys
 import time
 from contextlib import asynccontextmanager
+from dataclasses import replace
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -55,6 +56,8 @@ from .background import CHUNK_SECONDS, background_service
 from .diarization import speaker_service
 from .logger import get_logger
 from .speech_style import SpeechStyle, fit_to_window
+from .timbre import timbre_service
+from .timbre_queue import TimbreLine, timbre_queue
 from .transcriber import TRANSCRIPT_CACHE_DIR, clean_and_semantic_group, get_video_subtitles
 from .transcription import Transcript, transcription_service
 from .translation_engines import AI_ENGINES, resolve_engine
@@ -101,10 +104,16 @@ def record_audio_text(filename: str, text: str, style: SpeechStyle):
 def style_for_segment(video_id: str, voice: str, lang: str, seg: dict) -> SpeechStyle:
     """Gap uçun ovozni tanlaydi: avto rejimda suxandonga qarab, aks holda foydalanuvçi tanlagani."""
     if voice == AUTO_VOICE:
-        style = cast_voice(lang, speaker_service.voice_for(video_id, seg["start"], seg["end"]))
+        spoken = speaker_service.voice_for(video_id, seg["start"], seg["end"])
+        style = cast_voice(lang, spoken)
+        if spoken:
+            style = replace(style, timbre=timbre_service.timbre_for(video_id, spoken.speaker))
     else:
         style = SpeechStyle(voice=voice)
-    return fit_to_window(style, seg["uzbek_text"], seg.get("max_window", seg["duration"]))
+    style = fit_to_window(style, seg["uzbek_text"], seg.get("max_window", seg["duration"]))
+    if not style.timbre:
+        return style
+    return timbre_queue.ready_style(TimbreLine(seg["start"], seg["uzbek_text"], style), replace(style, timbre=""))
 
 
 def attach_audio(video_id: str, voice: str, lang: str, seg: dict) -> SpeechStyle:
@@ -188,6 +197,7 @@ async def lifespan(app: FastAPI):
     yield
     speaker_service.close()
     background_service.close()
+    timbre_service.close()
     transcription_service.stop_other("")
 
 
@@ -319,6 +329,8 @@ class DubRequest(BaseModel):
     client_subtitles: list[dict] | None = None
     # Kengaytma pleyer subtitrini tekşirib bölgan va nutq tanilişini kuta oladi
     can_wait: bool = False
+    # Gaplarni videodagi odam tembriga ötkaziş (faqat avto ovozda)
+    similar_voice: bool = False
 
 
 @app.get("/api/status")
@@ -719,7 +731,11 @@ async def get_dub_voices(video_id: str, target_lang: str = "uz", position: float
     video_id, lang = video_id.strip(), target_lang.strip().lower()
     if CURRENT_ACTIVE_VIDEO_ID == video_id:
         speaker_service.start(video_id, max(0.0, position))
+        timbre_queue.move(video_id, max(0.0, position))
     state = speaker_service.status(video_id)
+    timbre = timbre_service.status(video_id)
+    # Uçala hisoblagiç faqat ösadi: yiğindisi istalgan özgarişda yangi böladi
+    state = {**state, "version": state["version"] + timbre["version"] + timbre_queue.version, "timbre": timbre}
     if state["version"] == since:
         return {**state, "segments": []}
     ready = [
@@ -830,6 +846,11 @@ async def process_video_dub(req: DubRequest):
         speaker_service.start(video_id, c_time)
     else:
         speaker_service.stop()
+    if req.similar_voice and voice == AUTO_VOICE:
+        timbre_queue.move(video_id, c_time)
+        timbre_service.start(video_id, speaker_service.speaker_spans, background_service.isolate_voice)
+    else:
+        timbre_service.stop()
     # Fon tarjimani kutmaydi: dublyaj bilan deyarli birga boşlanişi kerak
     background_service.request(video_id, c_time, background_speech_spans)
     # Tezkor (0.3s) boşlaş uçun dastlabki oyna 45-60 sekund (8-15 ta gap) böladi

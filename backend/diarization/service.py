@@ -123,6 +123,14 @@ class SpeakerService:
                 return None
             return job.result.voice_for(start, end)
 
+    def speaker_spans(self, video_id: str, speaker: int) -> list[tuple[float, float]]:
+        """Şu odam gapirgan hamma oraliqlar."""
+        with self._lock:
+            job = self._job
+            if not job or job.video_id != video_id:
+                return []
+            return [(t.start, t.end) for t in job.result.turns if t.speaker == speaker]
+
     def _run(self, job: _Job) -> None:
         for pause in (*RETRY_SECONDS, None):
             try:

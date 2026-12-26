@@ -48,6 +48,15 @@ function describeVoice(voice, status, speakers) {
   return "Erkak va ayolni dastur özi ajratadi.";
 }
 
+/** Aktyorga öxşatiş holati: nega hali oddiy ovoz eşitilayotgani şu yerda körinadi. */
+function describeSimilar(voice, enabled, state = {}) {
+  if (voice !== "auto") return "Faqat Avto ovozda işlaydi.";
+  if (!enabled) return "Ovoz rangini yaqinlaştiradi, kompyuterni köproq band qiladi.";
+  if (!state.dubEnabled) return "Dublyaj yoqilganda işlaydi.";
+  if (!state.similarReady) return "Aktyorlar ovozi örganilmoqda, hozirça oddiy ovoz.";
+  return `${state.similarReady} ta odamning ovozi örganildi.`;
+}
+
 const MUSIC_HINTS = {
   playing: "Musiqa va fon tovuşlari ham çalinyapti.",
   preparing: "Musiqa va fon tovuşlari tayyorlanmoqda.",
@@ -70,5 +79,5 @@ function describeTranslation(state) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { VOICES, LANGUAGES, parseModel, describeStatus, describeVoice, describeMusic, describeTranslation };
+  module.exports = { VOICES, LANGUAGES, parseModel, describeStatus, describeVoice, describeSimilar, describeMusic, describeTranslation };
 }

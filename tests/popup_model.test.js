@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { parseModel, describeStatus, describeVoice, describeMusic, describeTranslation } =
+const { parseModel, describeStatus, describeVoice, describeSimilar, describeMusic, describeTranslation } =
   require("../extension/popup/popup_model.js");
 
 test("tarjimon va model nomi tanlangan qiymatdan ajratiladi", () => {
@@ -36,4 +36,10 @@ test("tovuş yöq bölsa sababi aytiladi", () => {
 test("odamlar soni va tarjima soni körsatiladi", () => {
   assert.match(describeVoice("auto", "done", 2), /2/);
   assert.match(describeTranslation({ dubEnabled: true, totalSegments: 9, translationEngine: "gemini", aiCount: 9 }), /9/);
+});
+
+test("aktyorga öxşatiş nega hali eşitilmayotganini aytadi", () => {
+  assert.match(describeSimilar("uz-UZ-SardorNeural", true), /Avto/);
+  assert.match(describeSimilar("auto", true, { dubEnabled: true, similarReady: 0 }), /oddiy ovoz/);
+  assert.match(describeSimilar("auto", true, { dubEnabled: true, similarReady: 2 }), /2/);
 });

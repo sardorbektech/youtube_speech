@@ -15,6 +15,7 @@ const AI_SOURCES = new Set(["gemini", "openai", "openrouter", "huggingface"]);
 let isDubEnabled = false;
 let currentTargetLang = "uz";
 let currentVoice = "auto";
+let similarVoice = false;
 let dubVolume = 100;
 let showSubtitles = false;
 let currentEngine = "google";
@@ -69,6 +70,7 @@ chrome.storage.local.get({
   dubEnabled: false,
   targetLang: "uz",
   voice: "auto",
+  similarVoice: false,
   dubVolume: 100,
   showSubtitles: false,
   translationEngine: "google",
@@ -79,6 +81,7 @@ chrome.storage.local.get({
   isDubEnabled = settings.dubEnabled;
   currentTargetLang = settings.targetLang || "uz";
   currentVoice = settings.voice || "auto";
+  similarVoice = !!settings.similarVoice;
   dubVolume = settings.dubVolume !== undefined ? settings.dubVolume : 100;
   showSubtitles = settings.showSubtitles || false;
   currentEngine = settings.translationEngine || "google";
@@ -737,7 +740,8 @@ function startVoiceWatcher(videoId) {
       voiceState = data;
       version = data.version;
       applySegmentVoices(data.segments);
-      if (data.status === "done" || data.status === "failed") stopVoiceWatcher();
+      // Aktyor izi suxandonlar aniqlangandan keyin tayyor böladi, şuning uçun kuzatiş davom etadi
+      if ((data.status === "done" || data.status === "failed") && !data.timbre?.enabled) stopVoiceWatcher();
     } catch (e) {
       console.debug("[Dub] Suxandon ovozlarini olişda xatolik:", e);
     } finally {
@@ -746,11 +750,16 @@ function startVoiceWatcher(videoId) {
   }, 2500);
 }
 
+const IMMINENT_SECONDS = 1.5;
+
 /** Faqat hali boşlanmagan gaplarning audiosini almaştiradi, çalinayotganiga tegmaydi. */
 function applySegmentVoices(segments) {
   for (const voiced of segments) {
     const index = timeline.findIndex(s => Math.abs(s.start - voiced.start) < 0.02 && s.uzbek_text === voiced.uzbek_text);
     if (index === -1 || index === activeSegmentIndex || timeline[index].audio_url === voiced.audio_url) continue;
+    // Boşlanişiga oz qolgan gap allaqaçon yuklangan: almaştirilsa keçikadi
+    const lead = timeline[index].start - (videoElement?.currentTime ?? 0);
+    if (audioPool.has(index) && lead < IMMINENT_SECONDS) continue;
     timeline[index].audio_url = voiced.audio_url;
     timeline[index]._failed = false;
     discardPooledAudio(index);
@@ -1166,6 +1175,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
       body: JSON.stringify({
         video_id: videoId,
         voice: currentVoice,
+        similar_voice: similarVoice,
         current_time: startTime,
         window_seconds: isAppend ? 90 : 45,
         engine: currentEngine,
@@ -1791,11 +1801,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       targetModel: userOpenRouterModel,
       aiCount: lastAiCount,
       googleCount: lastGoogleCount,
-      warnings: [...lastWarnings, voiceState.error, backgroundSound.getError()].filter(Boolean),
+      warnings: [...lastWarnings, voiceState.error, voiceState.timbre?.error, backgroundSound.getError()].filter(Boolean),
       musicStatus: backgroundSound.getStatus(videoElement),
       isHolding: readyGate.isHolding(),
       voiceStatus: voiceState.status,
       speakerCount: voiceState.speakers,
+      similarVoice,
+      similarReady: voiceState.timbre?.ready || 0,
       isLoading: isLoadingWindow,
       isSpeaking: isSpeaking,
       activeSegmentIndex: activeSegmentIndex,
@@ -1807,7 +1819,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   } else if (request.action === "UPDATE_CONFIG") {
     const wasEnabled = isDubEnabled;
     const langChanged = request.targetLang && currentTargetLang !== request.targetLang;
-    const voiceChanged = currentVoice !== request.voice;
+    const voiceChanged = currentVoice !== request.voice || similarVoice !== !!request.similarVoice;
     const engineChanged = currentEngine !== request.translationEngine;
     const requestedModel = plainModelName(request.openrouterModel) || "openrouter/free";
     const modelChanged = userOpenRouterModel !== requestedModel;
@@ -1817,6 +1829,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       currentTargetLang = request.targetLang;
     }
     currentVoice = request.voice || "auto";
+    similarVoice = !!request.similarVoice;
     dubVolume = request.dubVolume !== undefined ? request.dubVolume : 100;
     showSubtitles = request.showSubtitles || false;
     currentEngine = request.translationEngine || "google";

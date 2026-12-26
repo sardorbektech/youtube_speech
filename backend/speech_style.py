@@ -23,11 +23,14 @@ class SpeechStyle:
     rate: int = 0
     pitch: int = 0
     volume: int = 0
+    # Aktyor tembri belgisi; böş — oddiy Edge ovozi
+    timbre: str = ""
 
     @property
     def cache_key(self) -> str:
         """Keş fayli nomiga kiradigan barqaror kalit."""
-        return f"{self.voice}_r{self.rate:+d}_p{self.pitch:+d}_v{self.volume:+d}"
+        plain = f"{self.voice}_r{self.rate:+d}_p{self.pitch:+d}_v{self.volume:+d}"
+        return f"{plain}_t{self.timbre}" if self.timbre else plain
 
 
 def estimate_duration(text: str) -> float:

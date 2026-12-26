@@ -20,6 +20,7 @@ import edge_tts
 
 from .logger import get_logger
 from .speech_style import DEFAULT_VOICE, SpeechStyle, estimate_duration
+from .timbre import timbre_service
 from .uzbek_normalizer import normalize_uzbek_for_edge_tts
 
 logger = get_logger("tts")
@@ -149,6 +150,9 @@ class UzbekTTSEngine:
         if os.path.exists(path) and os.path.getsize(path) > MIN_AUDIO_BYTES:
             return await self._describe(filename, clean_text, cached=True)
 
+        if style.timbre:
+            return await self._with_timbre(clean_text, style, path)
+
         # Şu faylni boşqa sörov yaratayotgan bölsa, öşani kutamiz
         if filename in IN_FLIGHT_TASKS:
             return await asyncio.shield(IN_FLIGHT_TASKS[filename])
@@ -168,6 +172,22 @@ class UzbekTTSEngine:
             if not future.done():
                 future.set_result(result)
             IN_FLIGHT_TASKS.pop(filename, None)
+
+    async def _with_timbre(self, text: str, style: SpeechStyle, path: str) -> dict[str, any] | None:
+        """Oddiy gapni aktyor tembriga ötkazadi; xato bölsa oddiysini qaytaradi."""
+        plain = await self.generate_speech_async(text, replace(style, timbre=""))
+        if not plain:
+            return None
+        filename = os.path.basename(path)
+        task = IN_FLIGHT_TASKS.get(filename)
+        if task is None:
+            task = asyncio.create_task(
+                asyncio.to_thread(timbre_service.convert, plain["path"], path, style.voice, style.timbre)
+            )
+            IN_FLIGHT_TASKS[filename] = task
+            task.add_done_callback(lambda _: IN_FLIGHT_TASKS.pop(filename, None))
+        converted = await asyncio.shield(task)
+        return await self._describe(filename, text, cached=False) if converted else plain
 
     async def _describe(self, filename: str, text: str, cached: bool) -> dict[str, any]:
         path = os.path.join(AUDIO_CACHE_DIR, filename)

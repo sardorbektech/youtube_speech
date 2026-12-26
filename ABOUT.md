@@ -302,6 +302,7 @@ YouTube Speaker/
 - **`voice_casting.py`:** `voice="auto"` da erkak/ayol ovozi, bir jinsdagilar kiçik `pitch` farqi bilan; noaniq bölsa tilning standart ovozi. Jins matndan taxmin qilinmaydi.
 - **`prosody.py`:** gapning odam odatiy nutqidan farqi: `pitch` farqning 40% i (köpi bilan ±1.5 yarim ton: ortiği bitta odamni bir neçta odamdek eşittiradi), `volume` ±25%, `rate` ±12%.
 - **`transcription.py`:** subtitr topilmasa `faster-whisper` `base` (int8) 60 s böliklarda matn tayyorlaydi. Matn kamida 30 s oldinda bölganda dublyaj boşlanadi, tugagaç `cache/transcripts/` ga yoziladi.
+- **`timbre/` va `timbre_queue.py`:** ixtiyoriy "Aktyorga öxşatiş" (`similar_voice`, odatda öçiq, faqat avto ovozda). Har odamning 5–15 s nutqidan musiqasiz ovoz izi olinadi (`cache/timbre/`), kelgusi gaplar OpenVoice V2 (ONNX, CPU, alohida jarayon) bilan şu tembrga oldindan ötkaziladi. Pleyerga faqat tayyor fayl manzili beriladi, ulgurmagan yoki xato bergan gap oddiy Edge ovozida qoladi. Ohang özgarmaydi. Model `scripts/build_timbre_model.py` bilan tayyorlanadi.
 - **`background/`:** videoning nutqsiz foni. Spleeter (2 yölka, int8, CPU, alohida jarayon) 60 s stereo bölikdan ovozni ajratadi; nutq bölmagan joyda (suxandon tahlili böyiça) ovoz yölkasi saqlanadi, şuning uçun kulgi va qöşiq qoladi. Faqat joriy va keyingi ikki bölik tayyorlanadi, `cache/background/` da 500 MB gaça saqlanadi. `GET /api/background` holatni beradi va işni boşlaydi, `GET /api/background/{id}_{n}.mp3` bölikni uzatadi. Bölmasa faqat dublyaj ovozi eşitiladi va popup sababini aytadi.
 
 ---

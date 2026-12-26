@@ -6,7 +6,7 @@ const CONTENT_SCRIPTS = [
   "content/speech_sync.js", "content/background_sound.js", "content/ready_gate.js", "content/content.js"
 ];
 const DEFAULTS = {
-  dubEnabled: false, targetLang: "uz", voice: "auto", dubVolume: 100,
+  dubEnabled: false, targetLang: "uz", voice: "auto", similarVoice: false, dubVolume: 100,
   showSubtitles: false, openrouterModel: "google", customModelName: ""
 };
 
@@ -38,9 +38,16 @@ function renderVoices(preferred) {
   renderSegments($("voice-options"), "voice", options, voice, value => {
     voice = value;
     $("voice-hint").textContent = describeVoice(voice);
+    renderSimilar();
     saveSettings();
   });
   $("voice-hint").textContent = describeVoice(voice);
+  renderSimilar();
+}
+
+function renderSimilar(state) {
+  $("similar").disabled = voice !== "auto";
+  $("similar-hint").textContent = describeSimilar(voice, $("similar").checked, state);
 }
 
 function renderLanguages() {
@@ -73,6 +80,7 @@ function renderPage(state) {
   $("video-title").title = state.videoTitle || "";
   $("dub-toggle").checked = !!state.dubEnabled;
   $("voice-hint").textContent = describeVoice(voice, state.voiceStatus, state.speakerCount);
+  renderSimilar(state);
   $("music-hint").textContent = describeMusic(state);
   $("model-hint").textContent = describeTranslation(state);
   pageWarning = state.warnings?.[0] || "";
@@ -147,6 +155,7 @@ async function saveSettings() {
     dubEnabled: $("dub-toggle").checked,
     targetLang,
     voice,
+    similarVoice: $("similar").checked,
     dubVolume: Number($("volume").value),
     showSubtitles: $("subtitles").checked,
     translationEngine: engine
@@ -199,6 +208,10 @@ function bindJournal() {
 function bindSettings() {
   $("dub-toggle").addEventListener("change", saveSettings);
   $("subtitles").addEventListener("change", saveSettings);
+  $("similar").addEventListener("change", () => {
+    renderSimilar();
+    saveSettings();
+  });
   $("custom-model").addEventListener("change", saveSettings);
   $("volume").addEventListener("input", () => {
     $("volume-value").textContent = `${$("volume").value}%`;
@@ -216,6 +229,7 @@ function bindSettings() {
 async function start() {
   const settings = await chrome.storage.local.get(DEFAULTS);
   targetLang = settings.targetLang;
+  $("similar").checked = settings.similarVoice;
   renderLanguages();
   renderVoices(settings.voice);
   showModel(settings.openrouterModel, settings.customModelName);

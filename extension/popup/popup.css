@@ -111,6 +111,8 @@ output { color: var(--muted); font-variant-numeric: tabular-nums; }
 .hint { margin-top: 6px; color: var(--muted); font-size: 12px; }
 .hint:empty { display: none; }
 
+.row:has(input:disabled) { opacity: .5; cursor: default; }
+
 input[type="range"] { display: block; width: 100%; margin: 9px 0 0; accent-color: var(--accent); cursor: pointer; }
 
 .segments {

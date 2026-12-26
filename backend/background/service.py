@@ -105,6 +105,10 @@ class BackgroundService:
     def _quick_path(self, video_id: str, index: int) -> str:
         return os.path.join(self._cache_dir, f"{video_id}_{index}.quick.mp3")
 
+    def isolate_voice(self, samples: np.ndarray) -> np.ndarray:
+        """44.1 kHz stereo audiodan musiqani olib taşlab, faqat ovozni qaytaradi."""
+        return self._get_separator().separate(samples)[0]
+
     def stop(self) -> None:
         """Joriy işni töxtatadi."""
         with self._lock:
