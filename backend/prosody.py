@@ -2,11 +2,11 @@
 
 from dataclasses import dataclass
 
-# Asl nutqda gaplar orasidagi farq odatda ±3–5 yarim ton: şuning köp qismi ötkaziladi,
-# çegara esa olqiş va kulgidan kelgan xato ölçovlarni kesadi
-PITCH_TRANSFER = 0.8
-MAX_SEMITONES = 4.0
-MAX_VOLUME_PERCENT = 30
+# Balandlik 2 yarim tondan köp siljisa, bitta odam har gapda boşqa odamdek eşitiladi:
+# hissiyot asosan tezlik va kuç bilan beriladi
+PITCH_TRANSFER = 0.4
+MAX_SEMITONES = 1.5
+MAX_VOLUME_PERCENT = 25
 MAX_RATE_PERCENT = 12
 
 PITCH_STEP = 3

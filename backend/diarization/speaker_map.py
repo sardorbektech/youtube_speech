@@ -7,9 +7,15 @@ import numpy as np
 from .voice_profile import classify_gender
 
 CHUNK_SECONDS = 120
-SAME_SPEAKER_SIMILARITY = 0.5
-# Şunça ovozli kadrdan keyin jins qotiriladi, ovoz video örtasida almaşib qolmaydi
-GENDER_LOCK_FRAMES = 400
+# Ölçangan: bir odamning ikki gapi 0.43–0.53, har xil odamlar kamida 95% holatda 0.23 dan past.
+# Uzun gapda iz aniq, qisqasida esa öz odamidan ham uzoqlaşadi
+SAME_SPEAKER_SIMILARITY = 0.34
+SHORT_SPEECH_SIMILARITY = 0.24
+SHORT_SPEECH_FRAMES = 150
+# Şunça ovozli kadrdan keyin jins faqat aniq dalil bilan özgaradi: ovoz u yoqdan-bu yoqqa almaşmaydi,
+# lekin boşidagi hayajonli gapdan kelgan xato ham butun videoga qolib ketmaydi
+GENDER_SETTLED_FRAMES = 400
+GENDER_CHANGE_MARGIN_HZ = 7.0
 NEAREST_TURN_SECONDS = 1.0
 
 
@@ -58,24 +64,27 @@ class SpeakerMap:
         """Ovoz izi böyiça tanilgan suxandon raqamini qaytaradi, yangi bölsa qöşadi."""
         vector = embedding / (np.linalg.norm(embedding) + 1e-9)
         scores = [float(np.dot(vector, s.embedding)) for s in self.speakers]
-        if scores and max(scores) >= SAME_SPEAKER_SIMILARITY:
+        frames = sum(histogram)
+        needed = SHORT_SPEECH_SIMILARITY if frames < SHORT_SPEECH_FRAMES else SAME_SPEAKER_SIMILARITY
+        if scores and max(scores) >= needed:
             index = int(np.argmax(scores))
             speaker = self.speakers[index]
-            blended = np.asarray(speaker.embedding) * 0.7 + vector * 0.3
+            # Kamida 0.05: böş gistogrammalarda ham vektor nolga aylanmasin
+            share = min(0.5, max(0.05, frames / (frames + sum(speaker.histogram) + 1)))
+            blended = np.asarray(speaker.embedding) * (1 - share) + vector * share
             speaker.embedding = (blended / np.linalg.norm(blended)).tolist()
-            locked = speaker.gender != "unknown" and sum(speaker.histogram) >= GENDER_LOCK_FRAMES
             speaker.histogram = [a + b for a, b in zip(speaker.histogram, histogram)]
         else:
-            index, locked = len(self.speakers), False
+            index = len(self.speakers)
             self.speakers.append(Speaker(vector.tolist(), histogram))
-        if not locked:
-            self._update_gender(index)
+        self._update_gender(index)
         return index
 
     def _update_gender(self, index: int) -> None:
         speaker = self.speakers[index]
-        gender = classify_gender(speaker.histogram)
-        if gender != speaker.gender:
+        settled = speaker.gender != "unknown" and sum(speaker.histogram) >= GENDER_SETTLED_FRAMES
+        gender = classify_gender(speaker.histogram, GENDER_CHANGE_MARGIN_HZ if settled else 0.0)
+        if gender != speaker.gender and not (settled and gender == "unknown"):
             others = [s.rank for i, s in enumerate(self.speakers) if i != index and s.gender == gender]
             speaker.gender = gender
             speaker.rank = max(others, default=-1) + 1

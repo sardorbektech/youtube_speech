@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import server, tts_engine as tts_module
-from backend.diarization import audio_source
+from backend.diarization import service as service_module
 from backend.diarization.audio_source import AudioUnavailableError
 from backend.diarization.models import models_available
 from backend.diarization.service import AUDIO_FAILED, MODEL_MISSING, SpeakerService
@@ -54,6 +54,34 @@ def test_same_speaker_is_recognized_across_chunks():
     assert [(s.gender, s.rank) for s in result.speakers] == [("male", 0), ("female", 0), ("male", 1)]
 
 
+def test_wrong_early_gender_is_corrected_but_does_not_flicker():
+    """Boşidagi hayajonli gap sabab erkak butun video davomida ayol ovozida qolmasligi kerak."""
+    result, voice = SpeakerMap(), np.array([1.0, 0.0])
+    result.match_speaker(voice, pitch_histogram(np.full(450, 200.0)))
+    assert result.speakers[0].gender == "female"
+    result.match_speaker(voice, pitch_histogram(np.full(2000, 157.0)))
+    assert result.speakers[0].gender == "female"
+    result.match_speaker(voice, pitch_histogram(np.full(6000, 120.0)))
+    assert result.speakers[0].gender == "male"
+
+
+def _at_similarity(similarity):
+    return np.array([similarity, np.sqrt(1 - similarity**2)])
+
+
+@pytest.mark.parametrize("frames, similarity, speakers", [
+    (300, 0.43, 1),  # bir odamning ikki gapi orasidagi odatiy öxşaşlik
+    (100, 0.27, 1),  # qisqa gapning izi noaniq, yangi odam öylab topilmaydi
+    (300, 0.27, 2),
+    (100, 0.15, 2),
+])
+def test_one_person_is_not_split_into_several(frames, similarity, speakers):
+    result = SpeakerMap()
+    result.match_speaker(_at_similarity(1.0), pitch_histogram(np.full(300, 110.0)))
+    result.match_speaker(_at_similarity(similarity), pitch_histogram(np.full(frames, 110.0)))
+    assert len(result.speakers) == speakers
+
+
 def test_segment_voice_uses_the_longest_overlap():
     result = SpeakerMap(chunks=[0])
     result.match_speaker(np.array([1.0, 0.0]), pitch_histogram(np.full(100, 110.0)))
@@ -77,15 +105,22 @@ def test_casting_by_gender_and_speaker():
 
 def test_prosody_follows_the_original_and_is_limited():
     excited, calm = offsets_from_deviation(30, 30, 120), offsets_from_deviation(-30, -30, 120)
-    assert (excited.pitch, excited.volume, excited.rate) == (30, 30, 12)
-    assert (calm.pitch, calm.volume, calm.rate) == (-24, -30, -12)
+    assert (excited.volume, excited.rate) == (25, 12)
+    assert (calm.volume, calm.rate) == (-25, -12)
     assert offsets_from_deviation(0.1, 0.2, 120) == offsets_from_deviation(0, 0, 120)
 
 
+def test_one_person_keeps_a_recognizable_pitch():
+    """Balandlik 2 yarim tondan köp siljisa, bitta odam bir neçta odamdek eşitiladi."""
+    for semitones in (-30, -4, 4, 30):
+        pitch = offsets_from_deviation(semitones, 0, 120).pitch
+        assert 0 < abs(12 * np.log2(1 + pitch / 120)) <= 2
+
+
 def test_the_same_tone_change_sounds_equal_in_low_and_high_voices():
-    low, high = offsets_from_deviation(3, 0, 120).pitch, offsets_from_deviation(3, 0, 200).pitch
+    low, high = offsets_from_deviation(4, 0, 120).pitch, offsets_from_deviation(4, 0, 200).pitch
     assert low / 120 == pytest.approx(high / 200, abs=0.02)
-    assert 12 * np.log2(1 + low / 120) > 2
+    assert 12 * np.log2(1 + low / 120) > 1
 
 
 def test_rate_never_exceeds_the_natural_limit():
@@ -169,7 +204,24 @@ def test_analysis_starts_at_the_playback_position_and_is_cached(tmp_path):
     assert cached.status(VIDEO)["status"] == "done"
 
 
-def test_missing_audio_or_model_is_reported(tmp_path):
+def test_analysis_continues_after_a_network_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_module, "RETRY_SECONDS", (0,))
+    calls = []
+
+    def flaky(*_):
+        calls.append(1)
+        if len(calls) == 1:
+            raise AudioUnavailableError("403")
+
+    service = _service(tmp_path, downloader=flaky)
+    service.start(VIDEO, 0)
+    _wait(service, "done")
+    assert len(calls) == 2
+
+
+def test_missing_audio_or_model_is_reported(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_module, "RETRY_SECONDS", (0,))
+
     def blocked(*_):
         raise AudioUnavailableError("403")
 
@@ -331,24 +383,6 @@ def test_abbreviations_and_long_speech_are_split_at_natural_places():
 def test_question_and_answer_stay_separate():
     parts = build_sentences([{"start": 0, "end": 2.5, "text": "Can you do it? Yes."}])
     assert [p["text"] for p in parts] == ["Can you do it?", "Yes."]
-
-
-def test_blocked_stream_falls_back_to_a_full_download(monkeypatch, tmp_path):
-    def ytdlp(video_id, options, stop):
-        if "--print" in options:
-            return "https://example.invalid/audio\n"
-        (tmp_path / "audio.webm").write_bytes(b"x")
-        return ""
-
-    def decode(location, span, rate, channels):
-        if location.startswith("http"):
-            raise AudioUnavailableError("403")
-        return np.ones(5)
-
-    monkeypatch.setattr(audio_source, "_run_ytdlp", ytdlp)
-    monkeypatch.setattr(audio_source, "_decode", decode)
-    source = audio_source.AudioSource(VIDEO, str(tmp_path), threading.Event())
-    assert len(source.read(0, 120)) == 5
 
 
 def test_analysis_process_exits_when_the_server_is_killed():

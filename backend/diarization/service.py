@@ -15,12 +15,17 @@ from .worker import ProcessAnalyzer
 
 logger = get_logger("speakers")
 
-CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "cache", "speakers"))
+CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "cache", "speakers", "v2"))
+# Papkadagi versiya tahlil usuli özgarsa oşiriladi, eski natijalar işlatilmaydi
 VIDEO_ID_RE = re.compile(r"^[\w-]{11}$")
 
 MODEL_MISSING = "Ovoz ajratiş modeli topilmadi. install.py ni işga tuşiring"
 AUDIO_FAILED = "Video audiosini olib bölmadi, bitta ovoz işlatilmoqda"
 ANALYSIS_FAILED = "Suxandonlarni ajratib bölmadi, bitta ovoz işlatilmoqda"
+
+
+# Tarmoq uzilsa, tahlil butunlay töxtamay, şunça soniyadan keyin qayta uriniladi
+RETRY_SECONDS = (5, 20, 60)
 
 
 @dataclass
@@ -119,15 +124,27 @@ class SpeakerService:
             return job.result.voice_for(start, end)
 
     def _run(self, job: _Job) -> None:
+        for pause in (*RETRY_SECONDS, None):
+            try:
+                self._analyze(job)
+                return
+            except AudioUnavailableError as e:
+                if pause is None or job.stop.is_set():
+                    self._fail(job, AUDIO_FAILED, e)
+                    return
+                logger.warning("[Speakers] %s: %s, retrying in %d s", job.video_id, e, pause)
+                job.stop.wait(pause)
+
+    def _analyze(self, job: _Job) -> None:
         try:
             with tempfile.TemporaryDirectory(prefix="yt_speaker_", ignore_cleanup_errors=True) as folder:
                 analyzer = self._get_analyzer()
                 source = self._downloader(job.video_id, folder, job.stop)
                 self._process_chunks(job, analyzer, source)
+        except AudioUnavailableError:
+            raise
         except FileNotFoundError as e:
             self._fail(job, MODEL_MISSING, e)
-        except AudioUnavailableError as e:
-            self._fail(job, AUDIO_FAILED, e)
         except Exception as e:  # fon oqimi çegarasi: xato dublyajni töxtatmasligi kerak
             if job.stop.is_set():
                 return

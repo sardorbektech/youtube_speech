@@ -172,8 +172,9 @@ YouTube Speaker/
 │   │   └── content.css              # Subtitr qutisi, pleyer tugmasi, ixcham HUD stillari
 │   ├── popup/
 │   │   ├── popup.html               # Sozlamalar, til tanlash, jonli kartalar interfeysi
+│   │   ├── popup_model.js           # Holat matnlari va model nomini ajratiş (DOM'siz)
 │   │   ├── popup.js                 # 700ms jonli polling, server tekshiruvi, diagnostika
-│   │   └── popup.css                # Zamonaviy qorong'i (dark mode) UI dizayni
+│   │   └── popup.css                # Yoruğ va qorong'i mavzuli dizayn
 │   └── icons/
 │       ├── icon16.png
 │       ├── icon48.png
@@ -296,10 +297,10 @@ YouTube Speaker/
 
 ### 4.4.1. Gapiruvçilar, ohang va nutqni taniş (hammasi lokal, CPU, kalitsiz)
 - **`sentence_builder.py`:** subtitr qatorlari sözlarga yoyilib, töliq gaplarga (köpi bilan 10 s) qayta yiğiladi. Tarjima va ovoz faqat şu gaplar bilan işlaydi.
-- **`diarization/`:** audio töliq yuklanmaydi: `yt-dlp` manzilni aniqlaydi, `ffmpeg` esa kerakli 120 s bölikni oqimdan öqiydi (oqim oçilmasa, fayl yuklanadi). Böliklar körilayotgan joydan boşlab tahlil qilinadi (pyannote segmentation 3.0 + TitaNet-small, `sherpa-onnx`). Böliklararo bir odam `embedding` kosinusi (>= 0.5) bilan taniladi. Jins F0 ning 40-persentilidan: < 162 Hz erkak, > 168 Hz ayol, orasi noaniq. Natija `cache/speakers/<video_id>.json`.
+- **`diarization/`:** audio töliq yuklanmaydi: `yt-dlp` manzilni aniqlaydi (12 s da javob bölmasa, parallel yana söraladi), `remote_audio.py` esa faylni 512 KB böliklab, qayta urinib öqiydi va PyAV bilan oçadi: YouTube uzun ulanişni uzadi. Bitta oqimdan suxandon, fon va nutq taniş xizmatlari birga foydalanadi; u ham ötmasa, fayl yuklanadi. Tarmoq xatosidan keyin tahlil va fon tayyorlaş qayta boşlanadi. Bir odam deb sanaş çegarasi: ovoz izi öxşaşligi 0.34, 3 s dan qisqa nutq uçun 0.24; jins keyingi aniq dalil bilan tuzatiladi. Böliklar körilayotgan joydan boşlab tahlil qilinadi (pyannote segmentation 3.0 + TitaNet-small, `sherpa-onnx`). Böliklararo bir odam `embedding` kosinusi (>= 0.5) bilan taniladi. Jins F0 ning 40-persentilidan: < 162 Hz erkak, > 168 Hz ayol, orasi noaniq. Natija `cache/speakers/<video_id>.json`.
 - **Alohida jarayon (`worker.py`):** sherpa-onnx GIL'ni uşlaydi, şuning uçun server jarayonida işlatilmaydi.
 - **`voice_casting.py`:** `voice="auto"` da erkak/ayol ovozi, bir jinsdagilar kiçik `pitch` farqi bilan; noaniq bölsa tilning standart ovozi. Jins matndan taxmin qilinmaydi.
-- **`prosody.py`:** gapning odam odatiy nutqidan farqi: `pitch` farqning 80% i (köpi bilan ±4 yarim ton), `volume` ±30%, `rate` ±12%.
+- **`prosody.py`:** gapning odam odatiy nutqidan farqi: `pitch` farqning 40% i (köpi bilan ±1.5 yarim ton: ortiği bitta odamni bir neçta odamdek eşittiradi), `volume` ±25%, `rate` ±12%.
 - **`transcription.py`:** subtitr topilmasa `faster-whisper` `base` (int8) 60 s böliklarda matn tayyorlaydi. Matn kamida 30 s oldinda bölganda dublyaj boşlanadi, tugagaç `cache/transcripts/` ga yoziladi.
 - **`background/`:** videoning nutqsiz foni. Spleeter (2 yölka, int8, CPU, alohida jarayon) 60 s stereo bölikdan ovozni ajratadi; nutq bölmagan joyda (suxandon tahlili böyiça) ovoz yölkasi saqlanadi, şuning uçun kulgi va qöşiq qoladi. Faqat joriy va keyingi ikki bölik tayyorlanadi, `cache/background/` da 500 MB gaça saqlanadi. `GET /api/background` holatni beradi va işni boşlaydi, `GET /api/background/{id}_{n}.mp3` bölikni uzatadi. Bölmasa faqat dublyaj ovozi eşitiladi va popup sababini aytadi.
 
@@ -357,6 +358,7 @@ YouTube Speaker/
   - Zamonaviy glassmorphism effekti, orqa foni xiralaştirilgan, matn ölçami video ekraniga mutanosib ravişda kattalaşadi.
 
 ### 5.4. `popup/` — Kengaytma Boşqaruv Paneli
+- **Tuzilişi:** `popup_model.js` — DOM'siz mantiq (model nomini ajratiş, holat matnlari, testlari bor), `popup.js` — körsatiş va sozlamalarni saqlaş. Yuqorida holat va katta tugma, keyin balandlik, ovoz, til, tarjimon; tizimning yoruğ yoki qorong'i mavzusiga moslaşadi. `GET_STATUS` dagi `musicStatus` (`playing`, `preparing`, `youtube`, `failed`) musiqa nega eşitilmayotganini aytadi.
 - **Jonli Faollik Kartasi (Real-time Status Card):**
   - 700ms intervalli avtomatik polling (qölda yangilaş şart emas).
   - Video nomi (`🎬 [Video Sarlavhasi]`).

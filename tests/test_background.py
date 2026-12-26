@@ -117,6 +117,26 @@ def test_missing_model_and_blocked_audio_are_reported(tmp_path):
     assert _wait_ready(service, 0, [0])["error"]
 
 
+def test_music_returns_after_a_network_failure(tmp_path, monkeypatch, written):
+    monkeypatch.setattr(background_module, "RETRY_SECONDS", (0.05,))
+    source, calls = _FakeSource(), []
+
+    def flaky(*_):
+        calls.append(1)
+        if len(calls) < 3:
+            raise AudioUnavailableError("403")
+        return source
+
+    service = BackgroundService(str(tmp_path), _FakeSeparator, flaky)
+    deadline = time.time() + 5
+    state = service.request(VIDEO, 0, lambda *_: [])
+    while time.time() < deadline and not state["ready"]:
+        time.sleep(0.02)
+        state = service.request(VIDEO, 0, lambda *_: [])
+    assert 0 in state["ready"] and state["error"] is None
+    service.close()
+
+
 def test_whole_range_counts_as_speech_without_speaker_analysis(tmp_path):
     assert SpeakerService(str(tmp_path)).speech_spans(VIDEO, 60, 120) == [(60, 120)]
 

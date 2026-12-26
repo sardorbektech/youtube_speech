@@ -17,7 +17,7 @@ HIST_EDGES = np.arange(MIN_F0, MAX_F0 + 6, 5)
 GENDER_QUANTILE = 0.40
 MALE_BELOW_HZ = 162
 FEMALE_ABOVE_HZ = 168
-MIN_GENDER_FRAMES = 50
+MIN_GENDER_FRAMES = 25
 
 
 def pitch_track(samples: np.ndarray) -> np.ndarray:
@@ -59,14 +59,19 @@ def pitch_histogram(pitches: np.ndarray) -> list[int]:
     return np.histogram(pitches, bins=HIST_EDGES)[0].tolist()
 
 
-def classify_gender(histogram: list[int]) -> str:
-    """F0 gistogrammasidan jinsni taxminlaydi: male, female yoki unknown."""
+def classify_gender(histogram: list[int], margin_hz: float = 0.0) -> str:
+    """F0 gistogrammasidan jinsni taxminlaydi: male, female yoki unknown.
+
+    Args:
+        histogram: `pitch_histogram` natijasi.
+        margin_hz: Çegaradan yana qança uzoq bölişi kerak; aniqlangan jinsni özgartiriş uçun.
+    """
     counts = np.asarray(histogram)
     total = counts.sum()
     if total < MIN_GENDER_FRAMES:
         return "unknown"
     index = int(np.searchsorted(np.cumsum(counts), total * GENDER_QUANTILE))
     pitch = float(HIST_EDGES[index] + 2.5)
-    if pitch < MALE_BELOW_HZ:
+    if pitch < MALE_BELOW_HZ - margin_hz:
         return "male"
-    return "female" if pitch > FEMALE_ABOVE_HZ else "unknown"
+    return "female" if pitch > FEMALE_ABOVE_HZ + margin_hz else "unknown"

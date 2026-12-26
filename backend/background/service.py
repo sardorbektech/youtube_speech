@@ -27,9 +27,11 @@ MAX_CACHE_BYTES = 500 * 1024 * 1024
 IDLE_SECONDS = 0.5
 # Tomoşabin bölikka şunça yaqinlaşsa, suxandonlar tahlili kutilmaydi
 URGENT_SECONDS = 20
-AUDIO_FORMAT = "bestaudio[abr<=140]/bestaudio/best"
+# Tarmoq uzilsa, musiqa butunlay yöqolmasligi uçun şunça soniyadan keyin qayta uriniladi
+RETRY_SECONDS = (3, 10, 30)
 
 MODEL_MISSING = "Fonni ajratiş modeli topilmadi. install.py ni işga tuşiring"
+AUDIO_FAILED = "YouTube audiosi kelmadi, musiqa uçun qayta urinilmoqda"
 SEPARATION_FAILED = "Fon tovuşini ajratib bölmadi, faqat dublyaj ovozi eşitiladi"
 
 # (video, boşlaniş, tugaş) -> nutq oraliqlari; None — hali aniqlanmoqda
@@ -43,6 +45,7 @@ class _Job:
     position: float = 0.0
     error: str | None = None
     last_index: int | None = None
+    made: list[int] = field(default_factory=list)
     stop: threading.Event = field(default_factory=threading.Event)
 
 
@@ -118,6 +121,21 @@ class BackgroundService:
             separator.close()
 
     def _run(self, job: _Job) -> None:
+        failures = 0
+        while not job.stop.is_set():
+            made = len(job.made)
+            try:
+                self._make_chunks(job)
+                return
+            except AudioUnavailableError as e:
+                failures = 1 if len(job.made) > made else failures + 1
+                pause = RETRY_SECONDS[min(failures, len(RETRY_SECONDS)) - 1]
+                if not job.stop.is_set():
+                    logger.warning("[Background] %s: %s, retrying in %d s", job.video_id, e, pause)
+                    job.error = AUDIO_FAILED
+                job.stop.wait(pause)
+
+    def _make_chunks(self, job: _Job) -> None:
         try:
             os.makedirs(self._cache_dir, exist_ok=True)
             self._trim_cache()
@@ -133,8 +151,8 @@ class BackgroundService:
                     self._make_chunk(job, separator, source, task)
         except FileNotFoundError as e:
             self._fail(job, MODEL_MISSING, e)
-        except AudioUnavailableError as e:
-            self._fail(job, SEPARATION_FAILED, e)
+        except AudioUnavailableError:
+            raise
         except Exception as e:  # fon oqimi çegarasi: xato dublyajni töxtatmasligi kerak
             if job.stop.is_set():
                 return
@@ -171,6 +189,8 @@ class BackgroundService:
         mixed = mix_background(vocals, background, speech_gain(samples.shape[1], SEPARATION_RATE, offset, task.spans))
         if not job.stop.is_set():
             _write_mp3(mixed, task.path)
+            job.made.append(index)
+            job.error = None
             logger.info("[Background] %s %s ready in %.1f s", job.video_id, os.path.basename(task.path), time.monotonic() - started)
 
     def _get_separator(self):
@@ -217,7 +237,7 @@ def _load_separator() -> Separator:
 
 
 def _open_source(video_id: str, folder: str, stop: threading.Event) -> AudioSource:
-    return AudioSource(video_id, folder, stop, AUDIO_FORMAT)
+    return AudioSource(video_id, folder, stop)
 
 
 background_service = BackgroundService()

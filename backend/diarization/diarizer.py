@@ -13,6 +13,8 @@ EMBEDDING_SECONDS = 20
 MIN_SPEAKER_SECONDS = 0.8
 # Ohang uzun gapirişda özgaradi, şuning uçun navbat şunday mayda böliklarda ölçanadi
 PROSODY_SECONDS = 3.0
+# Odam gap orasida ovozini bunçalik özgartirmaydi: bu musiqadan kelgan notöğri ölçov
+MAX_REAL_SEMITONES = 7.0
 
 
 class Diarizer:
@@ -69,6 +71,8 @@ class Diarizer:
         speaker = result.match_speaker(self._embedding(np.concatenate([p[2] for p in pieces])), pitch_histogram(voiced))
         for (start, end, _), pitch, level in zip(pieces, pitches, levels):
             semitones = 12 * float(np.log2(np.median(pitch) / baseline_pitch)) if len(pitch) >= 10 else 0.0
+            if abs(semitones) > MAX_REAL_SEMITONES:
+                semitones = 0.0
             result.turns.append(
                 Turn(round(offset + start, 2), round(offset + end, 2), speaker,
                      round(semitones, 2), round(level - baseline_level, 2))

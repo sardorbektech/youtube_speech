@@ -16,4 +16,5 @@ torch>=2.2.0
 ruff>=0.8.0
 sherpa-onnx>=2.0.4
 numpy>=2.0
+av>=13.0
 faster-whisper>=1.2.1

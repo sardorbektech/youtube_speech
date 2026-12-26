@@ -5,58 +5,118 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 import numpy as np
 
 from ..logger import get_logger
+from .remote_audio import AudioUnavailableError, RemoteAudio, RemoteFile, StreamAddress, decode
 from .voice_profile import SAMPLE_RATE
 
 logger = get_logger("audio_source")
 
 DOWNLOAD_TIMEOUT_SECONDS = 600
-DECODE_TIMEOUT_SECONDS = 60
+# Manzil odatda 5–15 soniyada keladi, ba'zan esa 50 soniya osilib qoladi: keçiksa, yonma-yon yana söraladi
+HEDGE_SECONDS = 12
+MAX_REQUESTS = 3
+POLL_SECONDS = 0.25
 
-SMALLEST_AUDIO = "worstaudio/worst"
+# Hamma xizmat bitta oqimdan foydalanadi: alohida format bölsa, audio ikki marta yuklanardi
+AUDIO_FORMAT = "bestaudio[abr<=140]/bestaudio/best"
 
-
-class AudioUnavailableError(RuntimeError):
-    """Video audiosini olib bölmadi."""
+_shared: dict[str, RemoteAudio] = {}
+_shared_lock = threading.Lock()
 
 
 class AudioSource:
     """Video audiosining kerakli böliklarini beradi.
 
-    Avval tarmoqdan faqat söralgan bölik öqiladi: uzun videoni töliq yuklaş
-    daqiqalab vaqt oladi. Oqim oçilmasa, fayl bir marta töliq yuklanadi.
+    Tarmoqdan faqat söralgan joy öqiladi. Mayda sörovlar ham ötmasa, fayl bir marta
+    töliq yuklanadi.
     """
 
-    def __init__(self, video_id: str, folder: str, stop: threading.Event, audio_format: str = SMALLEST_AUDIO) -> None:
-        self._format = audio_format
+    def __init__(self, video_id: str, folder: str, stop: threading.Event) -> None:
         self._video_id = video_id
         self._folder = folder
         self._stop = stop
-        lines = _run_ytdlp(video_id, ["--format", audio_format, "--print", "urls"], stop).splitlines()
-        if not lines:
-            raise AudioUnavailableError("no audio stream (live video?)")
-        self._location = lines[0].strip()
+        self._remote: RemoteAudio | None = _open_shared(video_id, stop)
+        self._file = ""
 
     def read(self, start: float, seconds: float, rate: int = SAMPLE_RATE, channels: int = 1) -> np.ndarray:
         """Bölikni qaytaradi: mono — (namuna,), stereo — (kanal, namuna); video tugagan bölsa böş massiv."""
-        try:
-            return _decode(self._location, (start, seconds), rate, channels)
-        except AudioUnavailableError as e:
-            if not self._location.startswith("http"):
-                raise
-            logger.warning("[Audio] %s: stream failed, downloading the file: %s", self._video_id, e)
-            self._location = self._download()
-            return _decode(self._location, (start, seconds), rate, channels)
+        samples = self._read(start, seconds, rate, channels)
+        return samples[0] if channels == 1 else samples
+
+    def _read(self, start: float, seconds: float, rate: int, channels: int) -> np.ndarray:
+        if self._remote is not None:
+            try:
+                return decode(RemoteFile(self._remote, self._stop), (start, seconds), rate, channels)
+            except AudioUnavailableError as e:
+                _forget_shared(self._video_id, self._remote)
+                if self._stop.is_set():
+                    raise
+                logger.warning("[Audio] %s: stream failed, downloading the file: %s", self._video_id, e)
+                self._file = self._download()
+                self._remote = None
+        return decode(self._file, (start, seconds), rate, channels)
 
     def _download(self) -> str:
-        _run_ytdlp(self._video_id, ["--format", self._format, "--output", os.path.join(self._folder, "audio.%(ext)s")], self._stop)
+        _run_ytdlp(self._video_id, ["--format", AUDIO_FORMAT, "--output", os.path.join(self._folder, "audio.%(ext)s")], self._stop)
         files = [n for n in os.listdir(self._folder) if n.startswith("audio.") and not n.endswith(".part")]
         if not files:
             raise AudioUnavailableError("audio file was not downloaded")
         return os.path.join(self._folder, files[0])
+
+
+def _open_shared(video_id: str, stop: threading.Event) -> RemoteAudio:
+    # Manzilni aniqlaş 5–25 soniya oladi: ikkinçi xizmat şu natijani kutib, qayta söramaydi
+    with _shared_lock:
+        if video_id not in _shared:
+            remote = RemoteAudio(lambda current: _resolve(video_id, current), stop)
+            _shared.clear()
+            _shared[video_id] = remote
+        return _shared[video_id]
+
+
+def _forget_shared(video_id: str, remote: RemoteAudio) -> None:
+    with _shared_lock:
+        if _shared.get(video_id) is remote:
+            del _shared[video_id]
+
+
+def _resolve(video_id: str, stop: threading.Event) -> StreamAddress:
+    """Manzilni aniqlaydi: javob keçiksa yoki xato bölsa, köpi bilan MAX_REQUESTS marta söraydi."""
+    cancel = threading.Event()
+    requests: list[Future[StreamAddress]] = []
+    error: AudioUnavailableError | None = None
+    pool = ThreadPoolExecutor(MAX_REQUESTS, thread_name_prefix="audio-address")
+    try:
+        next_at = 0.0
+        while not stop.is_set():
+            running = [r for r in requests if not r.done()]
+            if len(requests) < MAX_REQUESTS and (not running or time.monotonic() >= next_at):
+                running.append(pool.submit(_request_address, video_id, cancel))
+                requests.append(running[-1])
+                next_at = time.monotonic() + HEDGE_SECONDS
+            if not running:
+                break
+            for request in wait(running, POLL_SECONDS, FIRST_COMPLETED).done:
+                try:
+                    return request.result()
+                except AudioUnavailableError as e:
+                    error = e
+        raise error or AudioUnavailableError("audio request was stopped")
+    finally:
+        cancel.set()
+        pool.shutdown(wait=False)
+
+
+def _request_address(video_id: str, cancel: threading.Event) -> StreamAddress:
+    lines = _run_ytdlp(video_id, ["--format", AUDIO_FORMAT, "--print", "%(.{url,http_headers})j"], cancel).splitlines()
+    if not lines:
+        raise AudioUnavailableError("no audio stream (live video?)")
+    return StreamAddress.from_json(lines[0])
 
 
 def _run_ytdlp(video_id: str, options: list[str], stop: threading.Event) -> str:
@@ -84,25 +144,6 @@ def _run_ytdlp(video_id: str, options: list[str], stop: threading.Event) -> str:
         lines = error.decode("utf-8", "replace").strip().splitlines()
         raise AudioUnavailableError(lines[-1][:200] if lines else "yt-dlp failed")
     return output.decode("utf-8", "replace")
-
-
-def _decode(location: str, span: tuple[float, float], rate: int, channels: int) -> np.ndarray:
-    start, seconds = span
-    command = [
-        "ffmpeg", "-v", "error", "-ss", str(start), "-t", str(seconds), "-i", location,
-        "-f", "s16le", "-ac", str(channels), "-ar", str(rate), "pipe:1",
-    ]
-    try:
-        process = subprocess.run(command, capture_output=True, timeout=DECODE_TIMEOUT_SECONDS, check=False)
-    except subprocess.TimeoutExpired as e:
-        raise AudioUnavailableError("audio decoding timed out") from e
-    output = process.stdout
-    if process.returncode != 0 and not output:
-        # Manzil imzoli havola bölişi mumkin, şuning uçun xato matni logga yozilmaydi
-        raise AudioUnavailableError(f"ffmpeg exited with code {process.returncode}")
-    frame = 2 * channels
-    samples = np.frombuffer(output[: len(output) // frame * frame], np.int16).astype(np.float32) / 32768
-    return samples if channels == 1 else samples.reshape(-1, channels).T
 
 
 def read_chunk(source: AudioSource, start: float, seconds: float) -> np.ndarray:
