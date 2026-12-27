@@ -299,3 +299,11 @@ def test_server_never_speaks_english_with_edge_without_permission(monkeypatch, t
     assert client.post("/api/emotive/decision", json={"video_id": VIDEO, "action": "edge"}).status_code == 200
     client.post("/api/dub", json=body)
     assert set(spoken) == {"en-US-GuyNeural"}
+
+
+def test_one_short_line_does_not_distort_the_speed(tmp_path):
+    service = _service(tmp_path, _Model())
+    for _ in range(5):
+        service._learn(6.0, 3.0)
+    service._learn(5.0, 0.5)
+    assert 2.0 < service._speed < 2.5

@@ -26,8 +26,8 @@ LINE_ATTEMPTS = 3
 # Sahifa yopilgan bölsa, protsessor behuda band bölmasin
 ABANDONED_SECONDS = 120.0
 IDLE_CHECK_SECONDS = 0.5
-# Yangi ölçovning ta'siri: bitta sekin gap hisobni keskin özgartirmaydi
-SPEED_WEIGHT = 0.25
+# Eski ölçovlarning har yangi gapdan keyin qoladigan uluşi
+SPEED_MEMORY = 0.85
 READY_BEHIND_SECONDS = 30.0
 READY_AHEAD_SECONDS = 300.0
 
@@ -71,6 +71,8 @@ class EmotiveService:
         self._job: _Job | None = None
         self._changed = threading.Condition(threading.RLock())
         self._speed: float | None = None
+        # Sarflangan va aytilgan soniyalar yiğindisi (eskilari sekin unutiladi)
+        self._spent = self._spoken = 0.0
         # Foydalanuvçi Edge ovoziga ruxsat bergan videolar
         self._edge_videos: set[str] = set()
 
@@ -262,14 +264,11 @@ class EmotiveService:
         return None
 
     def _learn(self, elapsed: float, seconds: float) -> None:
-        if seconds < 0.5:
-            return
-        measured = elapsed / seconds
+        # Yiğindilar nisbati: qisqa gapning doimiy sarfi butun taxminni sakratib yubormaydi
         with self._changed:
-            if self._speed is None:
-                self._speed = measured
-            else:
-                self._speed += (measured - self._speed) * SPEED_WEIGHT
+            self._spent = self._spent * SPEED_MEMORY + elapsed
+            self._spoken = self._spoken * SPEED_MEMORY + seconds
+            self._speed = self._spent / self._spoken
         logger.info("[Emotive] %.1f s of speech in %.1f s", seconds, elapsed)
 
     def _drop_model(self) -> None:
