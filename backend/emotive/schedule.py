@@ -1,5 +1,6 @@
 """Gaplar navbati va video boşlanişi uçun kerakli zaxira hisobi (modelsiz, sof hisob)."""
 
+import math
 from dataclasses import dataclass
 
 from ..speech_style import SpeechStyle, estimate_duration
@@ -34,7 +35,7 @@ def line_key(start: float) -> float:
 
 
 def pending_work(
-    lines: dict[float, Line], untranslated: list[tuple[float, float]], position: float
+    lines: dict[float, Line], untranslated: list[tuple[float, float]], position: float, until: float = math.inf
 ) -> list[tuple[float, float]]:
     """Hali aytilmagan nutq: (boşlaniş vaqti, taxminiy uzunligi), vaqt tartibida.
 
@@ -42,10 +43,11 @@ def pending_work(
         lines: Tarjimasi tayyor gaplar.
         untranslated: Tarjimasi hali kelmagan subtitrlar oraliğlari.
         position: Tomoşabin joyi; undan oldingi gaplar kerak emas.
+        until: Şu vaqtdan keyin boşlanadigan gaplar hisobga olinmaydi.
     """
     work = [(line.start, estimate_duration(line.text)) for line in lines.values()
-            if not line.is_ready and line.end > position]
-    work += [(start, end - start) for start, end in untranslated if end > position]
+            if not line.is_ready and line.end > position and line.start < until]
+    work += [(start, end - start) for start, end in untranslated if end > position and start < until]
     return sorted(work)
 
 

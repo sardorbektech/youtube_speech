@@ -18,7 +18,7 @@ from dataclasses import replace
 
 import edge_tts
 
-from .emotive import EmotiveService, is_nano
+from .emotive import EmotiveService, is_local
 from .logger import get_logger
 from .speech_style import DEFAULT_VOICE, SpeechStyle, estimate_duration
 from .timbre import timbre_service
@@ -149,8 +149,8 @@ class UzbekTTSEngine:
         if not clean_text:
             return None
         style = style or SpeechStyle()
-        if is_nano(style):
-            return await self._nano_file(clean_text, style)
+        if is_local(style):
+            return await self._local_file(clean_text, style)
         if style.voice not in SUPPORTED_VOICES:
             logger.warning("[TTS] Unsupported voice %s, using the default", style.voice)
             style = replace(style, voice=DEFAULT_VOICE)
@@ -183,8 +183,8 @@ class UzbekTTSEngine:
                 future.set_result(result)
             IN_FLIGHT_TASKS.pop(filename, None)
 
-    async def _nano_file(self, text: str, style: SpeechStyle) -> dict[str, any] | None:
-        """Nano gaplarini öz navbati tayyorlaydi; tayyor bölmasa boşqa ovoz bilan almaştirilmaydi."""
+    async def _local_file(self, text: str, style: SpeechStyle) -> dict[str, any] | None:
+        """Kompyuterdagi inglizça model gaplarini öz navbati tayyorlaydi; tayyor bölmasa boşqa ovoz bilan almaştirilmaydi."""
         filename = self.get_audio_filename(text, style)
         if os.path.exists(os.path.join(AUDIO_CACHE_DIR, filename)):
             return await self._describe(filename, text, cached=True)

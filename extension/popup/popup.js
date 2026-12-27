@@ -7,7 +7,7 @@ const CONTENT_SCRIPTS = [
   "content/local_voice.js", "content/voice_dialog.js", "content/content.js"
 ];
 const DEFAULTS = {
-  dubEnabled: false, targetLang: "uz", voice: "auto", similarVoice: false, dubVolume: 100,
+  dubEnabled: false, targetLang: "uz", voice: "auto", voiceQuality: "fast", similarVoice: false, dubVolume: 100,
   showSubtitles: false, openrouterModel: "google", customModelName: ""
 };
 
@@ -15,6 +15,7 @@ const $ = id => document.getElementById(id);
 
 let targetLang = DEFAULTS.targetLang;
 let voice = DEFAULTS.voice;
+let voiceQuality = DEFAULTS.voiceQuality;
 let isServerOnline = true;
 let pageWarning = "";
 // Sahifa javob bermasa, skriptlar popup oçiq turganda faqat bir marta ulanadi
@@ -46,6 +47,16 @@ function renderVoices(preferred) {
   renderSimilar();
 }
 
+function renderQuality() {
+  $("quality-field").hidden = targetLang !== "en";
+  renderSegments($("quality-options"), "quality", QUALITIES, voiceQuality, value => {
+    voiceQuality = value;
+    $("quality-hint").textContent = QUALITY_HINTS[value];
+    saveSettings();
+  });
+  $("quality-hint").textContent = QUALITY_HINTS[voiceQuality];
+}
+
 function renderSimilar(state) {
   $("similar").disabled = voice !== "auto" || targetLang === "en";
   $("similar-hint").textContent = describeSimilar(voice, $("similar").checked, state, targetLang);
@@ -55,6 +66,7 @@ function renderLanguages() {
   renderSegments($("lang-options"), "lang", LANGUAGES, targetLang, value => {
     targetLang = value;
     renderVoices("auto");
+    renderQuality();
     saveSettings();
   });
 }
@@ -156,6 +168,7 @@ async function saveSettings() {
     dubEnabled: $("dub-toggle").checked,
     targetLang,
     voice,
+    voiceQuality,
     similarVoice: $("similar").checked,
     dubVolume: Number($("volume").value),
     showSubtitles: $("subtitles").checked,
@@ -232,7 +245,9 @@ async function start() {
   targetLang = settings.targetLang;
   $("similar").checked = settings.similarVoice;
   renderLanguages();
+  if (QUALITY_HINTS[settings.voiceQuality]) voiceQuality = settings.voiceQuality;
   renderVoices(settings.voice);
+  renderQuality();
   showModel(settings.openrouterModel, settings.customModelName);
   $("dub-toggle").checked = settings.dubEnabled;
   $("subtitles").checked = settings.showSubtitles;

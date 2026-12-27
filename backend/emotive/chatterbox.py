@@ -1,13 +1,15 @@
-"""Chatterbox Nano: inglizça gapni hissiyot bilan aytadigan model (ONNX, CPU, alohida jarayonda)."""
+"""Chatterbox Nano va Turbo: inglizça gapni hissiyot bilan aytadigan modellar (ONNX, CPU, alohida jarayonda)."""
 
 import os
 import re
+from functools import partial
 
 import numpy as np
 
 from ..diarization.worker import WorkerProcess
 from ..speech_style import estimate_duration
-from .model_files import GRAPHS, MODEL_DIR, REFERENCE_VOICES, SAMPLE_RATE, TOKENIZER, graph_path, voice_path
+from .model_files import CHATTERBOX_RATE, GRAPHS, MODEL_DIR, REFERENCE_VOICES, TOKENIZER, graph_path, voice_path
+from .text import SpeechFailedError, clean_text, has_words
 
 # Ölçangan: 4 va 10 oqimda 6 tadagidan sekinroq
 NUM_THREADS = 6
@@ -26,22 +28,7 @@ LOAD_TIMEOUT_SECONDS = 240.0
 MIN_LINE_TIMEOUT_SECONDS = 60.0
 TIMEOUT_PER_SPEECH_SECOND = 8.0
 
-_BRACKETS = re.compile(r"\[[^\]]*\]|\([^)]*\)|[♪♫*_#<>]")
-_TYPOGRAPHY = str.maketrans({"“": '"', "”": '"', "‘": "'", "’": "'", "…": "...", "–": ", ", "—": ", "})
-
 _state: dict = {}
-
-
-class SpeechFailedError(RuntimeError):
-    """Model gapni oxirigaça ayta olmadi yoki juda qisqa audio berdi."""
-
-
-def clean_text(text: str) -> str:
-    """Modelga beriladigan matn: qavsdagi izohlarsiz va tiniş belgisi bilan tugaydigan."""
-    clean = " ".join(_BRACKETS.sub(" ", text.translate(_TYPOGRAPHY)).split())
-    if clean and clean[-1] not in ".!?,;:\"'-":
-        clean += "."
-    return clean
 
 
 def split_text(text: str) -> list[str]:
@@ -68,7 +55,7 @@ def pick_token(logits: np.ndarray, previous: list[int], rng: np.random.Generator
     return int(rng.choice(kept, p=chances[kept] / chances[kept].sum()))
 
 
-def _load() -> bool:
+def _load(model: str) -> bool:
     if not _state:
         import onnxruntime
         from tokenizers import Tokenizer
@@ -76,12 +63,12 @@ def _load() -> bool:
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = NUM_THREADS
         sessions = {
-            name: onnxruntime.InferenceSession(graph_path(name), options, providers=["CPUExecutionProvider"])
+            name: onnxruntime.InferenceSession(graph_path(model, name), options, providers=["CPUExecutionProvider"])
             for name in GRAPHS
         }
         voices = {}
         for voice in REFERENCE_VOICES:
-            with np.load(voice_path(voice)) as data:
+            with np.load(voice_path(model, voice)) as data:
                 voices[voice] = dict(data)
         _state.update(
             embed=sessions[GRAPHS[0]], language=sessions[GRAPHS[1]], decoder=sessions[GRAPHS[2]],
@@ -133,28 +120,30 @@ def _speak_part(text: str, voice: dict, rng: np.random.Generator) -> np.ndarray:
 
 
 def _speak(text: str, voice: str, emotion: str, seed: int) -> np.ndarray:
-    _load()
     clean = clean_text(text)
-    if not re.search(r"\w", clean):
-        return np.zeros(SAMPLE_RATE // 2, np.float32)
+    if not has_words(clean):
+        return np.zeros(CHATTERBOX_RATE // 2, np.float32)
     rng = np.random.default_rng(seed)
     pieces: list[np.ndarray] = []
     for part in split_text(clean):
         if pieces:
-            pieces.append(np.zeros(int(SAMPLE_RATE * PART_GAP_SECONDS), np.float32))
+            pieces.append(np.zeros(int(CHATTERBOX_RATE * PART_GAP_SECONDS), np.float32))
         pieces.append(_speak_part(f"[{emotion}] {part}" if emotion else part, _state["voices"][voice], rng))
     return np.concatenate(pieces)
 
 
-class NanoModel(WorkerProcess):
-    """Matnni tanlangan ovoz va hissiyotda aytadi; javob kelmasa TimeoutError beradi."""
+class ChatterboxModel(WorkerProcess):
+    """Matnni tanlangan ovoz va hissiyotda aytadi; `model` — "nano" yoki "turbo"."""
 
-    def __init__(self) -> None:
-        super().__init__(_load)
+    sample_rate = CHATTERBOX_RATE
+
+    def __init__(self, model: str) -> None:
+        self._load = partial(_load, model)
+        super().__init__(self._load)
 
     def wait_ready(self) -> None:
         """Model xotiraga yuklanişini kutadi: bu vaqt gap tezligiga qöşilmasligi kerak."""
-        self._pool.submit(_load).result(LOAD_TIMEOUT_SECONDS)
+        self._pool.submit(self._load).result(LOAD_TIMEOUT_SECONDS)
 
     def speak(self, text: str, voice: str, emotion: str, seed: int) -> np.ndarray:
         """24 kHz mono nutq.

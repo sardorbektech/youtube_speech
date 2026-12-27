@@ -10,6 +10,7 @@ from .service import EmotiveService
 logger = get_logger("emotive")
 
 BATCH_SIZE = 25
+CHECK_SECONDS = 5.0
 
 
 async def translate_ahead(
@@ -25,11 +26,13 @@ async def translate_ahead(
     """
     previous = ""
     try:
-        while True:
+        while service.has_untranslated(video_id):
             left = service.untranslated(video_id)
             batch = [seg for seg in segments if line_key(seg["start"]) in left][:BATCH_SIZE]
             if not batch:
-                return
+                # Yetarlisi tayyor: tomoşabin oldinga yurguniça tarjima xizmati bekorga yuklanmaydi
+                await asyncio.sleep(CHECK_SECONDS)
+                continue
             for seg in await asyncio.to_thread(translate, batch):
                 text = seg.get("uzbek_text", "").strip()
                 # Pleyer ketma-ket bir xil gapni bir marta aytadi

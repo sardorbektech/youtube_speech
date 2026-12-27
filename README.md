@@ -23,7 +23,12 @@ YouTube platformasidagi istalgan çet tili (ingliz, rus, turk, nemis va h.k.) vi
   - **Tabiiy ritm**: audio sun'iy çözilmaydi. Tezlik odatda ±8% içida, faqat keçikiş 1.5 soniyadan oşsa 1.25x gaça.
   - **Asl ohangga moslaşiş**: balandlik, tezlik va ovoz kuçi asl gapiruvçiga qarab biroz özgaradi (yiğlaş yoki kuliş taqlid qilinmaydi).
   - **Subtitrsiz videolar**: nutq lokal Whisper (`base`) bilan matnga aylantiriladi. Model (~145 MB) birinçi işlatilganda yuklanadi. Bu paytda video asl holatida ketadi, nutq tanilsa dublyaj qöşiladi; nutq topilmasa (masalan, qöşiq) sababi aytiladi.
-  - **Hissiyotli inglizça ovoz (bepul, kalitsiz)**: ingliz tiliga dublyajda gaplarni şu kompyuterda Chatterbox Nano modeli aytadi (4 erkak va 4 ayol sun'iy ovozi). Ovoz videodan sekinroq tayyorlanadi, şuning uçun video yetarli zaxira yiğilguniça kutadi va qolgan vaqtni körsatadi. Hissiyot belgisini faqat AI tarjimonlar qöyadi, Google tarjimada ohang matnning özidan olinadi. Model işlamasa, video töxtab turadi va Edge ovoziga ötişga ruxsat söraladi.
+  - **Inglizça ovoz, uç daraja (bepul, kalitsiz)**: ingliz tiliga dublyajda gaplarni şu kompyuterdagi model aytadi, darajasi popup'da tanlanadi:
+    - *Yaxşi* (odatda şu) — Supertonic 3, nutqdan tezroq gapiradi: video uzunligidan qat'i nazar 1–2 daqiqada boşlanadi.
+    - *Örtaça* — Chatterbox Nano, hissiyotliroq, boşida bir neça daqiqa kutadi.
+    - *Sifatli* — Chatterbox Turbo, eng tabiiy va eng sekin.
+
+    Zaxira tugasa, video qisqa töxtab kutadi, gap taşlab ketilmaydi. Hissiyot belgisini faqat AI tarjimonlar qöyadi, Google tarjimada ohang matnning özidan olinadi. Model işlamasa, video töxtab turadi va Edge ovoziga ötişga ruxsat söraladi.
   - **Aktyorga öxşatiş** (ixtiyoriy, ingliz tilidan boşqa tillarda): dublyaj ovozining rangini videodagi odamga yaqinlaştiradi. Avval bir marta `.venv\Scripts\python.exe scripts/build_timbre_model.py` ni işga tuşiring (131 MB). Faqat özingiz köriş uçun: birovning ovoziga öxşatilgan yozuvni ruxsatisiz tarqatmang.
   - **Mustaqil ovozlar**: dastur YouTube ovoziga tegmaydi. YouTube balandligi YouTube pleyerida, dublyaj balandligi popup'da sozlanadi; birini öçirsangiz, ikkinçisi işlayveradi. YouTube ovozi öçiq bölsa, dastur dublyaj bilan birga musiqa va muhit tovuşlarini ham çaladi (asl nutqsiz).
 
@@ -68,7 +73,7 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Gapiruvçilarni ajratiş va inglizça ovoz modellarini yuklaş (`install.bat` buni özi bajaradi, inglizça ovoz diskda ~350 MB egallaydi):
+Gapiruvçilarni ajratiş va inglizça ovoz modellarini yuklaş (`install.bat` buni özi bajaradi, inglizça ovoz diskda ~730 MB egallaydi):
 ```bash
 python scripts/download_models.py
 ```
@@ -158,7 +163,7 @@ YouTube Speaker/
 │   ├── transcriber.py              # YouTube subtitrlarini tahlil qilish va podkastlarni ajratish
 │   ├── translator.py               # Gibrid tarjima (Google Translate, Hugging Face, OpenRouter)
 │   ├── tts_engine.py               # Edge Neural TTS ovoz sintezi (uslub, sukunatni qirqish, kesh)
-│   ├── emotive/                    # Hissiyotli inglizça ovoz (Chatterbox Nano): navbat, model, ovoz tanlaş
+│   ├── emotive/                    # Inglizça ovoz (Supertonic 3, Chatterbox): navbat, modellar, ovoz tanlaş
 │   ├── speech_style.py             # Ovoz uslubi (rate/pitch/volume) va vaqtga sig'dirish
 │   ├── prosody.py                  # Asl ohangdan Edge TTS sozlamalari
 │   ├── voice_casting.py            # Gapiruvchiga ovoz tanlash

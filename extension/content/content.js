@@ -16,6 +16,8 @@ let isDubEnabled = false;
 let currentTargetLang = "uz";
 let currentVoice = "auto";
 let similarVoice = false;
+// Inglizça ovoz darajasi: fast, medium yoki high
+let voiceQuality = "fast";
 let dubVolume = 100;
 let showSubtitles = false;
 let currentEngine = "google";
@@ -72,6 +74,7 @@ chrome.storage.local.get({
   targetLang: "uz",
   voice: "auto",
   similarVoice: false,
+  voiceQuality: "fast",
   dubVolume: 100,
   showSubtitles: false,
   translationEngine: "google",
@@ -83,6 +86,7 @@ chrome.storage.local.get({
   currentTargetLang = settings.targetLang || "uz";
   currentVoice = settings.voice || "auto";
   similarVoice = !!settings.similarVoice;
+  voiceQuality = settings.voiceQuality;
   dubVolume = settings.dubVolume !== undefined ? settings.dubVolume : 100;
   showSubtitles = settings.showSubtitles || false;
   currentEngine = settings.translationEngine || "google";
@@ -1275,6 +1279,7 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
         video_id: videoId,
         voice: currentVoice,
         similar_voice: similarVoice,
+        voice_quality: voiceQuality,
         current_time: startTime,
         window_seconds: isAppend ? 90 : 45,
         engine: currentEngine,
@@ -1930,7 +1935,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   } else if (request.action === "UPDATE_CONFIG") {
     const wasEnabled = isDubEnabled;
     const langChanged = request.targetLang && currentTargetLang !== request.targetLang;
-    const voiceChanged = currentVoice !== request.voice || similarVoice !== !!request.similarVoice;
+    const requestedQuality = request.voiceQuality || "fast";
+    const qualityChanged = voiceQuality !== requestedQuality && request.targetLang === "en";
+    const voiceChanged = currentVoice !== request.voice || similarVoice !== !!request.similarVoice || qualityChanged;
     const engineChanged = currentEngine !== request.translationEngine;
     const requestedModel = plainModelName(request.openrouterModel) || "openrouter/free";
     const modelChanged = userOpenRouterModel !== requestedModel;
@@ -1941,6 +1948,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
     currentVoice = request.voice || "auto";
     similarVoice = !!request.similarVoice;
+    voiceQuality = requestedQuality;
     dubVolume = request.dubVolume !== undefined ? request.dubVolume : 100;
     showSubtitles = request.showSubtitles || false;
     currentEngine = request.translationEngine || "google";

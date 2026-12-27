@@ -6,7 +6,7 @@
 Uzbek alphabet: converted 2026-12-26
 
 ## Stack
-FastAPI backend (`backend/`, Python 3.12, `127.0.0.1:8000`) and a Manifest V3 Chrome extension (`extension/`). Edge TTS for speech (English: local Chatterbox Nano, `backend/emotive/`), FFmpeg for audio.
+FastAPI backend (`backend/`, Python 3.12, `127.0.0.1:8000`) and a Manifest V3 Chrome extension (`extension/`). Edge TTS for speech (English: local Supertonic 3 or Chatterbox by quality level, `backend/emotive/`), FFmpeg for audio.
 
 ## Rules
 - Free first: every feature must work without a paid API and, where possible, without any key. Paid engines are optional and never the default.

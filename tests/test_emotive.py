@@ -14,15 +14,19 @@ from backend.diarization import SegmentVoice
 from backend.emotive import (
     EmotiveService,
     Line,
-    cast_nano,
-    is_nano,
+    VoiceChoice,
+    cast_english,
+    is_local,
     service as service_module,
     split_emotion,
     translate_ahead,
 )
-from backend.emotive.model import SpeechFailedError, clean_text, pick_token, split_text
+from backend.emotive.chatterbox import pick_token, split_text
+from backend.emotive.quality import QUALITIES, Quality
 from backend.emotive.schedule import SAFETY, pending_work, seconds_to_wait
 from backend.emotive.service import LINE_FAILED, MODEL_CRASHED, MODEL_MISSING, MODEL_STUCK
+from backend.emotive.supertonic import speaker_id
+from backend.emotive.text import SpeechFailedError, clean_text
 from backend.speech_style import SpeechStyle, estimate_duration
 from backend.translator import translator
 from backend.tts_engine import tts_engine
@@ -32,6 +36,8 @@ VIDEO = "abcdefghijk"
 
 class _Model:
     """Aytilgan gaplarni eslab qoladi; `failure` berilsa har safar şu xatoni beradi."""
+
+    sample_rate = 24000
 
     def __init__(self, failure=None):
         self.failure, self.spoken, self.closed = failure, [], False
@@ -51,7 +57,7 @@ class _Model:
 
 @pytest.fixture
 def no_ffmpeg(monkeypatch):
-    def save(samples, path, tempo):
+    def save(samples, path, rate, tempo):
         with open(path, "wb") as f:
             f.write(b"x" * 2000)
 
@@ -59,7 +65,15 @@ def no_ffmpeg(monkeypatch):
 
 
 def _service(tmp_path, model, available=True):
-    return EmotiveService(str(tmp_path), tts_engine.get_audio_filename, lambda: model, lambda: available)
+    qualities = {
+        "fast": Quality("super", lambda: model, lambda: available, max_wait=100.0),
+        "medium": Quality("nano", lambda: model, lambda: available),
+    }
+    return EmotiveService(str(tmp_path), tts_engine.get_audio_filename, qualities)
+
+
+def _choice(style_of=None, voice="auto", quality="medium"):
+    return VoiceChoice(voice, quality, style_of or _always)
 
 
 def _line(start, text="Hello there.", emotion=""):
@@ -73,18 +87,18 @@ def _wait(condition):
     assert condition()
 
 
-def _always(line):
-    return cast_nano("auto", None, line.emotion)
+def _always(line, is_urgent=False):
+    return cast_english("nano", "auto", None, line.emotion)
 
 
 def test_each_person_keeps_one_voice_of_their_gender():
-    first = cast_nano("auto", SegmentVoice(0, "female", 0, 0.0, 0.0))
-    second = cast_nano("auto", SegmentVoice(1, "female", 1, 3.0, 5.0))
-    man = cast_nano("auto", SegmentVoice(2, "male", 0, 0.0, 0.0))
+    first = cast_english("nano", "auto", SegmentVoice(0, "female", 0, 0.0, 0.0))
+    second = cast_english("nano", "auto", SegmentVoice(1, "female", 1, 3.0, 5.0))
+    man = cast_english("nano", "auto", SegmentVoice(2, "male", 0, 0.0, 0.0))
     assert [s.voice for s in (first, second, man)] == ["nano-f1", "nano-f2", "nano-m1"]
     # Qölda tanlangan jins suxandondan ustun
-    assert cast_nano("en-US-JennyNeural", SegmentVoice(2, "male", 3, 0.0, 0.0)).voice == "nano-f1"
-    assert is_nano(man) and not is_nano(SpeechStyle())
+    assert cast_english("nano", "en-US-JennyNeural", SegmentVoice(2, "male", 3, 0.0, 0.0)).voice == "nano-f1"
+    assert is_local(man) and not is_local(SpeechStyle())
 
 
 def test_emotion_changes_the_cached_file():
@@ -160,7 +174,7 @@ def test_nearest_line_is_spoken_first(tmp_path, no_ffmpeg):
     model = _Model()
     service = _service(tmp_path, model)
     ready = []
-    service.start(VIDEO, 10.0, "auto", lambda line: _always(line) if ready else None)
+    service.start(VIDEO, 10.0, _choice(lambda line, _: _always(line) if ready else None))
     for start, text in ((30.0, "third"), (0.0, "passed"), (12.0, "first"), (20.0, "second")):
         service.add(VIDEO, _line(start, text))
     ready.append(True)
@@ -177,7 +191,7 @@ def test_line_waits_until_its_speaker_is_known(tmp_path, no_ffmpeg):
     model = _Model()
     service = _service(tmp_path, model)
     known = set()
-    service.start(VIDEO, 0.0, "auto", lambda line: _always(line) if line.start in known else None)
+    service.start(VIDEO, 0.0, _choice(lambda line, _: _always(line) if line.start in known else None))
     service.add(VIDEO, _line(1.0, "unknown speaker"))
     service.add(VIDEO, _line(5.0, "known speaker"))
     known.add(5.0)
@@ -190,7 +204,7 @@ def test_line_waits_until_its_speaker_is_known(tmp_path, no_ffmpeg):
 
 def test_finished_line_keeps_its_voice(tmp_path, no_ffmpeg):
     service = _service(tmp_path, _Model())
-    service.start(VIDEO, 0.0, "auto", _always)
+    service.start(VIDEO, 0.0, _choice())
     service.add(VIDEO, _line(1.0))
     _wait(lambda: service.status(VIDEO, 0.0)["status"] == "done")
     assert service.add(VIDEO, _line(1.0)).voice == "nano-m1"
@@ -202,10 +216,10 @@ def test_finished_line_keeps_its_voice(tmp_path, no_ffmpeg):
 def test_changing_the_voice_speaks_the_lines_again(tmp_path, no_ffmpeg):
     model = _Model()
     service = _service(tmp_path, model)
-    service.start(VIDEO, 0.0, "auto", _always)
+    service.start(VIDEO, 0.0, _choice())
     service.add(VIDEO, _line(1.0))
     _wait(lambda: service.status(VIDEO, 0.0)["status"] == "done")
-    service.start(VIDEO, 0.0, "en-US-JennyNeural", lambda line: cast_nano("en-US-JennyNeural", None))
+    service.start(VIDEO, 0.0, _choice(lambda *_: cast_english("nano", "en-US-JennyNeural", None), "en-US-JennyNeural"))
     _wait(lambda: len(model.spoken) == 2 and service.status(VIDEO, 0.0)["status"] == "done")
     assert model.spoken[-1][1] == "f1"
     service.close()
@@ -219,12 +233,12 @@ def test_changing_the_voice_speaks_the_lines_again(tmp_path, no_ffmpeg):
 def test_failure_stops_and_waits_for_the_user(tmp_path, no_ffmpeg, failure, message):
     model = _Model(failure)
     service = _service(tmp_path, model)
-    service.start(VIDEO, 0.0, "auto", _always)
+    service.start(VIDEO, 0.0, _choice())
     service.add(VIDEO, _line(1.0))
     _wait(lambda: service.status(VIDEO, 0.0)["status"] == "failed")
     assert service.status(VIDEO, 0.0)["error"] == message
     # Ruxsatsiz Edge'ga ötilmaydi
-    assert service.uses_nano(VIDEO, "en")
+    assert service.uses_local(VIDEO, "en")
     attempts = len(model.spoken)
     model.failure = None
     assert service.decide(VIDEO, use_edge=False)
@@ -235,20 +249,20 @@ def test_failure_stops_and_waits_for_the_user(tmp_path, no_ffmpeg, failure, mess
 
 def test_permission_for_edge_covers_one_video(tmp_path):
     service = _service(tmp_path, _Model(), available=False)
-    service.start(VIDEO, 0.0, "auto", _always)
+    service.start(VIDEO, 0.0, _choice())
     assert service.status(VIDEO, 0.0)["error"] == MODEL_MISSING
     assert service.decide("other_video", use_edge=True) is False
     assert service.decide(VIDEO, use_edge=True)
-    assert not service.uses_nano(VIDEO, "en")
-    assert service.uses_nano("other_video", "en")
-    assert not service.uses_nano("other_video", "ru")
+    assert not service.uses_local(VIDEO, "en")
+    assert service.uses_local("other_video", "en")
+    assert not service.uses_local("other_video", "ru")
 
 
 def test_work_stops_when_the_page_is_closed(tmp_path, no_ffmpeg, monkeypatch):
     monkeypatch.setattr(service_module, "ABANDONED_SECONDS", -1.0)
     model = _Model()
     service = _service(tmp_path, model)
-    service.start(VIDEO, 0.0, "auto", _always)
+    service.start(VIDEO, 0.0, _choice())
     service.add(VIDEO, _line(1.0))
     time.sleep(0.1)
     assert model.spoken == []
@@ -257,7 +271,7 @@ def test_work_stops_when_the_page_is_closed(tmp_path, no_ffmpeg, monkeypatch):
 
 def test_rest_of_the_video_is_translated_ahead(tmp_path):
     service = _service(tmp_path, _Model(), available=False)
-    service.start(VIDEO, 0.0, "auto", _always)
+    service.start(VIDEO, 0.0, _choice())
     segments = [{"start": float(i), "end": i + 0.9, "duration": 0.9, "text": str(i)} for i in range(60)]
     service.expect(VIDEO, [(s["start"], s["end"]) for s in segments])
     service.add(VIDEO, _line(0.0, "from the player"))
@@ -307,3 +321,91 @@ def test_one_short_line_does_not_distort_the_speed(tmp_path):
         service._learn(6.0, 3.0)
     service._learn(5.0, 0.5)
     assert 2.0 < service._speed < 2.5
+
+
+def test_every_level_has_its_own_voices():
+    fifth = SegmentVoice(4, "female", 4, 0.0, 0.0)
+    assert cast_english("super", "auto", fifth).voice == "super-f5"
+    assert cast_english("turbo", "auto", fifth).voice == "turbo-f1"
+    assert [speaker_id(voice) for voice in ("f1", "f5", "m1", "m5")] == [0, 4, 5, 9]
+    assert all(is_local(cast_english(quality.engine, "auto", None)) for quality in QUALITIES.values())
+
+
+def _slow_job(service, quality, lines=1000):
+    """Gaplari uzluksiz, modeli sekin video: hammasini kutiş soatlab çöziladi."""
+    service.start(VIDEO, 0.0, _choice(lambda *_: None, quality=quality))
+    for i in range(lines):
+        service.add(VIDEO, _line(i * 4.0, "This line takes about three seconds to say out loud."))
+    service._speed, service._model_quality = 3.0, quality
+
+
+def test_a_long_video_waits_only_for_the_next_minutes(tmp_path):
+    service = _service(tmp_path, _Model())
+    _slow_job(service, "medium", 300)
+    short = service.status(VIDEO, 0.0)["wait"]
+    service.stop()
+    _slow_job(service, "medium", 9000)
+    assert service.status(VIDEO, 0.0)["wait"] == pytest.approx(short) and short < 1200
+    service.close()
+
+
+def test_the_fast_level_never_waits_longer_than_its_limit(tmp_path):
+    service = _service(tmp_path, _Model())
+    _slow_job(service, "fast")
+    assert 95 < service.status(VIDEO, 0.0)["wait"] <= 100
+    service._job.moved_at -= 60
+    assert 35 < service.status(VIDEO, 0.0)["wait"] <= 40
+    service._speed = None
+    assert service.status(VIDEO, 0.0)["wait"] is None
+    service._job.moved_at -= 60
+    assert service.status(VIDEO, 0.0)["wait"] == 0.0
+    # Boşqa joyga sakralsa, hisob yangidan boşlanadi
+    service._speed = 3.0
+    assert service.status(VIDEO, 500.0)["wait"] > 95
+    service.close()
+
+
+def test_the_fast_level_does_not_wait_forever_for_the_speaker(tmp_path, no_ffmpeg):
+    model = _Model()
+    service = _service(tmp_path, model)
+    service.start(VIDEO, 0.0, _choice(lambda line, is_urgent: _always(line) if is_urgent else None, quality="fast"))
+    service.add(VIDEO, _line(5.0))
+    time.sleep(0.05)
+    assert not model.spoken
+    service._job.moved_at -= 60
+    _wait(lambda: service.status(VIDEO, 0.0)["lines"])
+    service.close()
+
+
+def test_changing_the_level_uses_the_other_model(tmp_path, no_ffmpeg):
+    nano, fast = _Model(), _Model()
+    service = EmotiveService(str(tmp_path), tts_engine.get_audio_filename, {
+        "fast": Quality("super", lambda: fast, lambda: True, max_wait=100.0),
+        "medium": Quality("nano", lambda: nano, lambda: True),
+    })
+    service.start(VIDEO, 0.0, _choice())
+    service.add(VIDEO, _line(1.0))
+    _wait(lambda: service.status(VIDEO, 0.0)["status"] == "done")
+    service.start(VIDEO, 0.0, _choice(lambda *_: cast_english("super", "auto", None), quality="fast"))
+    _wait(lambda: service.status(VIDEO, 0.0)["status"] == "done")
+    assert len(nano.spoken) == len(fast.spoken) == 1 and nano.closed
+    service.close()
+
+
+def test_choosing_another_level_cancels_the_edge_permission(tmp_path):
+    service = _service(tmp_path, _Model(), available=False)
+    service.start(VIDEO, 0.0, _choice(quality="medium"))
+    service.decide(VIDEO, use_edge=True)
+    assert not service.uses_local(VIDEO, "en", "medium")
+    assert service.uses_local(VIDEO, "en", "fast")
+
+
+def test_lines_far_ahead_are_not_translated_yet(tmp_path):
+    service = _service(tmp_path, _Model(), available=False)
+    service.start(VIDEO, 0.0, _choice())
+    service.expect(VIDEO, [(0.0, 2.0), (40000.0, 40002.0)])
+    assert service.untranslated(VIDEO) == {0.0}
+    assert service.has_untranslated(VIDEO)
+    service.status(VIDEO, 39990.0)
+    assert service.untranslated(VIDEO) == {40000.0}
+    service.close()

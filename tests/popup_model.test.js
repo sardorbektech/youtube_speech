@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { parseModel, describeStatus, describeVoice, describeSimilar, describeMusic, describeTranslation } =
+const { parseModel, describeStatus, describeVoice, describeSimilar, describeMusic, describeTranslation, QUALITIES, QUALITY_HINTS } =
   require("../extension/popup/popup_model.js");
 
 test("tarjimon va model nomi tanlangan qiymatdan ajratiladi", () => {
@@ -48,4 +48,8 @@ test("English voice shows its own state and has no actor matching", () => {
   assert.match(describeVoice("auto", "done", 3, "failed"), /ruxsatingiz kutilmoqda/);
   assert.match(describeVoice("auto", "done", 3, "done"), /3 xil ovoz/);
   assert.match(describeSimilar("auto", true, {}, "en"), /Ingliz tilida işlamaydi/);
+});
+
+test("every English voice level is explained", () => {
+  assert.deepEqual(QUALITIES.map(([value]) => value), Object.keys(QUALITY_HINTS));
 });

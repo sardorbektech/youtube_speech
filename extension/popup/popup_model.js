@@ -9,6 +9,14 @@ const VOICES = {
 
 const LANGUAGES = [["uz", "Özbek"], ["kaa", "Qoraqalpoq"], ["ru", "Rus"], ["en", "Ingliz"]];
 
+const QUALITIES = [["fast", "Yaxşi"], ["medium", "Örtaça"], ["high", "Sifatli"]];
+
+const QUALITY_HINTS = {
+  fast: "Eng tezi: video 1–2 daqiqada boşlanadi, hissiyoti kamroq.",
+  medium: "Hissiyotliroq: boşida bir neça daqiqa kutadi, uzun videoda yana töxtaşi mumkin.",
+  high: "Eng tabiiy va eng sekin: uzoq kutadi, uzun videoda tez-tez töxtaydi."
+};
+
 const ENGINE_PREFIXES = { "gemini:": "gemini", "openai:": "openai", "hf:": "huggingface" };
 
 /** Tanlangan qiymatni tarjimon va model nomiga ajratadi. */
@@ -42,8 +50,8 @@ function describeStatus(state) {
 
 const LOCAL_VOICE_HINTS = {
   failed: "Inglizça ovoz işlamayapti: videoda ruxsatingiz kutilmoqda.",
-  loading: "Hissiyotli inglizça ovoz tayyorlanmoqda.",
-  working: "Hissiyotli inglizça ovoz kelgusi gaplarni tayyorlamoqda."
+  loading: "Inglizça ovoz modeli tayyorlanmoqda.",
+  working: "Inglizça ovoz kelgusi gaplarni tayyorlamoqda."
 };
 
 /** Avto rejimda neçta odam topilganini aytadi; inglizçada ovozning holati muhimroq. */
@@ -57,7 +65,7 @@ function describeVoice(voice, status, speakers, localVoice) {
 
 /** Aktyorga öxşatiş holati: nega hali oddiy ovoz eşitilayotgani şu yerda körinadi. */
 function describeSimilar(voice, enabled, state = {}, targetLang = "") {
-  if (targetLang === "en") return "Ingliz tilida işlamaydi: hissiyotli ovozning özi gapiradi.";
+  if (targetLang === "en") return "Ingliz tilida işlamaydi: inglizça modelning öz ovozlari bor.";
   if (voice !== "auto") return "Faqat Avto ovozda işlaydi.";
   if (!enabled) return "Ovoz rangini yaqinlaştiradi, kompyuterni köproq band qiladi.";
   if (!state.dubEnabled) return "Dublyaj yoqilganda işlaydi.";
@@ -87,5 +95,8 @@ function describeTranslation(state) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { VOICES, LANGUAGES, parseModel, describeStatus, describeVoice, describeSimilar, describeMusic, describeTranslation };
+  module.exports = {
+    VOICES, LANGUAGES, QUALITIES, QUALITY_HINTS,
+    parseModel, describeStatus, describeVoice, describeSimilar, describeMusic, describeTranslation
+  };
 }

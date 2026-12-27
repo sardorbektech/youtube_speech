@@ -1,8 +1,11 @@
 """Barça testlar uçun umumiy himoya."""
 
+from dataclasses import replace
+
 import pytest
 
 from backend import server
+from backend.emotive import QUALITIES
 
 
 @pytest.fixture(autouse=True)
@@ -15,8 +18,9 @@ def no_real_background_job(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_real_voice_model(monkeypatch):
-    """Inglizça /api/dub 350 MB modelni yuklamasligi kerak."""
-    monkeypatch.setattr(server.emotive_service, "_is_available", lambda: False)
+    """Inglizça /api/dub oğir modelni yuklamasligi kerak."""
+    qualities = {name: replace(level, is_available=lambda: False) for name, level in QUALITIES.items()}
+    monkeypatch.setattr(server.emotive_service, "_qualities", qualities)
     yield
     server.emotive_service.stop()
     server.emotive_service._edge_videos.clear()

@@ -55,7 +55,7 @@ if sys.platform == "win32":
 
 from .background import CHUNK_SECONDS, background_service
 from .diarization import speaker_service
-from .emotive import Line, cast_nano, translate_ahead
+from .emotive import DEFAULT_QUALITY, QUALITIES, Line, VoiceChoice, cast_english, translate_ahead
 from .logger import get_logger
 from .speech_style import SpeechStyle, fit_to_window
 from .timbre import timbre_service
@@ -103,28 +103,26 @@ def record_audio_text(filename: str, text: str, style: SpeechStyle):
     AUDIO_TEXT_MAP[filename] = {"text": text, "style": style}
 
 
-def nano_style(video_id: str, voice: str, line: Line) -> SpeechStyle:
-    """Inglizça gapni aytgan odamga mos Nano ovozi."""
-    spoken = speaker_service.voice_for(video_id, line.start, line.end) if voice == AUTO_VOICE else None
-    return cast_nano(voice, spoken, line.emotion)
-
-
-def nano_chooser(video_id: str, voice: str):
-    """Navbat uçun ovoz tanlovçi: suxandoni aniqlanguniça gap kutadi."""
-    def choose(line: Line) -> SpeechStyle | None:
-        if voice == AUTO_VOICE and speaker_service.is_pending(video_id, line.start, line.end):
+def english_choice(video_id: str, voice: str, quality: str) -> VoiceChoice:
+    """Navbat uçun ovoz tanlovi: gapning suxandoni aniqlanguniça (şoşilinç bölmasa) kutiladi."""
+    def style_of(line: Line, is_urgent: bool) -> SpeechStyle | None:
+        if voice != AUTO_VOICE:
+            return cast_english(QUALITIES[quality].engine, voice, None, line.emotion)
+        if not is_urgent and speaker_service.is_pending(video_id, line.start, line.end):
             return None
-        return nano_style(video_id, voice, line)
-    return choose
+        spoken = speaker_service.voice_for(video_id, line.start, line.end)
+        return cast_english(QUALITIES[quality].engine, voice, spoken, line.emotion)
+    return VoiceChoice(voice, quality, style_of)
 
 
 def style_for_segment(video_id: str, voice: str, lang: str, seg: dict) -> SpeechStyle:
     """Gap uçun ovozni tanlaydi: avto rejimda suxandonga qarab, aks holda foydalanuvçi tanlagani."""
-    if emotive_service.uses_nano(video_id, lang):
+    if emotive_service.uses_local(video_id, lang):
         line = Line(seg["start"], seg["end"], seg["uzbek_text"], seg.get("emotion", ""),
                     seg.get("max_window", seg["duration"]))
         ready = emotive_service.add(video_id, line)
-        return ready or fit_to_window(nano_style(video_id, voice, line), line.text, line.window)
+        # Tayyor bölmagan gapga vaqtinçalik ovoz: pleyer faqat `/api/emotive` bergan audioni çaladi
+        return ready or fit_to_window(cast_english(QUALITIES[DEFAULT_QUALITY].engine, voice, None), line.text, line.window)
     if voice == AUTO_VOICE:
         spoken = speaker_service.voice_for(video_id, seg["start"], seg["end"])
         style = cast_voice(lang, spoken)
@@ -354,6 +352,8 @@ class DubRequest(BaseModel):
     can_wait: bool = False
     # Gaplarni videodagi odam tembriga ötkaziş (faqat avto ovozda)
     similar_voice: bool = False
+    # Inglizça ovoz darajasi: tez, örtaça yoki sifatli
+    voice_quality: Literal["fast", "medium", "high"] = DEFAULT_QUALITY
 
 
 @app.get("/api/status")
@@ -833,7 +833,7 @@ TRANSLATE_AHEAD_TASKS: dict[str, asyncio.Task] = {}
 
 
 def start_translating_ahead(video_id: str, segments: list[dict], source_lang: str, engine: str, target_lang: str) -> None:
-    """Nano navbati uçun videoning qolganini fonda tarjima qiladi (AI tarjimonning öz fon işçisi bor)."""
+    """Inglizça ovoz navbati uçun videoning qolganini fonda tarjima qiladi (AI tarjimonning öz fon işçisi bor)."""
     task = TRANSLATE_AHEAD_TASKS.get(video_id)
     if task and not task.done():
         return
@@ -858,7 +858,7 @@ class EmotiveDecision(BaseModel):
 
 @app.post("/api/emotive/decision")
 async def decide_emotive(decision: EmotiveDecision):
-    """Nano işlamaganda foydalanuvçi qarori: qayta uriniş yoki şu videoda Edge ovozi."""
+    """Model işlamaganda foydalanuvçi qarori: qayta uriniş yoki şu videoda Edge ovozi."""
     if not emotive_service.decide(decision.video_id.strip(), decision.action == "edge"):
         raise HTTPException(status_code=409, detail="Bu video endi oçiq emas")
     return {"success": True}
@@ -903,13 +903,13 @@ async def process_video_dub(req: DubRequest):
         speaker_service.start(video_id, c_time)
     else:
         speaker_service.stop()
-    uses_nano = emotive_service.uses_nano(video_id, target_lang)
-    if uses_nano:
-        emotive_service.start(video_id, c_time, voice, nano_chooser(video_id, voice))
+    uses_local = emotive_service.uses_local(video_id, target_lang, req.voice_quality)
+    if uses_local:
+        emotive_service.start(video_id, c_time, english_choice(video_id, voice, req.voice_quality))
     else:
         emotive_service.stop()
     # Ikkala model birga ulgurmaydi: inglizçada tembrga ötkazilmaydi
-    if req.similar_voice and voice == AUTO_VOICE and not uses_nano:
+    if req.similar_voice and voice == AUTO_VOICE and not uses_local:
         timbre_queue.move(video_id, c_time)
         timbre_service.start(video_id, speaker_service.speaker_spans, background_service.isolate_voice)
     else:
@@ -1000,7 +1000,7 @@ async def process_video_dub(req: DubRequest):
             "translation_engine": engine_choice,
             "translation_model": model_name,
             "target_lang": target_lang,
-            "local_voice": uses_nano,
+            "local_voice": uses_local,
             "tts_model": voice,
             "ai_upgrade_pending": False,
             "target_engine": engine_choice,
@@ -1136,7 +1136,7 @@ async def process_video_dub(req: DubRequest):
         enqueue_segments_for_tts(video_id, timeline[next_start_idx:], voice, target_lang)
 
     emotive_service.mark_translated(video_id, [s["start"] for s in window_segments])
-    if emotive_service.uses_nano(video_id, target_lang):
+    if uses_local:
         emotive_service.set_translating(video_id, True)
         if not needs_ai_upgrade:
             start_translating_ahead(video_id, all_subtitles, effective_source_lang, init_engine, target_lang)
@@ -1193,7 +1193,7 @@ async def process_video_dub(req: DubRequest):
         "translation_engine": ret_engine,
         "translation_model": ret_model,
         "target_lang": target_lang,
-        "local_voice": uses_nano,
+        "local_voice": uses_local,
         "tts_model": voice,
         "ai_upgrade_pending": needs_ai_upgrade and not is_same_lang and (google_count > 0),
         "target_engine": engine_choice if needs_ai_upgrade else ("original" if is_same_lang else "google"),
