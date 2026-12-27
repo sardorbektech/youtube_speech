@@ -3,12 +3,14 @@
 import numpy as np
 import sherpa_onnx
 
+from .gender import GenderModel
 from .models import EMBEDDING_MODEL, SEGMENTATION_MODEL
 from .speaker_map import SpeakerMap, Turn
-from .voice_profile import SAMPLE_RATE, loudness_db, pitch_histogram, pitch_track
+from .voice_profile import SAMPLE_RATE, loudness_db, pitch_track
 
 NUM_THREADS = 3
-CLUSTER_THRESHOLD = 0.8
+# Kattaroq qiymatda bir jinsdagi odamlar qöşilib ketadi (donghuada 0.7 hamma erkakni bitta qildi)
+CLUSTER_THRESHOLD = 0.5
 EMBEDDING_SECONDS = 20
 MIN_SPEAKER_SECONDS = 0.8
 # Ohang uzun gapirişda özgaradi, şuning uçun navbat şunday mayda böliklarda ölçanadi
@@ -34,10 +36,11 @@ class Diarizer:
             )
         )
         self._extractor = sherpa_onnx.SpeakerEmbeddingExtractor(embedding)
+        self._gender = GenderModel()
 
     def _embedding(self, samples: np.ndarray) -> np.ndarray:
         stream = self._extractor.create_stream()
-        stream.accept_waveform(SAMPLE_RATE, samples[: EMBEDDING_SECONDS * SAMPLE_RATE])
+        stream.accept_waveform(SAMPLE_RATE, samples)
         stream.input_finished()
         return np.asarray(self._extractor.compute(stream))
 
@@ -68,7 +71,9 @@ class Diarizer:
         voiced = np.concatenate(pitches)
         baseline_pitch = float(np.median(voiced)) if len(voiced) else 0.0
         baseline_level = float(np.median(levels))
-        speaker = result.match_speaker(self._embedding(np.concatenate([p[2] for p in pieces])), pitch_histogram(voiced))
+        speech = np.concatenate([piece for _, _, piece in pieces])[: EMBEDDING_SECONDS * SAMPLE_RATE]
+        seconds = sum(end - start for start, end, _ in pieces)
+        speaker = result.match_speaker(self._embedding(speech), seconds, self._gender.femininity(speech))
         for (start, end, _), pitch, level in zip(pieces, pitches, levels):
             semitones = 12 * float(np.log2(np.median(pitch) / baseline_pitch)) if len(pitch) >= 10 else 0.0
             if abs(semitones) > MAX_REAL_SEMITONES:

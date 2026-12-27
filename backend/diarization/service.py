@@ -15,7 +15,7 @@ from .worker import ProcessAnalyzer
 
 logger = get_logger("speakers")
 
-CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "cache", "speakers", "v2"))
+CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "cache", "speakers", "v3"))
 # Papkadagi versiya tahlil usuli özgarsa oşiriladi, eski natijalar işlatilmaydi
 VIDEO_ID_RE = re.compile(r"^[\w-]{11}$")
 
@@ -26,6 +26,11 @@ ANALYSIS_FAILED = "Suxandonlarni ajratib bölmadi, bitta ovoz işlatilmoqda"
 
 # Tarmoq uzilsa, tahlil butunlay töxtamay, şunça soniyadan keyin qayta uriniladi
 RETRY_SECONDS = (5, 20, 60)
+
+
+# Tomoşabindan bunça oldinga ketgaç, tahlil kutadi: uzun videoda protsessor ovozlaştirişga kerak
+AHEAD_SECONDS = 1800
+AHEAD_CHECK_SECONDS = 2.0
 
 
 @dataclass
@@ -167,6 +172,9 @@ class SpeakerService:
             index = _next_chunk(job, last_chunk)
             if index is None:
                 break
+            if index * CHUNK_SECONDS > job.position + AHEAD_SECONDS:
+                job.stop.wait(AHEAD_CHECK_SECONDS)
+                continue
             samples = self._decoder(source, index * CHUNK_SECONDS, CHUNK_SECONDS)
             if len(samples) == 0:
                 last_chunk = index if last_chunk is None else min(last_chunk, index)

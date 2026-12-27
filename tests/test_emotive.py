@@ -1,6 +1,7 @@
 """Inglizça hissiyotli ovoz testlari (model va tarmoqsiz)."""
 
 import asyncio
+import subprocess
 import time
 from concurrent.futures import BrokenExecutor
 
@@ -11,6 +12,7 @@ from starlette.testclient import TestClient
 from backend import server
 from backend.chat_translation import _build_messages
 from backend.diarization import SegmentVoice
+from backend.diarization.voice_profile import pitch_track
 from backend.emotive import (
     EmotiveService,
     Line,
@@ -21,6 +23,8 @@ from backend.emotive import (
     split_emotion,
     translate_ahead,
 )
+from backend.emotive.audio_file import save_speech
+from backend.emotive.casting import pitch_ratio
 from backend.emotive.chatterbox import pick_token, split_text
 from backend.emotive.quality import QUALITIES, Quality
 from backend.emotive.schedule import SAFETY, pending_work, seconds_to_wait
@@ -57,7 +61,7 @@ class _Model:
 
 @pytest.fixture
 def no_ffmpeg(monkeypatch):
-    def save(samples, path, rate, tempo):
+    def save(samples, path, rate, style):
         with open(path, "wb") as f:
             f.write(b"x" * 2000)
 
@@ -321,6 +325,35 @@ def test_one_short_line_does_not_distort_the_speed(tmp_path):
         service._learn(6.0, 3.0)
     service._learn(5.0, 0.5)
     assert 2.0 < service._speed < 2.5
+
+
+def test_the_fast_voice_follows_the_actor():
+    """Baqirgan gap balandroq va tezroq, şivirlagan gap esa pastroq aytiladi."""
+    shout, whisper = (cast_english("super", "auto", SegmentVoice(0, "male", 0, tone, power))
+                      for tone, power in ((3.0, 5.0), (-3.0, -8.0)))
+    assert shout.rate > 0 and shout.volume > 0 and pitch_ratio(shout) > 1
+    assert whisper.rate < 0 and whisper.volume < 0 and pitch_ratio(whisper) < 1
+    assert shout.voice == whisper.voice == "super-m1"
+    # Chatterbox ohangni özi yaratadi, qölda tanlangan ovoz esa özgarmaydi
+    assert cast_english("nano", "auto", SegmentVoice(0, "male", 0, 3.0, 5.0)) == SpeechStyle(voice="nano-m1")
+    assert cast_english("super", "en-US-GuyNeural", SegmentVoice(0, "male", 0, 3.0, 5.0)) == SpeechStyle(voice="super-m1")
+
+
+def test_people_beyond_the_voice_count_still_sound_different():
+    styles = {cast_english("super", "auto", SegmentVoice(i, "male", i, 0.0, 0.0)).cache_key for i in range(15)}
+    assert len(styles) == 15
+
+
+@pytest.mark.parametrize("pitch, rate, seconds", [(0, 0, 1.0), (10, 0, 1.0), (-10, 0, 1.0), (0, 20, 0.83), (0, -10, 1.11)])
+def test_saved_speech_keeps_its_length_when_only_the_pitch_changes(tmp_path, pitch, rate, seconds):
+    t = np.arange(44100) / 44100
+    tone, path = (np.sin(2 * np.pi * 120 * t) * 0.3).astype(np.float32), tmp_path / "a.mp3"
+    save_speech(tone, str(path), 44100, SpeechStyle(voice="super-m1", pitch=pitch, rate=rate))
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
+                         capture_output=True, check=True).stdout
+    samples = np.frombuffer(raw, np.float32)
+    assert len(samples) / 16000 == pytest.approx(seconds, abs=0.12)
+    assert np.median(pitch_track(samples)) == pytest.approx(120 + pitch, rel=0.03)
 
 
 def test_every_level_has_its_own_voices():

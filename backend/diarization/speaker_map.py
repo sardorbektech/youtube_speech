@@ -4,18 +4,21 @@ from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
-from .voice_profile import classify_gender
-
 CHUNK_SECONDS = 120
-# Ölçangan: bir odamning ikki gapi 0.43–0.53, har xil odamlar kamida 95% holatda 0.23 dan past.
+# CAM++ izida ölçangan: bir odamning qisqa gaplari odatda 0.5, har xil odamlar 90% holatda 0.28 dan past.
 # Uzun gapda iz aniq, qisqasida esa öz odamidan ham uzoqlaşadi
-SAME_SPEAKER_SIMILARITY = 0.34
-SHORT_SPEECH_SIMILARITY = 0.24
-SHORT_SPEECH_FRAMES = 150
-# Şunça ovozli kadrdan keyin jins faqat aniq dalil bilan özgaradi: ovoz u yoqdan-bu yoqqa almaşmaydi,
+SAME_SPEAKER_SIMILARITY = 0.38
+SHORT_SPEECH_SIMILARITY = 0.30
+SHORT_SPEECH_SECONDS = 3.0
+# Ayollik bahosi (`GenderModel`) şundan yuqori bölsa ayol
+FEMALE_ABOVE = 0.5
+MIN_GENDER_SECONDS = 1.0
+# Bitta gapning kuçli bahosi butun videoni burib yubormaydi
+MAX_FEMININITY = 6.0
+# Şunça nutqdan keyin jins faqat aniq dalil bilan özgaradi: ovoz u yoqdan-bu yoqqa almaşmaydi,
 # lekin boşidagi hayajonli gapdan kelgan xato ham butun videoga qolib ketmaydi
-GENDER_SETTLED_FRAMES = 400
-GENDER_CHANGE_MARGIN_HZ = 7.0
+GENDER_SETTLED_SECONDS = 20.0
+GENDER_CHANGE_MARGIN = 1.0
 NEAREST_TURN_SECONDS = 1.0
 
 
@@ -43,10 +46,19 @@ class Turn:
 
 @dataclass
 class Speaker:
-    """Butun video davomida tanib boriladigan suxandon."""
+    """Butun video davomida tanib boriladigan suxandon.
+
+    Attributes:
+        embedding: Ovoz izi (birlik vektor).
+        seconds: Jami eşitilgan nutq.
+        femininity: Nutq uzunligi böyiça örtaça ayollik bahosi.
+        gender: male, female yoki unknown.
+        rank: Jinsi içidagi tartib raqami.
+    """
 
     embedding: list[float]
-    histogram: list[int]
+    seconds: float
+    femininity: float
     gender: str = "unknown"
     rank: int = 0
 
@@ -60,31 +72,42 @@ class SpeakerMap:
     chunks: list[int] = field(default_factory=list)
     complete: bool = False
 
-    def match_speaker(self, embedding: np.ndarray, histogram: list[int]) -> int:
-        """Ovoz izi böyiça tanilgan suxandon raqamini qaytaradi, yangi bölsa qöşadi."""
+    def match_speaker(self, embedding: np.ndarray, seconds: float, femininity: float) -> int:
+        """Ovoz izi böyiça tanilgan suxandon raqamini qaytaradi, yangi bölsa qöşadi.
+
+        Args:
+            embedding: Nutqning ovoz izi.
+            seconds: Nutq uzunligi.
+            femininity: `GenderModel` bahosi.
+        """
         vector = embedding / (np.linalg.norm(embedding) + 1e-9)
+        femininity = max(-MAX_FEMININITY, min(MAX_FEMININITY, femininity))
         scores = [float(np.dot(vector, s.embedding)) for s in self.speakers]
-        frames = sum(histogram)
-        needed = SHORT_SPEECH_SIMILARITY if frames < SHORT_SPEECH_FRAMES else SAME_SPEAKER_SIMILARITY
+        needed = SHORT_SPEECH_SIMILARITY if seconds < SHORT_SPEECH_SECONDS else SAME_SPEAKER_SIMILARITY
         if scores and max(scores) >= needed:
             index = int(np.argmax(scores))
             speaker = self.speakers[index]
-            # Kamida 0.05: böş gistogrammalarda ham vektor nolga aylanmasin
-            share = min(0.5, max(0.05, frames / (frames + sum(speaker.histogram) + 1)))
+            total = speaker.seconds + seconds
+            share = min(0.5, max(0.05, seconds / total))
             blended = np.asarray(speaker.embedding) * (1 - share) + vector * share
             speaker.embedding = (blended / np.linalg.norm(blended)).tolist()
-            speaker.histogram = [a + b for a, b in zip(speaker.histogram, histogram)]
+            speaker.femininity += (femininity - speaker.femininity) * seconds / total
+            speaker.seconds = total
         else:
             index = len(self.speakers)
-            self.speakers.append(Speaker(vector.tolist(), histogram))
+            self.speakers.append(Speaker(vector.tolist(), seconds, femininity))
         self._update_gender(index)
         return index
 
     def _update_gender(self, index: int) -> None:
         speaker = self.speakers[index]
-        settled = speaker.gender != "unknown" and sum(speaker.histogram) >= GENDER_SETTLED_FRAMES
-        gender = classify_gender(speaker.histogram, GENDER_CHANGE_MARGIN_HZ if settled else 0.0)
-        if gender != speaker.gender and not (settled and gender == "unknown"):
+        if speaker.seconds < MIN_GENDER_SECONDS:
+            return
+        is_settled = speaker.gender != "unknown" and speaker.seconds >= GENDER_SETTLED_SECONDS
+        if is_settled and abs(speaker.femininity - FEMALE_ABOVE) < GENDER_CHANGE_MARGIN:
+            return
+        gender = "female" if speaker.femininity > FEMALE_ABOVE else "male"
+        if gender != speaker.gender:
             others = [s.rank for i, s in enumerate(self.speakers) if i != index and s.gender == gender]
             speaker.gender = gender
             speaker.rank = max(others, default=-1) + 1

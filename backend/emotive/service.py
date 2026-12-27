@@ -280,7 +280,7 @@ class EmotiveService:
             started = time.monotonic()
             samples = model.speak(line.text, voice, style.emotion, line.attempts)
             elapsed = time.monotonic() - started
-            save_speech(samples, path, model.sample_rate, 1 + max(0, style.rate) / 100)
+            save_speech(samples, path, model.sample_rate, style)
         except TimeoutError:
             logger.warning("[Emotive] The model gave no answer, restarting it")
             self._drop_model()

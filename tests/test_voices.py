@@ -16,7 +16,7 @@ from backend.diarization.audio_source import AudioUnavailableError
 from backend.diarization.models import models_available
 from backend.diarization.service import AUDIO_FAILED, MODEL_MISSING, SpeakerService
 from backend.diarization.speaker_map import SegmentVoice, SpeakerMap, Turn
-from backend.diarization.voice_profile import SAMPLE_RATE, classify_gender, pitch_histogram, pitch_track
+from backend.diarization.voice_profile import SAMPLE_RATE, pitch_track
 from backend.diarization.worker import ProcessAnalyzer
 from backend.prosody import offsets_from_deviation
 from backend.sentence_builder import build_sentences
@@ -33,36 +33,46 @@ def _voice(pitch: float, seconds: float = 3.0) -> np.ndarray:
     return sum(np.sin(2 * np.pi * pitch * k * t) / k for k in range(1, 6)).astype(np.float32) * 0.2
 
 
-@pytest.mark.parametrize(("pitch", "gender"), [(110, "male"), (135, "male"), (200, "female"), (230, "female")])
-def test_gender_from_pitch(pitch, gender):
-    pitches = pitch_track(_voice(pitch))
-    assert np.median(pitches) == pytest.approx(pitch, rel=0.03)
-    assert classify_gender(pitch_histogram(pitches)) == gender
+@pytest.mark.parametrize("pitch", [110, 135, 200, 230])
+def test_pitch_is_measured(pitch):
+    assert np.median(pitch_track(_voice(pitch))) == pytest.approx(pitch, rel=0.03)
+    assert len(pitch_track(np.zeros(SAMPLE_RATE, np.float32))) == 0
+
+
+MALE, FEMALE = -3.0, 4.0
 
 
 def test_gender_is_unknown_without_enough_speech():
-    assert classify_gender(pitch_histogram(np.array([200.0] * 5))) == "unknown"
-    assert len(pitch_track(np.zeros(SAMPLE_RATE, np.float32))) == 0
+    result = SpeakerMap()
+    result.match_speaker(np.array([1.0, 0.0]), 0.8, FEMALE)
+    assert result.speakers[0].gender == "unknown"
+
+
+def test_one_strong_line_does_not_decide_the_gender():
+    """Baqirgan erkakning bitta gapi ayolga öxşasa ham, qolgan gaplari ustun keladi."""
+    result, voice = SpeakerMap(), np.array([1.0, 0.0])
+    result.match_speaker(voice, 2.0, 40.0)
+    result.match_speaker(voice, 6.0, MALE)
+    assert result.speakers[0].gender == "male"
 
 
 def test_same_speaker_is_recognized_across_chunks():
     result = SpeakerMap()
-    male, female = pitch_histogram(np.full(100, 110.0)), pitch_histogram(np.full(100, 210.0))
-    assert result.match_speaker(np.array([1.0, 0.0, 0.1]), male) == 0
-    assert result.match_speaker(np.array([0.0, 1.0, 0.0]), female) == 1
-    assert result.match_speaker(np.array([0.9, 0.1, 0.1]), male) == 0
-    assert result.match_speaker(np.array([0.0, 0.0, 1.0]), male) == 2
+    assert result.match_speaker(np.array([1.0, 0.0, 0.1]), 5.0, MALE) == 0
+    assert result.match_speaker(np.array([0.0, 1.0, 0.0]), 5.0, FEMALE) == 1
+    assert result.match_speaker(np.array([0.9, 0.1, 0.1]), 5.0, MALE) == 0
+    assert result.match_speaker(np.array([0.0, 0.0, 1.0]), 5.0, MALE) == 2
     assert [(s.gender, s.rank) for s in result.speakers] == [("male", 0), ("female", 0), ("male", 1)]
 
 
 def test_wrong_early_gender_is_corrected_but_does_not_flicker():
     """Boşidagi hayajonli gap sabab erkak butun video davomida ayol ovozida qolmasligi kerak."""
     result, voice = SpeakerMap(), np.array([1.0, 0.0])
-    result.match_speaker(voice, pitch_histogram(np.full(450, 200.0)))
+    result.match_speaker(voice, 22.0, 2.0)
     assert result.speakers[0].gender == "female"
-    result.match_speaker(voice, pitch_histogram(np.full(2000, 157.0)))
+    result.match_speaker(voice, 40.0, -0.8)
     assert result.speakers[0].gender == "female"
-    result.match_speaker(voice, pitch_histogram(np.full(6000, 120.0)))
+    result.match_speaker(voice, 120.0, MALE)
     assert result.speakers[0].gender == "male"
 
 
@@ -70,23 +80,23 @@ def _at_similarity(similarity):
     return np.array([similarity, np.sqrt(1 - similarity**2)])
 
 
-@pytest.mark.parametrize("frames, similarity, speakers", [
-    (300, 0.43, 1),  # bir odamning ikki gapi orasidagi odatiy öxşaşlik
-    (100, 0.27, 1),  # qisqa gapning izi noaniq, yangi odam öylab topilmaydi
-    (300, 0.27, 2),
-    (100, 0.15, 2),
+@pytest.mark.parametrize("seconds, similarity, speakers", [
+    (6.0, 0.45, 1),  # bir odamning ikki gapi orasidagi odatiy öxşaşlik
+    (2.0, 0.33, 1),  # qisqa gapning izi noaniq, yangi odam öylab topilmaydi
+    (6.0, 0.33, 2),
+    (2.0, 0.2, 2),
 ])
-def test_one_person_is_not_split_into_several(frames, similarity, speakers):
+def test_one_person_is_not_split_into_several(seconds, similarity, speakers):
     result = SpeakerMap()
-    result.match_speaker(_at_similarity(1.0), pitch_histogram(np.full(300, 110.0)))
-    result.match_speaker(_at_similarity(similarity), pitch_histogram(np.full(frames, 110.0)))
+    result.match_speaker(_at_similarity(1.0), 6.0, MALE)
+    result.match_speaker(_at_similarity(similarity), seconds, MALE)
     assert len(result.speakers) == speakers
 
 
 def test_segment_voice_uses_the_longest_overlap():
     result = SpeakerMap(chunks=[0])
-    result.match_speaker(np.array([1.0, 0.0]), pitch_histogram(np.full(100, 110.0)))
-    result.match_speaker(np.array([0.0, 1.0]), pitch_histogram(np.full(100, 210.0)))
+    result.match_speaker(np.array([1.0, 0.0]), 5.0, MALE)
+    result.match_speaker(np.array([0.0, 1.0]), 5.0, FEMALE)
     result.turns = [Turn(0, 5, 0), Turn(5, 10, 1)]
     assert result.voice_for(4, 9).gender == "female"
     assert result.voice_for(1, 5.5).gender == "male"
@@ -172,7 +182,7 @@ def test_speaker_turn_survives_the_transcript_cache():
 
 class _FakeAnalyzer:
     def process(self, samples, offset, result):
-        speaker = result.match_speaker(np.array([1.0, 0.0]), pitch_histogram(np.full(100, 210.0)))
+        speaker = result.match_speaker(np.array([1.0, 0.0]), 5.0, FEMALE)
         result.turns.append(Turn(offset, offset + 120, speaker))
 
 
@@ -190,6 +200,21 @@ def _wait(service, status):
     while service.status(VIDEO)["status"] != status and time.time() < deadline:
         time.sleep(0.01)
     assert service.status(VIDEO)["status"] == status
+
+
+def test_long_video_is_analyzed_only_near_the_viewer(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_module, "AHEAD_CHECK_SECONDS", 0.01)
+    seen = []
+    service = _service(tmp_path, chunks=300, seen=seen)
+    service.start(VIDEO, 0)
+    time.sleep(0.5)
+    assert max(seen) == service_module.AHEAD_SECONDS // 120
+    service.start(VIDEO, 6000)
+    deadline = time.time() + 5
+    while max(seen) < 65 and time.time() < deadline:
+        time.sleep(0.01)
+    service.stop()
+    assert max(seen) == 65 and 30 not in seen
 
 
 def test_analysis_starts_at_the_playback_position_and_is_cached(tmp_path):

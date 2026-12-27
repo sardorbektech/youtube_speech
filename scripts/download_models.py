@@ -1,4 +1,4 @@
-"""Suxandon va fonni ajratiş modellarini rasmiy sherpa-onnx relizidan yuklab, SHA-256 böyiça tekşiradi."""
+"""Suxandon va fonni ajratiş modellarini sherpa-onnx relizi va Hugging Face'dan yuklab, SHA-256 böyiça tekşiradi."""
 
 import hashlib
 import io
@@ -15,7 +15,15 @@ SEPARATION_DIR = os.path.join(MODEL_ROOT, "separation")
 RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 SEGMENTATION_ARCHIVE = "sherpa-onnx-pyannote-segmentation-3-0"
 
-EMBEDDING = ("nemo_en_titanet_small.onnx", "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e")
+EMBEDDING = (
+    "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+    "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
+)
+GENDER = ("voice_gender_q8.onnx", "fdc2dbdcf99b9217977f7472f7d677dd48219c4759ca3f38d0626b600d86c252")
+GENDER_URL = (
+    "https://huggingface.co/Alice-Sabrina-Ivy/voice-gender-classifier-onnx-q8-v2/resolve/"
+    "8aedeb1a399945e52e6f3f61714abe07c1c48742/onnx/model_quantized.onnx"
+)
 SEGMENTATION = ("segmentation-3-0.int8.onnx", "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d")
 
 SPLEETER_ARCHIVE = "sherpa-onnx-spleeter-2stems-int8"
@@ -83,8 +91,11 @@ def main() -> int:
     os.makedirs(MODEL_DIR, exist_ok=True)
     try:
         if not _is_valid(*EMBEDDING):
-            print(f"Downloading {EMBEDDING[0]} (40 MB)")
+            print(f"Downloading {EMBEDDING[0]} (28 MB)")
             _store(*EMBEDDING, _fetch(f"{RELEASES}/speaker-recongition-models/{EMBEDDING[0]}"))
+        if not _is_valid(*GENDER):
+            print(f"Downloading {GENDER[0]} (16 MB)")
+            _store(*GENDER, _fetch(GENDER_URL))
         if not _is_valid(*SEGMENTATION):
             print(f"Downloading {SEGMENTATION[0]} (7 MB)")
             archive = _fetch(f"{RELEASES}/speaker-segmentation-models/{SEGMENTATION_ARCHIVE}.tar.bz2")

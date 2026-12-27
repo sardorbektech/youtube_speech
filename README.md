@@ -24,7 +24,7 @@ YouTube platformasidagi istalgan çet tili (ingliz, rus, turk, nemis va h.k.) vi
   - **Asl ohangga moslaşiş**: balandlik, tezlik va ovoz kuçi asl gapiruvçiga qarab biroz özgaradi (yiğlaş yoki kuliş taqlid qilinmaydi).
   - **Subtitrsiz videolar**: nutq lokal Whisper (`base`) bilan matnga aylantiriladi. Model (~145 MB) birinçi işlatilganda yuklanadi. Bu paytda video asl holatida ketadi, nutq tanilsa dublyaj qöşiladi; nutq topilmasa (masalan, qöşiq) sababi aytiladi.
   - **Inglizça ovoz, uç daraja (bepul, kalitsiz)**: ingliz tiliga dublyajda gaplarni şu kompyuterdagi model aytadi, darajasi popup'da tanlanadi:
-    - *Yaxşi* (odatda şu) — Supertonic 3, nutqdan tezroq gapiradi: video uzunligidan qat'i nazar 1–2 daqiqada boşlanadi.
+    - *Yaxşi* (odatda şu) — Supertonic 3, nutqdan tezroq gapiradi: video uzunligidan qat'i nazar 1–2 daqiqada boşlanadi. Ovozi asl aktyorning ohangiga ergaşadi: baqirsa balandroq va tezroq, sokin gapirsa pastroq.
     - *Örtaça* — Chatterbox Nano, hissiyotliroq, boşida bir neça daqiqa kutadi.
     - *Sifatli* — Chatterbox Turbo, eng tabiiy va eng sekin.
 

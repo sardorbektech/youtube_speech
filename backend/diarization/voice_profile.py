@@ -1,4 +1,4 @@
-"""Ovoz balandligi (F0) va kuçini ölçaş, jinsni taxminlaş."""
+"""Ovoz balandligi (F0) va kuçini ölçaş."""
 
 import numpy as np
 
@@ -10,14 +10,6 @@ MIN_F0 = 65
 MAX_F0 = 350
 MIN_PERIODICITY = 0.6
 OCTAVE_PEAK_RATIO = 0.9
-
-HIST_EDGES = np.arange(MIN_F0, MAX_F0 + 6, 5)
-
-# Olqişlaş va kulgi medianani yuqoriga suradi, 40-kvantil esa barqaror (sinovda: erkaklar 123–155, ayollar 173–207 Hz)
-GENDER_QUANTILE = 0.40
-MALE_BELOW_HZ = 162
-FEMALE_ABOVE_HZ = 168
-MIN_GENDER_FRAMES = 25
 
 
 def pitch_track(samples: np.ndarray) -> np.ndarray:
@@ -52,26 +44,3 @@ def loudness_db(samples: np.ndarray) -> float:
     if len(samples) == 0:
         return -90.0
     return float(10 * np.log10(np.mean(samples**2) + 1e-9))
-
-
-def pitch_histogram(pitches: np.ndarray) -> list[int]:
-    """F0 qiymatlarini qöşiladigan (böliklararo yiğiladigan) gistogrammaga aylantiradi."""
-    return np.histogram(pitches, bins=HIST_EDGES)[0].tolist()
-
-
-def classify_gender(histogram: list[int], margin_hz: float = 0.0) -> str:
-    """F0 gistogrammasidan jinsni taxminlaydi: male, female yoki unknown.
-
-    Args:
-        histogram: `pitch_histogram` natijasi.
-        margin_hz: Çegaradan yana qança uzoq bölişi kerak; aniqlangan jinsni özgartiriş uçun.
-    """
-    counts = np.asarray(histogram)
-    total = counts.sum()
-    if total < MIN_GENDER_FRAMES:
-        return "unknown"
-    index = int(np.searchsorted(np.cumsum(counts), total * GENDER_QUANTILE))
-    pitch = float(HIST_EDGES[index] + 2.5)
-    if pitch < MALE_BELOW_HZ - margin_hz:
-        return "male"
-    return "female" if pitch > FEMALE_ABOVE_HZ + margin_hz else "unknown"
