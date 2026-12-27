@@ -6,6 +6,7 @@ import os
 import sys
 import tarfile
 
+import build_nano_voice
 import requests
 
 MODEL_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models"))
@@ -99,7 +100,7 @@ def main() -> int:
         print(f"Model download failed: {e}", file=sys.stderr)
         return 1
     print("Speaker and background models are ready")
-    return 0
+    return build_nano_voice.main()
 
 
 if __name__ == "__main__":

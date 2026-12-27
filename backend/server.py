@@ -14,6 +14,7 @@ import sys
 import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -54,6 +55,7 @@ if sys.platform == "win32":
 
 from .background import CHUNK_SECONDS, background_service
 from .diarization import speaker_service
+from .emotive import Line, cast_nano, translate_ahead
 from .logger import get_logger
 from .speech_style import SpeechStyle, fit_to_window
 from .timbre import timbre_service
@@ -62,7 +64,7 @@ from .transcriber import TRANSCRIPT_CACHE_DIR, clean_and_semantic_group, get_vid
 from .transcription import Transcript, transcription_service
 from .translation_engines import AI_ENGINES, resolve_engine
 from .translator import are_same_languages, translator
-from .tts_engine import AUDIO_CACHE_DIR, VOICES, tts_engine
+from .tts_engine import AUDIO_CACHE_DIR, VOICES, emotive_service, tts_engine
 from .voice_casting import AUTO_VOICE, cast_voice, default_voice
 
 logger = get_logger("server")
@@ -101,8 +103,28 @@ def record_audio_text(filename: str, text: str, style: SpeechStyle):
     AUDIO_TEXT_MAP[filename] = {"text": text, "style": style}
 
 
+def nano_style(video_id: str, voice: str, line: Line) -> SpeechStyle:
+    """Inglizça gapni aytgan odamga mos Nano ovozi."""
+    spoken = speaker_service.voice_for(video_id, line.start, line.end) if voice == AUTO_VOICE else None
+    return cast_nano(voice, spoken, line.emotion)
+
+
+def nano_chooser(video_id: str, voice: str):
+    """Navbat uçun ovoz tanlovçi: suxandoni aniqlanguniça gap kutadi."""
+    def choose(line: Line) -> SpeechStyle | None:
+        if voice == AUTO_VOICE and speaker_service.is_pending(video_id, line.start, line.end):
+            return None
+        return nano_style(video_id, voice, line)
+    return choose
+
+
 def style_for_segment(video_id: str, voice: str, lang: str, seg: dict) -> SpeechStyle:
     """Gap uçun ovozni tanlaydi: avto rejimda suxandonga qarab, aks holda foydalanuvçi tanlagani."""
+    if emotive_service.uses_nano(video_id, lang):
+        line = Line(seg["start"], seg["end"], seg["uzbek_text"], seg.get("emotion", ""),
+                    seg.get("max_window", seg["duration"]))
+        ready = emotive_service.add(video_id, line)
+        return ready or fit_to_window(nano_style(video_id, voice, line), line.text, line.window)
     if voice == AUTO_VOICE:
         spoken = speaker_service.voice_for(video_id, seg["start"], seg["end"])
         style = cast_voice(lang, spoken)
@@ -198,6 +220,7 @@ async def lifespan(app: FastAPI):
     speaker_service.close()
     background_service.close()
     timbre_service.close()
+    emotive_service.close()
     transcription_service.stop_other("")
 
 
@@ -595,6 +618,7 @@ async def background_continuous_ai_worker(
                 continue
             failures = 0
             curr_idx += len(batch)
+            emotive_service.mark_translated(video_id, [seg["start"] for seg in batch])
             batch_num += 1
 
             upgraded_batch = []
@@ -614,6 +638,7 @@ async def background_continuous_ai_worker(
                     "max_window": uz_max_window,
                     "original_text": seg.get("original_text", ""),
                     "uzbek_text": uz_text,
+                    "emotion": seg.get("emotion", ""),
                     "source": src,
                     "model": mod
                 })
@@ -678,6 +703,7 @@ async def background_continuous_ai_worker(
     except Exception as e:
         logger.error("[Continuous AI] Xatolik: %s", e)
     finally:
+        emotive_service.set_translating(video_id, False)
         ACTIVE_AI_WORKERS.discard(worker_key)
         ACTIVE_AI_TASKS.pop(video_id, None)
 
@@ -803,6 +829,41 @@ def subtitles_from_transcript(transcript: Transcript) -> list[dict]:
     return segments
 
 
+TRANSLATE_AHEAD_TASKS: dict[str, asyncio.Task] = {}
+
+
+def start_translating_ahead(video_id: str, segments: list[dict], source_lang: str, engine: str, target_lang: str) -> None:
+    """Nano navbati uçun videoning qolganini fonda tarjima qiladi (AI tarjimonning öz fon işçisi bor)."""
+    task = TRANSLATE_AHEAD_TASKS.get(video_id)
+    if task and not task.done():
+        return
+    TRANSLATE_AHEAD_TASKS.clear()
+
+    def translate(batch: list[dict]) -> list[dict]:
+        return translator.translate_segments(batch, source_lang=source_lang, engine=engine, target_lang=target_lang)["segments"]
+
+    TRANSLATE_AHEAD_TASKS[video_id] = asyncio.create_task(translate_ahead(emotive_service, video_id, segments, translate))
+
+
+@app.get("/api/emotive")
+async def get_emotive_state(video_id: str, position: float = 0.0):
+    """Inglizça ovoz holati: tayyor gaplar va video boşlanişigaça qolgan soniya (noma'lum bölsa null)."""
+    return emotive_service.status(video_id.strip(), max(0.0, position))
+
+
+class EmotiveDecision(BaseModel):
+    video_id: str
+    action: Literal["retry", "edge"]
+
+
+@app.post("/api/emotive/decision")
+async def decide_emotive(decision: EmotiveDecision):
+    """Nano işlamaganda foydalanuvçi qarori: qayta uriniş yoki şu videoda Edge ovozi."""
+    if not emotive_service.decide(decision.video_id.strip(), decision.action == "edge"):
+        raise HTTPException(status_code=409, detail="Bu video endi oçiq emas")
+    return {"success": True}
+
+
 @app.post("/api/dub")
 async def process_video_dub(req: DubRequest):
     load_dotenv(ENV_PATH, override=True)
@@ -842,7 +903,13 @@ async def process_video_dub(req: DubRequest):
         speaker_service.start(video_id, c_time)
     else:
         speaker_service.stop()
-    if req.similar_voice and voice == AUTO_VOICE:
+    uses_nano = emotive_service.uses_nano(video_id, target_lang)
+    if uses_nano:
+        emotive_service.start(video_id, c_time, voice, nano_chooser(video_id, voice))
+    else:
+        emotive_service.stop()
+    # Ikkala model birga ulgurmaydi: inglizçada tembrga ötkazilmaydi
+    if req.similar_voice and voice == AUTO_VOICE and not uses_nano:
         timbre_queue.move(video_id, c_time)
         timbre_service.start(video_id, speaker_service.speaker_spans, background_service.isolate_voice)
     else:
@@ -880,6 +947,8 @@ async def process_video_dub(req: DubRequest):
         all_subtitles = subtitles_from_transcript(transcript)
 
     SUBTITLE_SPANS[video_id] = [(s["start"], s["end"]) for s in all_subtitles]
+
+    emotive_service.expect(video_id, SUBTITLE_SPANS[video_id])
 
     # 2. Oynadagi qismlarni ajratiş
     window_end = c_time + w_secs
@@ -1001,6 +1070,7 @@ async def process_video_dub(req: DubRequest):
             "max_window": uz_max_window,
             "original_text": seg["original_text"],
             "uzbek_text": uz_text,
+            "emotion": seg.get("emotion", ""),
             "source": source_engine,
             "model": used_model
         })
@@ -1063,6 +1133,12 @@ async def process_video_dub(req: DubRequest):
     next_start_idx = 1 if first_synthesized else 0
     if len(timeline) > next_start_idx:
         enqueue_segments_for_tts(video_id, timeline[next_start_idx:], voice, target_lang)
+
+    emotive_service.mark_translated(video_id, [s["start"] for s in window_segments])
+    if emotive_service.uses_nano(video_id, target_lang):
+        emotive_service.set_translating(video_id, True)
+        if not needs_ai_upgrade:
+            start_translating_ahead(video_id, all_subtitles, effective_source_lang, init_engine, target_lang)
 
     # 5. 2-BOSQICH: Agar AI tanlangan bölsa (va bir xil til bölmasa!), butun videoni uzluksiz fonda AI ga tarjima qilamiz!
     if needs_ai_upgrade and not is_same_lang:

@@ -16,6 +16,7 @@ import urllib.parse
 import urllib.request
 
 from .chat_translation import parse_llm_json_response, translate_with_chat
+from .emotive import split_emotion
 from .logger import get_logger
 from .speech_style import max_chars
 from .translation_engines import AI_ENGINES, CHAT_PROVIDERS, resolve_engine
@@ -87,7 +88,9 @@ def _cache_key(engine: str, model: str, target_lang: str, title_slug: str, text:
     if engine == "huggingface":
         return f"hf_{model}_{target_lang}_{text}"
     topic = f"{title_slug}_" if title_slug else ""
-    return f"{CHAT_PROVIDERS[engine].cache_prefix}_{model}_{target_lang}_{topic}{text}"
+    # Hissiyot belgisisiz saqlangan eski inglizça tarjimalar qayta işlatilmaydi
+    tagged = "emo_" if target_lang == "en" else ""
+    return f"{CHAT_PROVIDERS[engine].cache_prefix}_{model}_{target_lang}_{tagged}{topic}{text}"
 
 
 def _find_local_model(model: str) -> str | None:
@@ -414,7 +417,9 @@ class UzbekTranslator:
 
             cached = self.cache.get(cache_key)
             if cached:
+                emotion = ""
                 if isinstance(cached, dict):
+                    emotion = cached.get("emotion", "")
                     uz_text = cached.get("uzbek_text", "")
                     src = cached.get("source", "google")
                     mod = cached.get("model", "Google Translate")
@@ -433,6 +438,7 @@ class UzbekTranslator:
                         "max_window": seg.get("max_window", seg["duration"]),
                         "original_text": orig,
                         "uzbek_text": uz_text,
+                        "emotion": emotion,
                         "source": src,
                         "model": mod
                     })
@@ -508,11 +514,14 @@ class UzbekTranslator:
             trans_map = dict(zip(unique_texts, translated or []))
             for orig, idx in zip(needed_texts, needed_indices):
                 raw = trans_map.get(orig, pure_symbol_map.get(orig, ""))
+                emotion = ""
+                if t_lang == "en":
+                    raw, emotion = split_emotion(raw)
                 text = clean_repeated_phrases(raw.strip()) if raw else ""
-                results[idx].update(uzbek_text=text, source=chosen_engine, model=chosen_model)
+                results[idx].update(uzbek_text=text, emotion=emotion, source=chosen_engine, model=chosen_model)
                 if text:
                     self.cache[_cache_key(chosen_engine, chosen_model, t_lang, vt_slug, orig)] = {
-                        "uzbek_text": text, "source": chosen_engine, "model": chosen_model
+                        "uzbek_text": text, "emotion": emotion, "source": chosen_engine, "model": chosen_model
                     }
             if translated:
                 self._save_cache()

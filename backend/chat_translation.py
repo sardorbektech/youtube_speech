@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.request
 
+from .emotive import EMOTION_RULE
 from .logger import get_logger
 from .translation_engines import CHAT_PROVIDERS, ChatProvider
 
@@ -169,8 +170,10 @@ def _build_messages(texts: list[str], target_lang: str, video_title: str, char_l
         user_inst = f"Video konteksti: '{vt_clean}'. Quyidagi {len(texts)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n" if vt_clean else f"Quyidagi {len(texts)} ta gapni tartib raqami (id) bilan o'zbek tiliga mazmuniy tarjima qilib JSON massiv bering:\n"
 
     items = json.dumps(_build_prompt_items(texts, char_limits), ensure_ascii=False)
+    # Hissiyot belgisini faqat inglizça ovoz modeli tuşunadi
+    emotion_rule = EMOTION_RULE if target_lang == "en" else ""
     return [
-        {"role": "system", "content": system_prompt + STYLE_RULE + LENGTH_RULE},
+        {"role": "system", "content": system_prompt + STYLE_RULE + LENGTH_RULE + emotion_rule},
         {"role": "user", "content": f"{user_inst}{items}"},
     ]
 

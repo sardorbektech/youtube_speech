@@ -25,11 +25,15 @@ class SpeechStyle:
     volume: int = 0
     # Aktyor tembri belgisi; böş — oddiy Edge ovozi
     timbre: str = ""
+    # Nano ovozidagi hissiyot belgisi; böş — ohang matndan olinadi
+    emotion: str = ""
 
     @property
     def cache_key(self) -> str:
         """Keş fayli nomiga kiradigan barqaror kalit."""
         plain = f"{self.voice}_r{self.rate:+d}_p{self.pitch:+d}_v{self.volume:+d}"
+        if self.emotion:
+            plain = f"{plain}_e{self.emotion}"
         return f"{plain}_t{self.timbre}" if self.timbre else plain
 
 
