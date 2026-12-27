@@ -740,7 +740,8 @@ function startVoiceWatcher(videoId) {
       }
       voiceState = data;
       version = data.version;
-      applySegmentVoices(data.segments);
+      // Inglizça gaplarning manzilini localVoice beradi: u faqat tayyor audioni körsatadi
+      if (!localVoice.isActive()) applySegmentVoices(data.segments);
       // Aktyor izi suxandonlar aniqlangandan keyin tayyor böladi, şuning uçun kuzatiş davom etadi
       if ((data.status === "done" || data.status === "failed") && !data.timbre?.enabled) stopVoiceWatcher();
     } catch (e) {
@@ -801,7 +802,11 @@ const readyGate = createReadyGate({
   isAdShowing: () => !!document.querySelector(".ad-showing"),
   getState: () => {
     const loaded = Date.now() >= oldStreamUntil && isDubbedAt(videoElement.currentTime);
-    return { loaded, complete: loaded && isSoundReady() };
+    const hasReserve = !localVoice.isActive() || (localVoice.canStart() && nearbySegments().every(i => isVoiced(timeline[i])));
+    return {
+      loaded, complete: loaded && hasReserve && isSoundReady(),
+      patient: loaded && !hasReserve, remaining: localVoice.getWait()
+    };
   },
   showMessage: showPreparingMessage,
   onReady: () => {
@@ -810,6 +815,61 @@ const readyGate = createReadyGate({
   onPlayBlocked: () => showTemporaryNotice("Dublyaj tayyor. Play tugmasini bosing", 6000, "ready"),
   saveLearned: (prepareSeconds) => chrome.storage.local.set({ prepareSeconds })
 });
+
+const voiceDialog = createVoiceDialog({
+  getHost: () => getMoviePlayer() || document.body,
+  onChoice: chooseVoice
+});
+
+const localVoice = createLocalVoice({
+  request: (path, options) => fetch(`${BACKEND_URL}${path}`, { cache: "no-store", signal: AbortSignal.timeout(5000), ...options }),
+  getPosition: () => videoElement?.currentTime ?? 0,
+  getRate: () => videoElement?.playbackRate ?? 1,
+  onLines: applyReadyLines,
+  onFailed: askForEdge,
+  onRecovered: () => voiceDialog.hide(),
+  onLost: () => continueUndubbed("Serverga ulanmadi, run_backend.bat ni işga tuşiring"),
+  // Server bitta videoga işlaydi: boşqa oynadagi video uni band qilgan bölsa, köz oldidagisi qaytarib oladi
+  onTakenOver: () => {
+    if (!isLoadingWindow && !document.hidden) loadDubbingWindow(currentVideoId, videoElement?.currentTime ?? 0, false);
+  }
+});
+
+function isVoiced(seg) {
+  return !localVoice.isActive() || seg._voicedUrl === seg.audio_url;
+}
+
+/** Tayyor bölgan inglizça gaplarning audiosini biriktiradi. */
+function applyReadyLines(lines) {
+  for (const line of lines) {
+    const index = timeline.findIndex(s => Math.abs(s.start - line.start) < 0.02 && s.uzbek_text === line.text);
+    if (index === -1 || timeline[index]._voicedUrl === line.audio_url) continue;
+    const seg = timeline[index];
+    if (seg.audio_url !== line.audio_url && index !== activeSegmentIndex) discardPooledAudio(index);
+    seg.audio_url = line.audio_url;
+    seg._voicedUrl = line.audio_url;
+    seg._failed = false;
+  }
+}
+
+/** Inglizça ovoz işlamadi: video töxtaydi va Edge'ga ötişga ruxsat söraladi. */
+function askForEdge(reason) {
+  if (!voiceDialog.isOpen()) logDiagnostic("WARNING", reason);
+  if (!readyGate.isHolding()) holdUntilReady(currentVideoId);
+  voiceDialog.show(reason);
+}
+
+async function chooseVoice(action) {
+  if (action === "off") {
+    if (isDubEnabled) toggleDubbingFromUi();
+    return true;
+  }
+  if (!await localVoice.decide(action)) return false;
+  // Ruxsat berildi: butun oyna Edge ovozida qaytadan olinadi
+  if (action === "edge") loadDubbingWindow(currentVideoId, videoElement?.currentTime ?? 0, false);
+  else localVoice.poll();
+  return true;
+}
 
 function isInsideWindow(time) {
   return time >= windowStart - 5 && time <= windowEnd + 5;
@@ -862,7 +922,7 @@ function reportAppendFailure(message) {
 
 function holdUntilReady(videoId) {
   // Subtitri yöq video kutdirilmaydi: nutq tanilguniça asl holatida ketadi
-  if (speechWaitVideoId === videoId) return;
+  if (speechWaitVideoId === videoId && !localVoice.isActive()) return;
   // Musiqa ham kutilsa, tayyorlaş uzoqroq çöziladi: vaqti alohida örganiladi
   const needsMusic = videoElement && !isPlayerAudible(videoElement);
   readyGate.begin(videoId, currentEngine, needsMusic ? `${userOpenRouterModel}+music` : userOpenRouterModel);
@@ -871,7 +931,8 @@ function holdUntilReady(videoId) {
 /** Sakralgan joy uçun dublyaj hali yöq bölsa, video şu yerda kutadi. */
 function holdIfNotReady() {
   const time = videoElement.currentTime;
-  if (windowEnd === 0 || (isDubbedAt(time) && isSoundReady())) return;
+  localVoice.moved();
+  if (windowEnd === 0 || (isDubbedAt(time) && !localVoice.isActive() && isSoundReady())) return;
   holdUntilReady(currentVideoId);
 }
 
@@ -883,19 +944,25 @@ function reloadIfMovedAway() {
 
 /** Yaqin gaplarning ovozi va (YouTube ovozi öçiq bölsa) musiqa yuklanganmi. */
 function isSoundReady() {
+  const voicesReady = nearbySegments().every(i => timeline[i]._failed || getOrCreateAudio(i)?.readyState >= 3);
+  return voicesReady && (isPlayerAudible(videoElement) || backgroundSound.isReady(videoElement.currentTime));
+}
+
+/** Hozir va yaqin soniyalarda aytiladigan gaplar. */
+function nearbySegments() {
   const now = videoElement.currentTime;
   const nearby = [];
   for (let i = 0; i < timeline.length && nearby.length < GATE_AUDIO_SEGMENTS; i++) {
     const seg = timeline[i];
     if (seg.end > now && seg.start < now + GATE_AUDIO_AHEAD_SECONDS && seg.uzbek_text) nearby.push(i);
   }
-  const voicesReady = nearby.every(i => timeline[i]._failed || getOrCreateAudio(i)?.readyState >= 3);
-  return voicesReady && (isPlayerAudible(videoElement) || backgroundSound.isReady(now));
+  return nearby;
 }
 
 /** Qolgan vaqt har soniyada özgaradi: aylanma belgi qayta boşlanmasligi uçun faqat matn almaşadi. */
 function showPreparingMessage(message) {
   if (Date.now() < pillNoticeUntil) return;
+  if (voiceDialog.isOpen()) message = "Ruxsatingiz kutilmoqda";
   if (statusPill?.isConnected && statusPill.classList.contains("visible") && statusPill.classList.contains("state-preparing")) {
     const text = statusPill.querySelector(".uz-pill-text");
     if (text.textContent !== message) text.textContent = message;
@@ -1090,6 +1157,8 @@ function applyAiUpgrade(upData) {
 function resetAudioState() {
   stopAiUpgradeWatcher();
   stopVoiceWatcher();
+  localVoice.stop();
+  voiceDialog.hide();
   backgroundSound.stop();
   isAiUpgradePending = false;
   aiUpgradeAnnounced = false;
@@ -1271,6 +1340,10 @@ async function loadDubbingWindow(videoId, startTime = 0, isAppend = false, custo
         timeline = deduplicateTimeline(data.timeline);
 
         startVoiceWatcher(videoId);
+        if (data.local_voice) {
+          localVoice.start(videoId);
+          holdUntilReady(videoId);
+        }
 
         // Boşlanğiç 4 ta audio faylni darhol xotiraga yuklaş (0.0s keçikiş kafolati)
         for (let i = 0; i < Math.min(4, timeline.length); i++) {
@@ -1390,6 +1463,7 @@ function getOrCreateAudio(index) {
   }
 
   const seg = timeline[index];
+  if (!isVoiced(seg)) return null;
   const audioUrl = `${BACKEND_URL}${seg.audio_url}`;
   const audio = new Audio(audioUrl);
   audio.preload = "auto";
@@ -1578,6 +1652,11 @@ function playSegment(index, seekOffset = 0) {
 
   const segKey = segmentKey(seg);
   if (playedSegmentKeys.has(segKey)) {
+    return;
+  }
+  // Zaxira tugadi: gap taşlab ketilmaydi, video uni kutadi
+  if (!isVoiced(seg)) {
+    if (videoElement.currentTime < seg.end && !readyGate.isHolding()) holdUntilReady(currentVideoId);
     return;
   }
 
@@ -1835,6 +1914,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       warnings: [...lastWarnings, voiceFailure, voiceState.error, voiceState.timbre?.error, backgroundSound.getError()].filter(Boolean),
       musicStatus: backgroundSound.getStatus(videoElement),
       isHolding: readyGate.isHolding(),
+      localVoice: localVoice.getStatus(),
       voiceStatus: voiceState.status,
       speakerCount: voiceState.speakers,
       similarVoice,

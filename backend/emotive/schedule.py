@@ -49,16 +49,17 @@ def pending_work(
     return sorted(work)
 
 
-def seconds_to_wait(work: list[tuple[float, float]], position: float, speed: float) -> float:
+def seconds_to_wait(work: list[tuple[float, float]], position: float, speed: float, rate: float = 1.0) -> float:
     """Video uzilmay ketişi uçun yana neça soniya kutiş kerak.
 
     Args:
         work: `pending_work` natijasi.
         position: Tomoşabin joyi.
         speed: Bir soniya nutqqa ketadigan soniya.
+        rate: Videoning ijro tezligi.
     """
     spent = wait = 0.0
     for start, seconds in work:
         spent += seconds * speed * SAFETY
-        wait = max(wait, spent - max(0.0, start - position))
+        wait = max(wait, spent - max(0.0, start - position) / rate)
     return wait

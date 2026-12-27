@@ -40,7 +40,8 @@ function gateMessage(remaining, withHint) {
 }
 
 /**
- * @param deps getVideo, isAdShowing, getState ({loaded, complete}), showMessage(text),
+ * @param deps getVideo, isAdShowing, getState ({loaded, complete, patient, remaining}), showMessage(text),
+ *   patient — ovoz hali yasalmoqda: çegarasiz kutiladi, qolgan vaqt esa `remaining` da keladi;
  *   onReady(), onPlayBlocked(), saveLearned(learned)
  */
 function createReadyGate(deps) {
@@ -58,7 +59,7 @@ function createReadyGate(deps) {
     hold = {
       videoId, key: `${engine}|${model}`,
       expected: expectedSeconds(learned, engine, model),
-      startedAt: Date.now(), loadedAt: 0, nextCheckAt: 0, hintUntil: 0, speech: null,
+      startedAt: Date.now(), loadedAt: 0, nextCheckAt: 0, hintUntil: 0, speech: null, wasPatient: false,
       wantsPlay: same && hold.wantsPlay,
     };
     keepPaused();
@@ -100,18 +101,20 @@ function createReadyGate(deps) {
     const now = Date.now();
     if (now < hold.nextCheckAt) return true;
     hold.nextCheckAt = now + GATE_CHECK_MS;
-    const { loaded, complete } = deps.getState();
-    if (loaded && !hold.loadedAt) hold.loadedAt = now;
-    if (loaded && (complete || now - hold.loadedAt > GATE_MAX_SOUND_WAIT_MS)) {
+    const { loaded, complete, patient = false, remaining: known = null } = deps.getState();
+    if (patient) hold.wasPatient = true;
+    if (loaded && !patient && !hold.loadedAt) hold.loadedAt = now;
+    if (loaded && !patient && (complete || now - hold.loadedAt > GATE_MAX_SOUND_WAIT_MS)) {
       finish(now);
       return false;
     }
-    deps.showMessage(gateMessage(remaining(now), now < hold.hintUntil));
+    deps.showMessage(gateMessage(patient ? known : remaining(now), now < hold.hintUntil));
     return true;
   }
 
   function finish(now) {
-    if (!hold.speech) {
+    // Ovoz zaxirasini kutiş tarjimon tezligiga aloqador emas
+    if (!hold.speech && !hold.wasPatient) {
       learned = { ...learned, [hold.key]: learnSeconds(learned[hold.key], (now - hold.startedAt) / 1000) };
       deps.saveLearned(learned);
     }

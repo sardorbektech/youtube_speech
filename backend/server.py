@@ -846,9 +846,9 @@ def start_translating_ahead(video_id: str, segments: list[dict], source_lang: st
 
 
 @app.get("/api/emotive")
-async def get_emotive_state(video_id: str, position: float = 0.0):
+async def get_emotive_state(video_id: str, position: float = 0.0, rate: float = 1.0):
     """Inglizça ovoz holati: tayyor gaplar va video boşlanişigaça qolgan soniya (noma'lum bölsa null)."""
-    return emotive_service.status(video_id.strip(), max(0.0, position))
+    return emotive_service.status(video_id.strip(), max(0.0, position), min(4.0, max(0.25, rate)))
 
 
 class EmotiveDecision(BaseModel):
@@ -1000,6 +1000,7 @@ async def process_video_dub(req: DubRequest):
             "translation_engine": engine_choice,
             "translation_model": model_name,
             "target_lang": target_lang,
+            "local_voice": uses_nano,
             "tts_model": voice,
             "ai_upgrade_pending": False,
             "target_engine": engine_choice,
@@ -1192,6 +1193,7 @@ async def process_video_dub(req: DubRequest):
         "translation_engine": ret_engine,
         "translation_model": ret_model,
         "target_lang": target_lang,
+        "local_voice": uses_nano,
         "tts_model": voice,
         "ai_upgrade_pending": needs_ai_upgrade and not is_same_lang and (google_count > 0),
         "target_engine": engine_choice if needs_ai_upgrade else ("original" if is_same_lang else "google"),

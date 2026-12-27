@@ -43,3 +43,9 @@ test("aktyorga öxşatiş nega hali eşitilmayotganini aytadi", () => {
   assert.match(describeSimilar("auto", true, { dubEnabled: true, similarReady: 0 }), /oddiy ovoz/);
   assert.match(describeSimilar("auto", true, { dubEnabled: true, similarReady: 2 }), /2/);
 });
+
+test("English voice shows its own state and has no actor matching", () => {
+  assert.match(describeVoice("auto", "done", 3, "failed"), /ruxsatingiz kutilmoqda/);
+  assert.match(describeVoice("auto", "done", 3, "done"), /3 xil ovoz/);
+  assert.match(describeSimilar("auto", true, {}, "en"), /Ingliz tilida işlamaydi/);
+});

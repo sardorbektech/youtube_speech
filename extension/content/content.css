@@ -303,3 +303,73 @@
 .uz-soundwave span:nth-child(2) { animation-delay: -0.25s; }
 .uz-soundwave span:nth-child(3) { animation-delay: -0.5s; }
 .uz-soundwave span:nth-child(4) { animation-delay: -0.12s; }
+
+/* Inglizça ovoz işlamaganda ruxsat söraydigan oyna */
+.yt-uzbek-voice-dialog {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 70;
+  box-sizing: border-box;
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: 12px;
+  background: rgba(15, 15, 15, 0.96);
+  color: #fff;
+  font: 400 14px/1.45 Roboto, Arial, sans-serif;
+  text-align: left;
+  cursor: default;
+  transform: translate(-50%, -50%);
+}
+
+.yt-uzbek-voice-dialog p {
+  margin: 0 0 8px;
+}
+
+.yt-uzbek-voice-dialog .uz-dialog-title {
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.yt-uzbek-voice-dialog .uz-dialog-reason {
+  color: #fcd34d;
+}
+
+.yt-uzbek-voice-dialog .uz-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.yt-uzbek-voice-dialog button {
+  padding: 9px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: 500 13.5px/1.2 Roboto, Arial, sans-serif;
+  cursor: pointer;
+}
+
+.yt-uzbek-voice-dialog button.uz-dialog-edge {
+  border-color: #fff;
+  background: #fff;
+  color: #0f0f0f;
+}
+
+.yt-uzbek-voice-dialog button:hover {
+  opacity: 0.85;
+}
+
+.yt-uzbek-voice-dialog button:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.yt-uzbek-voice-dialog button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

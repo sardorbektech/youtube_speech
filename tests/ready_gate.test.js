@@ -88,3 +88,18 @@ test("estimates learn from real runs and ignore cached ones", () => {
   assert.match(gateMessage(-1, false), /deyarli tayyor/);
   assert.match(gateMessage(75, false), /1 daqiqa 15 soniya/);
 });
+
+test("a voice that is still being made is waited for without a limit", t => {
+  const env = setup(t);
+  env.gate.begin("a", "google", "");
+  env.state = { loaded: true, complete: false, patient: true, remaining: null };
+  assert.equal(env.after(1000), true);
+  assert.match(env.messages.at(-1), /vaqti hisoblanmoqda/);
+  env.state = { ...env.state, remaining: 95 };
+  assert.equal(env.after(120000), true);
+  assert.match(env.messages.at(-1), /1 daqiqa 35 soniya qoldi/);
+  env.state = { loaded: true, complete: true, patient: false };
+  assert.equal(env.after(1000), false);
+  // Bu kutiş tarjimon tezligi sifatida eslab qolinmaydi
+  assert.equal(env.learned, null);
+});

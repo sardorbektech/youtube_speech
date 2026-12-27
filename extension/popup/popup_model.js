@@ -4,7 +4,7 @@ const VOICES = {
   uz: [["auto", "Avto"], ["uz-UZ-SardorNeural", "Sardor"], ["uz-UZ-MadinaNeural", "Madina"]],
   kaa: [["auto", "Avto"], ["uz-UZ-SardorNeural", "Sardor"], ["uz-UZ-MadinaNeural", "Madina"]],
   ru: [["auto", "Avto"], ["ru-RU-DmitryNeural", "Dmitriy"], ["ru-RU-SvetlanaNeural", "Svetlana"]],
-  en: [["auto", "Avto"], ["en-US-GuyNeural", "Guy"], ["en-US-JennyNeural", "Jenny"]]
+  en: [["auto", "Avto"], ["en-US-GuyNeural", "Erkak"], ["en-US-JennyNeural", "Ayol"]]
 };
 
 const LANGUAGES = [["uz", "Özbek"], ["kaa", "Qoraqalpoq"], ["ru", "Rus"], ["en", "Ingliz"]];
@@ -40,8 +40,15 @@ function describeStatus(state) {
   return { text: "Dublyaj yoqilgan", percent };
 }
 
-/** Avto rejimda neçta odam topilganini aytadi. */
-function describeVoice(voice, status, speakers) {
+const LOCAL_VOICE_HINTS = {
+  failed: "Inglizça ovoz işlamayapti: videoda ruxsatingiz kutilmoqda.",
+  loading: "Hissiyotli inglizça ovoz tayyorlanmoqda.",
+  working: "Hissiyotli inglizça ovoz kelgusi gaplarni tayyorlamoqda."
+};
+
+/** Avto rejimda neçta odam topilganini aytadi; inglizçada ovozning holati muhimroq. */
+function describeVoice(voice, status, speakers, localVoice) {
+  if (LOCAL_VOICE_HINTS[localVoice]) return LOCAL_VOICE_HINTS[localVoice];
   if (voice !== "auto") return "Butun video şu ovozda öqiladi.";
   if (status === "running") return "Kim gapirayotgani aniqlanmoqda.";
   if (status === "done") return `Videoda ${speakers} xil ovoz topildi.`;
@@ -49,7 +56,8 @@ function describeVoice(voice, status, speakers) {
 }
 
 /** Aktyorga öxşatiş holati: nega hali oddiy ovoz eşitilayotgani şu yerda körinadi. */
-function describeSimilar(voice, enabled, state = {}) {
+function describeSimilar(voice, enabled, state = {}, targetLang = "") {
+  if (targetLang === "en") return "Ingliz tilida işlamaydi: hissiyotli ovozning özi gapiradi.";
   if (voice !== "auto") return "Faqat Avto ovozda işlaydi.";
   if (!enabled) return "Ovoz rangini yaqinlaştiradi, kompyuterni köproq band qiladi.";
   if (!state.dubEnabled) return "Dublyaj yoqilganda işlaydi.";

@@ -3,7 +3,8 @@ const PAGE_POLL_MS = 700;
 const SERVER_POLL_MS = 3000;
 const SERVER_TIMEOUT_MS = 2000;
 const CONTENT_SCRIPTS = [
-  "content/speech_sync.js", "content/background_sound.js", "content/ready_gate.js", "content/content.js"
+  "content/speech_sync.js", "content/background_sound.js", "content/ready_gate.js",
+  "content/local_voice.js", "content/voice_dialog.js", "content/content.js"
 ];
 const DEFAULTS = {
   dubEnabled: false, targetLang: "uz", voice: "auto", similarVoice: false, dubVolume: 100,
@@ -46,8 +47,8 @@ function renderVoices(preferred) {
 }
 
 function renderSimilar(state) {
-  $("similar").disabled = voice !== "auto";
-  $("similar-hint").textContent = describeSimilar(voice, $("similar").checked, state);
+  $("similar").disabled = voice !== "auto" || targetLang === "en";
+  $("similar-hint").textContent = describeSimilar(voice, $("similar").checked, state, targetLang);
 }
 
 function renderLanguages() {
@@ -79,7 +80,7 @@ function renderPage(state) {
   $("video-title").textContent = state.videoTitle || "";
   $("video-title").title = state.videoTitle || "";
   $("dub-toggle").checked = !!state.dubEnabled;
-  $("voice-hint").textContent = describeVoice(voice, state.voiceStatus, state.speakerCount);
+  $("voice-hint").textContent = describeVoice(voice, state.voiceStatus, state.speakerCount, state.localVoice);
   renderSimilar(state);
   $("music-hint").textContent = describeMusic(state);
   $("model-hint").textContent = describeTranslation(state);

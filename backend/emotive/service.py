@@ -178,7 +178,7 @@ class EmotiveService:
             self._changed.notify_all()
             return True
 
-    def status(self, video_id: str, position: float) -> dict:
+    def status(self, video_id: str, position: float, rate: float = 1.0) -> dict:
         """Kengaytma uçun holat, kutiş vaqti va tayyor gaplar; joy ham şu yerda yangilanadi."""
         with self._changed:
             job = self._job
@@ -191,7 +191,7 @@ class EmotiveService:
             if not work:
                 wait = 0.0
             else:
-                wait = None if self._speed is None else seconds_to_wait(work, position, self._speed)
+                wait = None if self._speed is None else seconds_to_wait(work, position, self._speed, rate)
             ready = [
                 {"start": line.start, "text": line.text, "audio_url": f"/api/audio/{line.filename}"}
                 for line in job.lines.values()
