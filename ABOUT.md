@@ -154,6 +154,7 @@ YouTube Speaker/
 │   ├── translator.py                # Google, lokal Hugging Face, keş va vositalarni boşqariş
 │   ├── translation_engines.py       # Tarjima vositalari röyxati va tanlovi
 │   ├── chat_translation.py          # Gemini, OpenAI, OpenRouter uçun umumiy kod
+│   ├── emotive/                     # Inglizça hissiyotli ovoz (Chatterbox Nano)
 │   ├── tts_engine.py                # Edge Neural TTS, SpeechStyle, in-flight qulflar
 │   └── uzbek_normalizer.py          # O'zbek tili fonetikasi, sonlar va takrorlarni tozalovchi
 │
@@ -169,6 +170,8 @@ YouTube Speaker/
 │   │   └── background.js            # MV3 Background Service Worker (Alt+U, diagnostika)
 │   ├── content/
 │   │   ├── content.js               # YouTube pleyeriga ulanuvchi asosiy skript (sinxronizator)
+│   │   ├── local_voice.js           # Inglizça ovoz holatini kuzatuvçi
+│   │   ├── voice_dialog.js          # Edge'ga ötiş ruxsati oynasi
 │   │   └── content.css              # Subtitr qutisi, pleyer tugmasi, ixcham HUD stillari
 │   ├── popup/
 │   │   ├── popup.html               # Sozlamalar, til tanlash, jonli kartalar interfeysi
@@ -303,6 +306,7 @@ YouTube Speaker/
 - **`voice_casting.py`:** `voice="auto"` da erkak/ayol ovozi, bir jinsdagilar kiçik `pitch` farqi bilan; noaniq bölsa tilning standart ovozi. Jins matndan taxmin qilinmaydi.
 - **`prosody.py`:** gapning odam odatiy nutqidan farqi: `pitch` farqning 40% i (köpi bilan ±1.5 yarim ton: ortiği bitta odamni bir neçta odamdek eşittiradi), `volume` ±25%, `rate` ±12%.
 - **`transcription.py`:** subtitr topilmasa `faster-whisper` `base` (int8) 60 s böliklarda matn tayyorlaydi. Matn kamida 30 s oldinda bölganda dublyaj boşlanadi, tugagaç `cache/transcripts/` ga yoziladi. Işonçi past gaplar (`avg_logprob` < −1.0, odatda qöşiq) taşlanadi. Bu paytda video kutdirilmaydi: javobdagi `no_subtitles` sabab kengaytma subtitr yöqligini aytib, videoni asl holatida qöyib yuboradi.
+- **`emotive/` — inglizça ovoz (Chatterbox Nano, ONNX, CPU, 6 oqim, alohida jarayon):** `target_lang="en"` da Edge işlatilmaydi. `/api/dub` va fon tarjimoni gaplarni navbatga qöyadi (`service.py`), tomoşabin joyidan keyingi eng yaqin gap birinçi aytiladi; suxandoni aniqlanmagan gap kutadi. Google va original vositada `prefetch.py` videoning qolganini 25 talab oldindan tarjima qiladi. Ovozlar `nano-m1..m4`, `nano-f1..f4`: Edge'ning sun'iy ovozidan olingan namunalar, haqiqiy odam ovozi emas (`casting.py`). AI tarjimon gap boşiga `[angry]` kabi belgi qöyadi, `split_emotion` uni matndan ajratadi, `SpeechStyle.emotion` keş kalitiga kiradi. Kutiş vaqti (`schedule.py`): har gap uçun undan oldingi iş hajmi × ölçangan tezlik × 1.15 minus video u gapga yetib boradigan vaqt, eng kattasi. Bitta gapga 3 urinişdan keyin xato: Edge'ga jim ötilmaydi, ruxsat faqat şu videoga. Sahifadan 120 s sörov kelmasa iş töxtaydi. Modellar `scripts/build_nano_voice.py` bilan (`download_models.py` çaqiradi) SHA-256 tekşirib `models/emotive/` ga olinadi. Manba `Masterx/chatterbox-nano-ONNX`, MIT, hamjamiyat nusxasi.
 - **`timbre/` va `timbre_queue.py`:** ixtiyoriy "Aktyorga öxşatiş" (`similar_voice`, odatda öçiq, faqat avto ovozda). Har odamning 5–15 s nutqidan musiqasiz ovoz izi olinadi (`cache/timbre/`), kelgusi gaplar OpenVoice V2 (ONNX, CPU, alohida jarayon) bilan şu tembrga oldindan ötkaziladi. Pleyerga faqat tayyor fayl manzili beriladi, ulgurmagan yoki xato bergan gap oddiy Edge ovozida qoladi. Ohang özgarmaydi. Model `scripts/build_timbre_model.py` bilan tayyorlanadi.
 - **`background/`:** videoning nutqsiz foni. Spleeter (2 yölka, int8, CPU, alohida jarayon) 60 s stereo bölikdan ovozni ajratadi; nutq bölmagan joyda (suxandon tahlili böyiça) ovoz yölkasi saqlanadi, şuning uçun kulgi va qöşiq qoladi. Faqat joriy va keyingi ikki bölik tayyorlanadi, `cache/background/` da 500 MB gaça saqlanadi. `GET /api/background` holatni beradi va işni boşlaydi, `GET /api/background/{id}_{n}.mp3` bölikni uzatadi. Bölmasa faqat dublyaj ovozi eşitiladi va popup sababini aytadi.
 
@@ -329,6 +333,7 @@ YouTube Speaker/
   - Jonli drift korreksiyasi: video va audio orasidagi farqqa qarab ovoz tezligini ±8% içida sozlaydi; keçikiş 1.5 s dan oşsagina 1.25x gaça. Hisoblar `content/speech_sync.js` da.
 - **Ovoz almaşinuvi:** `/api/dub/voices` söraladi va faqat hali öynalmagan segmentlarning audiosi yangilanadi.
 - **Mustaqil ovozlar:** kengaytma YouTube pleyerining `volume` va `muted` qiymatini heç qaçon özgartirmaydi. Dublyaj balandligi faqat popup'dagi `dubVolume` dan olinadi va YouTube ovoziga boğliq emas.
+- **Inglizça ovoz (`local_voice.js`, `voice_dialog.js`):** javobda `local_voice: true` bölsa, `/api/emotive` har soniyada söraladi va faqat tayyor gaplarning audiosi biriktiriladi. Video zaxira yetguniça (`wait` 0) çegarasiz kutadi; zaxira tugasa yana töxtaydi, gap taşlab ketilmaydi. `status: failed` da pleyer ustida ruxsat oynasi çiqadi: Edge, qayta uriniş yoki dublyajsiz köriş. Server 10 s javob bermasa, sababi aytilib video asl holatida davom etadi.
 - **Kutiş (`ready_gate.js`):** har yangi dublyaj oynasida (video oçilişi, uzoqqa sakraş, model almaşuvi) video matn, dastlabki 2 ta gap ovozi va, YouTube ovozi öçiq bölsa, musiqa tayyor bölguniça pauzada turadi. Qolgan vaqt şu modelning oldingi natijalaridan (`prepareSeconds`) taxmin qilinadi, nutq tanilayotganda `ready_until`/`needed_until` dan hisoblanadi. Xato bölsa yoki dublyaj öçirilsa, video darhol davom etadi; reklama töxtatilmaydi. Tayyor qism tugab, keyingisi ulgurmasa, video şu çegarada ham kutadi; keyingi qism xato bersa, sababi aytilib video davom etadi. Sahifa yangilanmay boşqa videoga ötilganda boşlaniş vaqti havoladagi `t` dan olinadi, eski videoning vaqti va nomi işlatilmaydi.
 - **Fon tovuşi (`background_sound.js`):** YouTube ovozi öçirilgan bölsa, dastur nutqsiz fonni (musiqa, kulgi, muhit) özi çaladi. YouTube ovozi yoqiq bölsa çalinmaydi: musiqa unda bor, ikki nusxa aks-sado berardi. Balandligi ham `dubVolume` dan. Birinçi bölik suxandonlar tahlilini kutmaydi: avval barça ovozlar olib taşlangan tezkor nusxa (`*.quick.mp3`), tahlil tugagaç kulgi va xitoblari saqlangan aniq nusxa tayyorlanadi.
 - **Avans Preloading (Zero-Gap Dubbing):**
@@ -443,6 +448,12 @@ Subtitr bölmasa va nutq hali tanilayotgan bölsa: `{"success": false, "pending"
 ### 6.2.1. `GET /api/dub/voices?video_id&target_lang&position&since`
 Gapiruvçilar tahlili holati: `status`, `error`, `speakers`, `version` va `since` dan keyin ovozi aniqlangan `segments` (`start`, `voice`, `audio_url`).
 
+### 6.2.2. `GET /api/emotive?video_id&position&rate`
+Inglizça ovoz holati: `status` (`off`, `working`, `done`, `failed`), `error`, `wait` (video boşlanişigaça soniya, noma'lum bölsa `null`) va tayyor `lines` (`start`, `text`, `audio_url`).
+
+### 6.2.3. `POST /api/emotive/decision`
+`{"video_id", "action": "retry" | "edge"}`. `edge` faqat şu videoga ruxsat beradi. Video oçiq bölmasa 409.
+
 ### 6.3. `GET /api/audio/{filename}`
 Sintezlangan `.mp3` faylni HTTP 206 Partial Content (Accept-Ranges) rejimida uzatadi. Agar audio hali yaratilmagan bölsa, on-demand yaratadi; yaratib bölmasa 503 qaytaradi va kengaytma ovoz yöqligini aytadi (sukunatli fayl qaytarilmaydi).
 
@@ -461,6 +472,7 @@ Testlar taşqi API'larga çiqmaydi.
 - `tests/test_translation_engines.py` — vosita tanlaş, xato xabarlari, model almaştiriş.
 - `tests/test_tts.py` — ovozlar va özbekça normalizator.
 - `tests/test_voices.py` — jins, gapiruvçilar, ovoz tanlaş, keş kaliti, ritm, nutqni taniş.
+- `tests/test_emotive.py`, `tests/local_voice.test.js` — inglizça ovoz navbati, kutiş, xato va Edge ruxsati.
 - `tests/speech_sync.test.js` — kengaytmaning tezlik va drift hisoblari (`node --test`).
 - `tests/test_background.py` — nutqsiz fonni tayyorlaş.
 

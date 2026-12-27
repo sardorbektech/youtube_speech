@@ -23,7 +23,8 @@ YouTube platformasidagi istalgan çet tili (ingliz, rus, turk, nemis va h.k.) vi
   - **Tabiiy ritm**: audio sun'iy çözilmaydi. Tezlik odatda ±8% içida, faqat keçikiş 1.5 soniyadan oşsa 1.25x gaça.
   - **Asl ohangga moslaşiş**: balandlik, tezlik va ovoz kuçi asl gapiruvçiga qarab biroz özgaradi (yiğlaş yoki kuliş taqlid qilinmaydi).
   - **Subtitrsiz videolar**: nutq lokal Whisper (`base`) bilan matnga aylantiriladi. Model (~145 MB) birinçi işlatilganda yuklanadi. Bu paytda video asl holatida ketadi, nutq tanilsa dublyaj qöşiladi; nutq topilmasa (masalan, qöşiq) sababi aytiladi.
-  - **Aktyorga öxşatiş** (ixtiyoriy): dublyaj ovozining rangini videodagi odamga yaqinlaştiradi. Avval bir marta `.venv\Scripts\python.exe scripts/build_timbre_model.py` ni işga tuşiring (131 MB). Faqat özingiz köriş uçun: birovning ovoziga öxşatilgan yozuvni ruxsatisiz tarqatmang.
+  - **Hissiyotli inglizça ovoz (bepul, kalitsiz)**: ingliz tiliga dublyajda gaplarni şu kompyuterda Chatterbox Nano modeli aytadi (4 erkak va 4 ayol sun'iy ovozi). Ovoz videodan sekinroq tayyorlanadi, şuning uçun video yetarli zaxira yiğilguniça kutadi va qolgan vaqtni körsatadi. Hissiyot belgisini faqat AI tarjimonlar qöyadi, Google tarjimada ohang matnning özidan olinadi. Model işlamasa, video töxtab turadi va Edge ovoziga ötişga ruxsat söraladi.
+  - **Aktyorga öxşatiş** (ixtiyoriy, ingliz tilidan boşqa tillarda): dublyaj ovozining rangini videodagi odamga yaqinlaştiradi. Avval bir marta `.venv\Scripts\python.exe scripts/build_timbre_model.py` ni işga tuşiring (131 MB). Faqat özingiz köriş uçun: birovning ovoziga öxşatilgan yozuvni ruxsatisiz tarqatmang.
   - **Mustaqil ovozlar**: dastur YouTube ovoziga tegmaydi. YouTube balandligi YouTube pleyerida, dublyaj balandligi popup'da sozlanadi; birini öçirsangiz, ikkinçisi işlayveradi. YouTube ovozi öçiq bölsa, dastur dublyaj bilan birga musiqa va muhit tovuşlarini ham çaladi (asl nutqsiz).
 
 Dastur yoqiq bölsa, video dublyaj tayyor bölguniça pauzada turadi va pleyerda taxminan neça soniya qolgani körinadi. Kutmasdan köriş uçun dublyajni öçiring (Alt+U).
@@ -67,7 +68,7 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Gapiruvçilarni ajratiş modellarini yuklaş (`install.bat` buni özi bajaradi):
+Gapiruvçilarni ajratiş va inglizça ovoz modellarini yuklaş (`install.bat` buni özi bajaradi, inglizça ovoz diskda ~350 MB egallaydi):
 ```bash
 python scripts/download_models.py
 ```
@@ -137,7 +138,7 @@ Server `http://127.0.0.1:8000` manzilida işlaydi.
 
 ### 5.4. Kengaytma JavaScript Kodlarini Tekşiriş:
 ```bash
-node --test tests/speech_sync.test.js
+node --test tests/speech_sync.test.js tests/background_sound.test.js tests/ready_gate.test.js tests/popup_model.test.js tests/local_voice.test.js
 node -c extension/content/speech_sync.js
 node -c extension/content/content.js
 node -c extension/popup/popup.js
@@ -157,6 +158,7 @@ YouTube Speaker/
 │   ├── transcriber.py              # YouTube subtitrlarini tahlil qilish va podkastlarni ajratish
 │   ├── translator.py               # Gibrid tarjima (Google Translate, Hugging Face, OpenRouter)
 │   ├── tts_engine.py               # Edge Neural TTS ovoz sintezi (uslub, sukunatni qirqish, kesh)
+│   ├── emotive/                    # Hissiyotli inglizça ovoz (Chatterbox Nano): navbat, model, ovoz tanlaş
 │   ├── speech_style.py             # Ovoz uslubi (rate/pitch/volume) va vaqtga sig'dirish
 │   ├── prosody.py                  # Asl ohangdan Edge TTS sozlamalari
 │   ├── voice_casting.py            # Gapiruvchiga ovoz tanlash
@@ -178,6 +180,8 @@ YouTube Speaker/
 │   ├── test_transcriber.py         # Subtitrlar, duduqlanishlar, podkast suxandonlari testlari
 │   ├── test_translator.py          # Tarjima algoritmlari, kesh, deduplikatsiya, AI testlari
 │   ├── test_voices.py              # Gapiruvchilar, ovoz tanlash, ritm, nutqni tanish
+│   ├── test_emotive.py             # Inglizça ovoz navbati, xatolar va Edge ruxsati
+│   ├── local_voice.test.js         # Inglizça ovozni kutiş va ruxsat oynasi
 │   ├── speech_sync.test.js         # Kengaytma tezlik va ovoz hisoblari
 │   └── test_tts.py                 # Ovozlar, Edge TTS va matn normalizatsiyasi testlari
 │
